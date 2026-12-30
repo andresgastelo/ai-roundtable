@@ -3,6 +3,8 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const { spawn } = require('child_process');
 
 // --- tiny .env loader (no dependency) ---
 const envPath = path.join(__dirname, '.env');
@@ -87,10 +89,100 @@ function pick(replies, order, me) {
   return Object.fromEntries(order.slice(0, idx).map((id) => [id, replies?.[id]]));
 }
 
+
+// --- "Use my account" mode: run the official CLIs, signed in with your own subscription ---
+// claude  -> Claude Code (sign in with Claude Pro/Max)
+// codex   -> OpenAI Codex CLI (sign in with ChatGPT)
+// gemini  -> Gemini CLI (sign in with Google)
+const IS_WIN = process.platform === 'win32';
+const CLI = {
+  claude: () => process.env.CLAUDE_CLI || 'claude',
+  chatgpt: () => process.env.CODEX_CLI || 'codex',
+  gemini: () => process.env.GEMINI_CLI || 'gemini',
+};
+
+function onPath(cmd) {
+  if (path.isAbsolute(cmd)) return fs.existsSync(cmd);
+  const exts = IS_WIN ? (process.env.PATHEXT || '.EXE;.CMD;.BAT').split(';') : [''];
+  return (process.env.PATH || '').split(path.delimiter).some((dir) =>
+    exts.some((e) => fs.existsSync(path.join(dir, cmd + e.toLowerCase())) || fs.existsSync(path.join(dir, cmd + e)))
+  );
+}
+
+// Which way to reach a provider: "api" (key in .env) or "account" (official CLI).
+// Set e.g. CHATGPT_MODE=account to force one. Default: API key if present, else the CLI if installed.
+function modeOf(id) {
+  const forced = (process.env[`${id.toUpperCase()}_MODE`] || '').toLowerCase();
+  if (forced === 'api' || forced === 'account') return forced;
+  if (PROVIDERS[id].key()) return 'api';
+  if (CLI[id] && onPath(CLI[id]())) return 'account';
+  return null;
+}
+
+function flatten(system, messages) {
+  const lines = messages.map((m) => (m.role === 'assistant' ? `[You (earlier reply)]:\n${m.content}` : m.content));
+  return (
+    `${system}\n\nYou are being run non-interactively inside a group chat app. Do not use tools, read files or run commands; just write your chat reply.\n\n` +
+    `=== Conversation so far ===\n${lines.join('\n\n')}\n=== End of conversation ===\n\nWrite your reply to the latest [User] message now.`
+  );
+}
+
+function run(cmd, args, input, cwd) {
+  return new Promise((resolve, reject) => {
+    // Never let an API key in .env override the subscription login inside the CLIs.
+    const env = { ...process.env };
+    for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'META_API_KEY']) delete env[k];
+    const child = spawn(cmd, args, { cwd, env, shell: IS_WIN, windowsHide: true });
+    let out = '', err = '';
+    const timer = setTimeout(() => { child.kill(); reject(new Error(`${cmd} timed out after 3 minutes`)); }, 180000);
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (err += d));
+    child.on('error', (e) => { clearTimeout(timer); reject(new Error(`Could not start ${cmd}: ${e.message}`)); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve(out);
+      else reject(new Error(`${cmd} failed (exit ${code}): ${(err || out).trim().slice(-600)}. Is it signed in? See README.`));
+    });
+    child.stdin.end(input);
+  });
+}
+
+async function callCli(id, system, messages) {
+  const prompt = flatten(system, messages);
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-')); // empty folder: nothing for the CLI to read
+  const q = (s) => (IS_WIN ? `"${s}"` : s);
+  try {
+    if (id === 'claude') {
+      const args = ['-p', '--output-format', 'text', '--tools', q(''), '--no-session-persistence', '--strict-mcp-config'];
+      if (process.env.CLAUDE_CLI_MODEL) args.push('--model', process.env.CLAUDE_CLI_MODEL);
+      return (await run(CLI.claude(), args, prompt, cwd)).trim();
+    }
+    if (id === 'chatgpt') {
+      const outFile = path.join(cwd, 'reply.txt');
+      const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-o', outFile];
+      if (process.env.CODEX_CLI_MODEL) args.push('-m', process.env.CODEX_CLI_MODEL);
+      args.push('-');
+      await run(CLI.chatgpt(), args, prompt, cwd);
+      return fs.readFileSync(outFile, 'utf8').trim();
+    }
+    if (id === 'gemini') {
+      const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', 'plan', '--skip-trust'];
+      if (process.env.GEMINI_CLI_MODEL) args.push('-m', process.env.GEMINI_CLI_MODEL);
+      const out = await run(CLI.gemini(), args, prompt, cwd);
+      try { return JSON.parse(out.slice(out.indexOf('{'))).response.trim(); } catch { return out.trim(); }
+    }
+    throw new Error(`${PROVIDERS[id].label} has no account sign-in tool; it needs an API key.`);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 async function callProvider(id, system, messages) {
   const p = PROVIDERS[id];
+  const mode = modeOf(id);
+  if (mode === 'account') return callCli(id, system, messages);
   const key = p.key();
-  if (!key) throw new Error(`No API key set for ${p.label}. Add it to .env`);
+  if (!key) throw new Error(CLI[id] ? `${p.label} is not set up: install and sign in to its app (see README) or add an API key to .env` : `${p.label} has no account sign-in option; it needs an API key in .env`);
 
   if (id === 'claude') {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -150,7 +242,7 @@ const server = http
     try {
       if (req.method === 'GET' && req.url === '/api/providers') {
         return send(res, 200, Object.fromEntries(
-          Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, model: p.model(), configured: !!p.key() }])
+          Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, mode: modeOf(id), model: modeOf(id) === 'account' ? 'your account' : p.model(), configured: !!modeOf(id) }])
         ));
       }
       if (req.method === 'POST' && req.url === '/api/reply') {
