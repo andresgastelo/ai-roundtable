@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Roundtable</title>
+<style>
+  :root { --bg:#0f1115; --panel:#181b22; --text:#e8e8ea; --muted:#9097a3; --line:#2a2f3a;
+          --claude:#d97757; --chatgpt:#10a37f; --gemini:#4b8bf5; --user:#3a3f4b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text);
+         display:flex; flex-direction:column; height:100vh; }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 12px 0 0; }
+  .chip { font-size:13px; padding:3px 10px; border-radius:99px; border:1px solid var(--line); display:flex; gap:6px; align-items:center; }
+  .chip input { margin:0; }
+  .dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .off { opacity:.45; }
+  select, button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; font-size:13px; }
+  button { cursor:pointer; }
+  #log { flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:14px; }
+  .round { display:flex; flex-direction:column; gap:10px; }
+  .msg { padding:10px 14px; border-radius:10px; background:var(--panel); border-left:4px solid var(--line); white-space:pre-wrap; max-width:900px; }
+  .msg.user { background:var(--user); align-self:flex-end; border-left:none; }
+  .who { font-size:12px; font-weight:600; margin-bottom:4px; }
+  .msg.claude { border-left-color:var(--claude); } .msg.claude .who { color:var(--claude); }
+  .msg.chatgpt { border-left-color:var(--chatgpt); } .msg.chatgpt .who { color:var(--chatgpt); }
+  .msg.gemini { border-left-color:var(--gemini); } .msg.gemini .who { color:var(--gemini); }
+  .msg.err { color:#ff8a80; }
+  .thinking { color:var(--muted); font-style:italic; }
+  form { display:flex; gap:10px; padding:14px 18px; border-top:1px solid var(--line); }
+  textarea { flex:1; resize:none; height:56px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; }
+  form button { padding:0 22px; background:#2d6cdf; border:none; color:#fff; font-size:15px; }
+  form button:disabled { opacity:.5; }
+  .hint { color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Roundtable</h1>
+  <div id="chips" style="display:flex;gap:8px"></div>
+  <label class="hint">Mode
+    <select id="mode">
+      <option value="roundrobin">Take turns (each AI sees the earlier replies)</option>
+      <option value="parallel">All at once (faster)</option>
+    </select>
+  </label>
+  <button id="clear" type="button">New chat</button>
+</header>
+<div id="log"></div>
+<form id="f">
+  <textarea id="input" placeholder="Message all AIs… (Enter to send, Shift+Enter for new line)"></textarea>
+  <button id="send">Send</button>
+</form>
+
+<script>
+const ORDER = ['claude', 'chatgpt', 'gemini'];
+let providers = {};
+let history = JSON.parse(localStorage.getItem('roundtable-history') || '[]');
+const $ = (id) => document.getElementById(id);
+const save = () => localStorage.setItem('roundtable-history', JSON.stringify(history));
+const enabled = () => ORDER.filter((id) => providers[id]?.configured && $('en-' + id)?.checked);
+
+function bubble(container, cls, who, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + cls;
+  d.innerHTML = '<div class="who"></div><div class="body"></div>';
+  d.querySelector('.who').textContent = who;
+  d.querySelector('.body').textContent = text;
+  container.appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+  return d;
+}
+
+function renderRound(round) {
+  const r = document.createElement('div');
+  r.className = 'round';
+  $('log').appendChild(r);
+  bubble(r, 'user', 'You', round.user);
+  for (const id of round.order || ORDER) {
+    if (round.replies[id] != null) bubble(r, id, providers[id]?.label || id, round.replies[id]);
+  }
+  return r;
+}
+
+async function ask(id, message, priorHistory, sameRoundReplies) {
+  const res = await fetch('/api/reply', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ provider: id, history: priorHistory, message, sameRoundReplies }),
+  });
+  const j = await res.json();
+  if (!res.ok) throw new Error(j.error || res.statusText);
+  return j.text;
+}
+
+async function send(message) {
+  const ids = enabled();
+  if (!ids.length) return alert('No AI is enabled. Add API keys to .env and tick at least one.');
+  const prior = history.slice();
+  const mode = $('mode').value;
+  const round = { user: message, replies: {}, ...(mode === 'roundrobin' ? { order: ids } : {}) };
+  const r = document.createElement('div');
+  r.className = 'round';
+  $('log').appendChild(r);
+  bubble(r, 'user', 'You', message);
+
+  const run = async (id, sameRound) => {
+    const b = bubble(r, id, providers[id].label, '');
+    b.querySelector('.body').innerHTML = '<span class="thinking">thinking…</span>';
+    try {
+      const text = await ask(id, message, prior, sameRound);
+      round.replies[id] = text;
+      b.querySelector('.body').textContent = text;
+    } catch (e) {
+      round.replies[id] = null;
+      b.classList.add('err');
+      b.querySelector('.body').textContent = 'Error: ' + e.message;
+    }
+  };
+
+  if (mode === 'roundrobin') {
+    for (const id of ids) {
+      const seen = Object.fromEntries(Object.entries(round.replies).filter(([, t]) => t));
+      await run(id, seen);
+    }
+  } else {
+    await Promise.all(ids.map((id) => run(id, {})));
+  }
+  history.push(round);
+  save();
+}
+
+$('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('input').value.trim();
+  if (!msg) return;
+  $('input').value = '';
+  $('send').disabled = true;
+  try { await send(msg); } finally { $('send').disabled = false; $('input').focus(); }
+});
+$('input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); }
+});
+$('clear').onclick = () => { if (confirm('Start a new chat?')) { history = []; save(); $('log').innerHTML = ''; } };
+
+(async () => {
+  providers = await (await fetch('/api/providers')).json();
+  for (const id of ORDER) {
+    const p = providers[id];
+    const c = document.createElement('label');
+    c.className = 'chip' + (p.configured ? '' : ' off');
+    c.title = p.configured ? p.model : 'No API key in .env';
+    c.innerHTML = `<input type="checkbox" id="en-${id}" ${p.configured ? 'checked' : 'disabled'}>
+      <span class="dot" style="background:var(--${id})"></span>${p.label}`;
+    $('chips').appendChild(c);
+  }
+  history.forEach(renderRound);
+})();
+</script>
+</body>
+</html>
