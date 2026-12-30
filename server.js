@@ -32,6 +32,11 @@ const PROVIDERS = {
     key: () => process.env.GEMINI_API_KEY,
     model: () => process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   },
+  muse: {
+    label: 'Muse',
+    key: () => process.env.META_API_KEY,
+    model: () => process.env.MUSE_MODEL || 'muse-spark-1.1',
+  },
 };
 
 function systemPrompt(me) {
@@ -40,7 +45,7 @@ function systemPrompt(me) {
     .map(([, p]) => p.label)
     .join(' and ');
   return (
-    `You are ${PROVIDERS[me].label}, taking part in a group chat with one human user and two other AI assistants: ${others}. ` +
+    `You are ${PROVIDERS[me].label}, taking part in a group chat with one human user and other AI assistants: ${others}. ` +
     `Everyone sees the whole conversation. Messages from the other assistants are shown to you labelled with their names. ` +
     `Answer the user directly. You may agree with, build on, or politely correct the other assistants, but do not repeat what they already said. ` +
     `Do not prefix your reply with your own name.`
@@ -98,8 +103,10 @@ async function callProvider(id, system, messages) {
     return j.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   }
 
-  if (id === 'chatgpt') {
-    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+  // ChatGPT and Muse (Meta Model API) both use the OpenAI chat format.
+  if (id === 'chatgpt' || id === 'muse') {
+    const base = id === 'muse' ? 'https://api.meta.ai/v1' : 'https://api.openai.com/v1';
+    const r = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({ model: p.model(), messages: [{ role: 'system', content: system }, ...messages] }),

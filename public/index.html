@@ -6,7 +6,7 @@
 <title>AI Roundtable</title>
 <style>
   :root { --bg:#0f1115; --panel:#181b22; --text:#e8e8ea; --muted:#9097a3; --line:#2a2f3a;
-          --claude:#d97757; --chatgpt:#10a37f; --gemini:#4b8bf5; --user:#3a3f4b; }
+          --claude:#d97757; --chatgpt:#10a37f; --gemini:#4b8bf5; --muse:#a970ff; --user:#3a3f4b; }
   * { box-sizing: border-box; }
   body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text);
          display:flex; flex-direction:column; height:100vh; }
@@ -26,6 +26,7 @@
   .msg.claude { border-left-color:var(--claude); } .msg.claude .who { color:var(--claude); }
   .msg.chatgpt { border-left-color:var(--chatgpt); } .msg.chatgpt .who { color:var(--chatgpt); }
   .msg.gemini { border-left-color:var(--gemini); } .msg.gemini .who { color:var(--gemini); }
+  .msg.muse { border-left-color:var(--muse); } .msg.muse .who { color:var(--muse); }
   .msg.err { color:#ff8a80; }
   .thinking { color:var(--muted); font-style:italic; }
   form { display:flex; gap:10px; padding:14px 18px; border-top:1px solid var(--line); }
@@ -54,7 +55,7 @@
 </form>
 
 <script>
-const ORDER = ['claude', 'chatgpt', 'gemini'];
+const ORDER = ['claude', 'chatgpt', 'gemini', 'muse'];
 let providers = {};
 let history = JSON.parse(localStorage.getItem('roundtable-history') || '[]');
 const $ = (id) => document.getElementById(id);
