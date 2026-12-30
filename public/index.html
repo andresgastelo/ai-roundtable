@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>AI Roundtable</title>
+<title>omniAI</title>
 <style>
   :root { --bg:#0f1115; --panel:#181b22; --text:#e8e8ea; --muted:#9097a3; --line:#2a2f3a;
           --claude:#d97757; --chatgpt:#10a37f; --gemini:#4b8bf5; --muse:#a970ff; --user:#3a3f4b; }
@@ -38,7 +38,7 @@
 </head>
 <body>
 <header>
-  <h1>AI Roundtable</h1>
+  <h1>omniAI</h1>
   <div id="chips" style="display:flex;gap:8px"></div>
   <label class="hint">Mode
     <select id="mode">
@@ -57,9 +57,9 @@
 <script>
 const ORDER = ['claude', 'chatgpt', 'gemini', 'muse'];
 let providers = {};
-let history = JSON.parse(localStorage.getItem('roundtable-history') || '[]');
+let history = JSON.parse(localStorage.getItem('omniai-history') || '[]');
 const $ = (id) => document.getElementById(id);
-const save = () => localStorage.setItem('roundtable-history', JSON.stringify(history));
+const save = () => localStorage.setItem('omniai-history', JSON.stringify(history));
 const enabled = () => ORDER.filter((id) => providers[id]?.configured && $('en-' + id)?.checked);
 
 function bubble(container, cls, who, text) {

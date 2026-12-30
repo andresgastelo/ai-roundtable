@@ -1,4 +1,4 @@
-// AI Roundtable: one chat, three AIs (Claude, ChatGPT, Gemini) sharing one transcript.
+// omniAI: one chat where Claude, ChatGPT, Gemini and Muse share one conversation.
 // Zero dependencies. Requires Node 18+. Run: node server.js
 const http = require('http');
 const fs = require('fs');
@@ -175,6 +175,6 @@ const server = http
     }
   })
   ;
-if (require.main === module) server.listen(PORT, () => console.log(`AI Roundtable running at http://localhost:${PORT}`));
+if (require.main === module) server.listen(PORT, () => console.log(`omniAI running at http://localhost:${PORT}`));
 
 module.exports = { buildMessages };

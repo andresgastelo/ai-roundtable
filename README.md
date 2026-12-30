@@ -1,4 +1,4 @@
-# AI Roundtable
+# omniAI
 
 One chat window that talks to Claude, ChatGPT, Gemini and Muse (Meta) at the same time. Every AI sees everything you type and everything the other AIs reply.
 
