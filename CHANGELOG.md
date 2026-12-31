@@ -2,6 +2,15 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.3 — 2026-12-31
+**Updates can no longer break omniAI** (found live: Windows Smart App Control blocked the 0.8.2 program after updating, leaving no working app).
+- **A new version must start before it replaces yours.** omniAI downloads it, runs it once to check it starts, and only then switches. If Windows (Smart App Control or an antivirus) blocks it, nothing changes: your version keeps running and omniAI explains what happened and what to do.
+- **Automatic rollback:** after switching, omniAI waits for the new version to answer. If it doesn't within 45 seconds, it puts your previous version back and keeps running, with a message.
+- **Backup kept:** the previous version stays next to it as omniAI-windows.exe.old.
+- **Running omniAI with Node.js** (for Smart App Control, see START-HERE.txt / README): Update now works there too (it uses git pull).
+- **Release checklist enforced:** every release must now pass an update safety check on a real Windows machine (fresh start, blocked update, good update, rollback) before it is published.
+- Not done yet: **code signing.** Smart App Control will keep blocking the .exe until it is signed; that needs a signing service (see HANDOFF).
+
 ## 0.8.2 — 2026-12-31
 Milestone 1 passed live (two pull requests made from omniAI on Windows). Small fixes from that run:
 - **Reviewers never get stuck:** reviewers that read the project folder also get the change itself, and are told not to run git. ChatGPT (Codex) as a reviewer never stops to wait for an approval nobody can give.

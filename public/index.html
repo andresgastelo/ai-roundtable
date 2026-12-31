@@ -2175,6 +2175,7 @@ async function loadVersion(manual = false) {
     const v = await (await fetch('/api/version')).json();
     $('ver').textContent = 'version ' + v.version;
     const u = await (await fetch('/api/update')).json();
+    if (u.lastError) showUpdateProblem(u.lastError);
     if (!u.available) { if (manual) alert(u.reason ? `Couldn’t check for updates (${u.reason}).` : `You have the latest version (${v.version}).`); return; }
     const box = $('update');
     box.classList.add('show');
@@ -2191,14 +2192,26 @@ async function loadVersion(manual = false) {
         $('updMsg').textContent = 'Installed. Restarting omniAI…';
         for (let i = 0; i < 120; i++) {
           await new Promise((r) => setTimeout(r, 1000));
-          try { const n = await (await fetch('/api/version', { cache: 'no-store' })).json(); if (n.version === u.latest) return location.reload(); } catch {}
+          try {
+            const n = await (await fetch('/api/version', { cache: 'no-store' })).json();
+            if (n.version === u.latest) return location.reload();
+            // Still the old version answering after the switch time: the update was rolled back.
+            if (i > 50) { const again = await (await fetch('/api/update', { cache: 'no-store' })).json(); if (again.lastError) { $('updNow').disabled = false; return showUpdateProblem(again.lastError); } }
+          } catch {}
         }
         $('updMsg').textContent = 'omniAI was updated. If this page doesn’t come back, open omniAI again.';
-      } catch (e) { $('updNow').disabled = false; $('updMsg').textContent = 'Update failed: ' + e.message; }
+      } catch (e) { $('updNow').disabled = false; if (/Smart App Control/.test(e.message)) showUpdateProblem(e.message); else $('updMsg').textContent = 'Update failed: ' + e.message; }
     };
   } catch {}
 }
 $('ver').onclick = () => loadVersion(true);
+// An update that Windows blocked (or that did not start) never replaces the working version: say what happened and what to do.
+function showUpdateProblem(text) {
+  const box = $('update');
+  box.classList.add('show');
+  box.innerHTML = '<span>⚠️ </span><span class="small" id="updProblem"></span> <a target="_blank" class="small" href="https://github.com/andresgastelo/ai-roundtable#smart-app-control">How to run omniAI with Smart App Control on</a>';
+  $('updProblem').textContent = text;
+}
 
 (async () => {
   loadVersion();

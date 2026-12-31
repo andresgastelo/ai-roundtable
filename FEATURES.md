@@ -54,5 +54,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 
 ## 6. App
 - 6.1 Double-click program for Windows / Mac / Linux. Click the version number → ⬆ Update now.
+- 6.1a Safe updates: a new version must start before it replaces yours; if Windows blocks it (Smart App Control, antivirus) nothing changes and the app says why; if it doesn't come up after switching, omniAI goes back to the previous version by itself; the previous version is kept as .old. Checked on a real Windows machine before every release.
+- 6.1b Smart App Control: until the program is code-signed, run omniAI with Node.js (START-HERE.txt); Update now works there too (git pull).
 - 6.2 🧬 Improve omniAI: the AIs can work on omniAI's own code.
 - 6.3 ⚙️ Settings: team instructions, your name, Work mode folder, permissions, git options, combine author; Copy diagnostics.

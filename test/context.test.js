@@ -130,3 +130,8 @@ test('messages carry the sender name; trimmed history says so', () => {
   const many = Array.from({ length: 40 }, (_, i) => ({ user: `u${i}`, replies: {} }));
   assert.match(buildMessages('claude', many, 'last', {})[0].content, /10 oldest rounds of this chat are not shown/);
 });
+
+test('--version prints the version and quits (the updater uses it to prove a new version can start)', () => {
+  const out = require('node:child_process').execFileSync(process.execPath, [require('node:path').join(__dirname, '..', 'server.js'), '--version'], { encoding: 'utf8', timeout: 20000, env: { ...process.env, OPEN_BROWSER: '0' } });
+  assert.strictEqual(out.trim(), require('../package.json').version);
+});

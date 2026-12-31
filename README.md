@@ -9,6 +9,21 @@ One group chat with Claude, ChatGPT, Gemini, Antigravity and Muse. You type once
 Download the latest version from the **[Releases page](https://github.com/andresgastelo/ai-roundtable/releases/latest)**: pick the zip for your computer, unzip it and follow `START-HERE.txt`.
 omniAI checks for new versions each time it opens and shows a link when one is available.
 
+## Smart App Control
+
+On Windows 11 with **Smart App Control** on, Windows blocks omniAI's program because it is not code-signed yet (the message has no "Run anyway" button). Run omniAI with Node.js instead; it is the same app, with the same chats, and **Update now** works inside it:
+
+```
+winget install -e --id OpenJS.NodeJS.LTS
+winget install -e --id Git.Git
+git clone https://github.com/andresgastelo/ai-roundtable "%USERPROFILE%\omniAI"
+node "%USERPROFILE%\omniAI\server.js"
+```
+
+(Open a new Command Prompt after the two installs.) For a desktop icon: right-click the desktop → New → Shortcut → `"C:\Program Files\nodejs\node.exe" "%USERPROFILE%\omniAI\server.js"`.
+
+Updates can never break omniAI: a new version must start before it replaces the old one, and if it does not come up, omniAI goes back to the old version by itself. The previous version is kept as `omniAI-windows.exe.old`.
+
 ## Publishing a new version (maintainers)
 1. Raise `version` in `package.json` and add a section for it in `CHANGELOG.md`; push.
 2. On GitHub, open **Actions**, then **Publish release**, then **Run workflow**. It runs the tests, builds all four programs and publishes them as a Release.

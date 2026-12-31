@@ -192,3 +192,19 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Did (v0.8.2): native reviewers get the diff in the message and are told not to run git; Codex reviewer `-c approval_policy="never"` (accepted by codex-cli 0.180 exec); swap note in chat + round notes; inline test-command prompt; tool switches disabled (choice kept).
 - Verified: 96/96 tests.
 - **Milestone 1 is complete. STOP: waiting for the person's OK before Milestone 2.**
+
+## 2026-12-31 — v0.8.3: CRITICAL — updates could brick omniAI on Windows (Claude, cloud session)
+- Found live (PC "bufito", Windows 11): in-app update 0.8.1 → 0.8.2 replaced the program, then **Smart App Control blocked the new unsigned omniAI-windows.exe** ("could not verify its publisher"; no Allow button). omniAI was dead after updating. Muse's npm test on that PC: 69 pass / 0 fail / 27 skipped. The v0.8.2 retest (swap banner, review times, test-box highlight, Blender switch, Step 3 features, AI top 5) was blocked and is still unverified.
+- AIs live in the last test: ChatGPT ✓, Gemini ✓ (via Antigravity), Antigravity ✓; Claude and Muse need sign-in (expected: no paid plans).
+- Root cause: the old updater swapped the .exe first and only then started it; nothing checked that the new program could run, and nothing put the old one back.
+- Did:
+  - `--version` flag (prints and quits, before anything starts).
+  - `installUpdate`: download → `probeVersion(fresh, latest)` (spawn `--version`, must print the expected version within 60 s) → only then rename exe→.old and new→exe. A failed probe returns 409 `{blocked:true}` with `SAC_HELP`, leaves files untouched, sets `lastUpdateError`.
+  - `restartInto`: starts the new version with `OMNI_STRICT_PORT=1` on the same port and waits up to 45 s for `/api/version`; if it never answers, renames exe→.failed, .old→exe, and listens again with `lastUpdateError` ("went back to …").
+  - `.old` is no longer deleted on start (backup until the next update).
+  - Source installs (git checkout): Update now = `git pull --ff-only` + restart with the same node and arguments.
+  - UI: `/api/update.lastError` shown as a banner with a link to README#smart-app-control.
+  - START-HERE.txt / README: "Smart App Control" — run with Node.js (signed) from a git clone; desktop shortcut to node.exe.
+  - Release checklist enforced in publish.yml: build (tests) → **windows-update-check** (windows-latest: build an old 0.0.1 copy and a never-starting copy with `OMNI_BUILD_VERSION` / `OMNI_BUILD_NOSTART`, then `node test/update-check.js`: fresh start, blocked update refused, good update on the same port with .old, rollback) → release. Test hooks: `OMNI_UPDATE_FEED`, `OMNI_BUILD_ONLY`, `OMNI_BUILD_OUT`.
+- Verified: 97/97 tests; test/update-check.js passed all 4 checks with Linux builds in the cloud; the Windows run happens in the publish workflow.
+- **Not done (needs the owner):** code signing. Options: Azure Artifact Signing (formerly Trusted Signing; Basic ≈ US$9.99/month, identity validation; individual eligibility has been limited to some countries) or SignPath Foundation (free for OSI-licensed open source; the repo has no LICENSE yet; certificate is issued to SignPath Foundation as publisher). Smart App Control allows apps signed by a CA in Microsoft's Trusted Root Program (RSA, not ECC). Not tested: Smart App Control itself (GitHub's Windows runners don't run it) — needs a Windows 11 PC with it on, after signing.

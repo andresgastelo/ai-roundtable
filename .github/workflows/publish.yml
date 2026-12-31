@@ -3,6 +3,14 @@ name: Publish release
 # Run by hand: Actions tab > "Publish release" > "Run workflow".
 # Publishes the version in package.json as a GitHub Release with the four programs.
 # Every copy of omniAI checks this and tells its user that an update is available.
+#
+# Release checklist (enforced here, in order):
+#   1. All tests pass.
+#   2. The programs build.
+#   3. On a real Windows machine: the new program starts, an update that cannot start is refused
+#      (the old version keeps running), a good update switches over on the same port with a backup,
+#      and an update that never comes up is rolled back by itself (test/update-check.js).
+#   4. Only then is the release published.
 on:
   workflow_dispatch:
 
@@ -10,8 +18,10 @@ permissions:
   contents: write
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,8 +43,45 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.5.0 }
       - run: bun build.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs
+          path: |
+            dist/omniAI-windows.exe
+            dist/omniAI-mac-apple-silicon
+            dist/omniAI-mac-intel
+            dist/omniAI-linux
+
+  windows-update-check:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
+      - uses: actions/download-artifact@v4
+        with: { name: programs, path: dist }
+      - name: Build an older copy and one that never starts (to update from and to)
+        shell: bash
+        run: |
+          OMNI_BUILD_ONLY=omniAI-windows.exe OMNI_BUILD_OUT=upd/old OMNI_BUILD_VERSION=0.0.1 bun build.js
+          OMNI_BUILD_ONLY=omniAI-windows.exe OMNI_BUILD_OUT=upd/dead OMNI_BUILD_NOSTART=1 bun build.js
+      - name: Update safety check (fresh start, blocked update, good update, rollback)
+        shell: bash
+        run: node test/update-check.js upd/old/omniAI-windows.exe dist/omniAI-windows.exe omniAI-windows.exe upd/dead/omniAI-windows.exe
+
+  release:
+    needs: [build, windows-update-check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: programs, path: dist }
       - name: Zip each program with the start guide
         run: |
+          chmod +x dist/omniAI-mac-apple-silicon dist/omniAI-mac-intel dist/omniAI-linux
           cd dist
           cp ../.env.example env.example.txt
           cp ../START-HERE.txt .
@@ -44,9 +91,11 @@ jobs:
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          V="${{ steps.v.outputs.version }}"
+          V="${{ needs.build.outputs.version }}"
           NOTES=$(awk "/^## $V/{f=1;next} /^## /{f=0} f" CHANGELOG.md)
           # The plain programs are also attached: the in-app "Update now" button downloads them.
           gh release create "v$V" dist/*.zip dist/omniAI-windows.exe dist/omniAI-mac-apple-silicon dist/omniAI-mac-intel dist/omniAI-linux --title "omniAI $V" --notes "$NOTES
 
-          **Download the zip for your computer:** Windows, Mac with Apple chip (M1 or newer), older Intel Mac, or Linux. Unzip it and read START-HERE.txt. Already have omniAI? Click **Update now** inside the app instead."
+          **Download the zip for your computer:** Windows, Mac with Apple chip (M1 or newer), older Intel Mac, or Linux. Unzip it and read START-HERE.txt. Already have omniAI? Click **Update now** inside the app instead.
+
+          **Windows with Smart App Control on:** omniAI is not code-signed yet, so Windows blocks the program. Run it with Node.js instead (see START-HERE.txt, \"Smart App Control\")."

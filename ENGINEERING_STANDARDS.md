@@ -71,7 +71,7 @@ Status, checked against the code on 2026-12-31: ✅ done · ⚠️ partly done �
 | 41 | Reproducible builds | The Bun version is pinned in CI and in build.js | ✅ |
 | 42 | Configuration in the environment (12-factor) | All settings live in `.env` or environment variables; nothing is hard-coded per user | ✅ |
 | 43 | Logs for troubleshooting | `omniAI.log` next to the program records errors, without secrets | ✅ |
-| 44 | Update path for users | The app checks GitHub Releases on start and links to the new version; maintainers publish with the "Publish release" workflow | ⚠️ (works once the repo is public and the first release is published) |
+| 44 | Update path for users | Update now inside the app. A new version must start (`--version`) before it replaces the old one; if it does not come up on the same port within 45 s the old version is put back by itself; the previous version is kept as `.old`. Source installs update with git pull. Release checklist in publish.yml: tests → build → **Windows update safety check (test/update-check.js)** → publish | ✅ safe updates · ❌ not code-signed yet (Smart App Control blocks the .exe; Node.js route documented) |
 
 ## G. User experience and accessibility
 | # | Skill | How it applies to omniAI | Status |
@@ -88,6 +88,8 @@ Status, checked against the code on 2026-12-31: ✅ done · ⚠️ partly done �
 | 50 | Honest reporting | Say what was tested, what wasn't, and what is still below standard | ✅ |
 
 ## Still below standard (work list)
+
+- **Code signing (Windows):** the .exe is unsigned, so Smart App Control blocks it. Needs a signing service chosen and paid/approved by the owner (Azure Artifact Signing ≈ US$9.99/month, or SignPath Foundation free for OSI-licensed open source; the repo has no license yet). Then sign in publish.yml and verify on a Windows 11 PC with Smart App Control on.
 1. Run and fix on a real Windows and Mac machine (#23, #28).
 3. Updates (#44): the person makes the repo public, then runs "Publish release".
 4. Code signing (#36): needs a paid Apple Developer account and a Windows code-signing certificate.

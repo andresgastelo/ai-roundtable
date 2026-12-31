@@ -1,6 +1,6 @@
 # omniAI — handoff
 
-_Last updated: 2026-12-31 (v0.8.2) by Claude (Claude Code, cloud session)_
+_Last updated: 2026-12-31 (v0.8.3) by Claude (Claude Code, cloud session)_
 
 **The person does not want to use API keys.** Account mode (the official CLIs signed in with their own subscriptions) is the main path. API mode stays only as a fallback.
 
@@ -47,6 +47,7 @@ omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answ
 - **v0.8.0:** fixes from the first live Windows test (GitHub sign-in + New app in Projects, early-stop discussion, pinned brief, app awareness in prompts, your name, live dots). Live so far: ChatGPT, Gemini (via Antigravity), Antigravity. Claude is not available to this person (no paid plan): the workflow must work with ChatGPT/Gemini/Antigravity. Feature list: FEATURES.md.
 - **v0.8.1:** GitHub sign-in fixed (was a 404), installs Git + GitHub app on Windows; EBUSY fix; Blender search/install. Live confirmed so far: chat core, brief, early stop, Agents files (see WORKLOG). Milestone 1 still needs one full Projects run on the person's PC.
 - **Milestone 1 PASSED live (v0.8.1/0.8.2):** two PRs on andresgastelo/omniai-sandbox made from omniAI on Windows, implemented by Antigravity and by Gemini, reviewed by the others (see WORKLOG). Live AIs: ChatGPT, Gemini (via Antigravity), Antigravity. The person has no paid Claude or Muse plan: keep everything working without them.
+- **v0.8.3 (critical):** safe updates (start check, automatic rollback, .old backup, Windows update check before every release). Smart App Control still blocks the unsigned .exe: the person runs omniAI with Node.js until code signing is set up (owner must choose and pay/apply: Azure Artifact Signing ≈ $9.99/month, or SignPath free with an OSI license). Retest of v0.8.2 items is still pending.
 - **Next: STOP. Wait for the person's OK before Milestone 2** (in-chat GitHub browsing, issue/PR as context, worktree cleanup, Merge PR & Pull Latest, self-update rebuild prompt).
 - _(old)_ Phase E (Milestone 1 live check), then STOP for approval (B–D are done) from the audit (speaking order with drag per room, safe process runner + Stop Turn, tasks/worktrees/checkpoints, review-bound publishing, Milestone 1 check). Sandbox repo for the live check: `andresgastelo/omniai-sandbox` (private). Verify both in the cloud and on the person's PC.
 - **v0.5.0 (after the person's first real Windows run):**

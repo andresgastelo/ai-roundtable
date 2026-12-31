@@ -9,6 +9,26 @@ Use any combination: one AI, a few, or all of them. You can even add other peopl
        If it still won't open: System Settings > Privacy & Security > "Open Anyway".
    Your browser opens omniAI. A black window also opens; keep it open while omniAI works, close it to quit.
 
+   Smart App Control (Windows 11): if Windows says "Smart App Control blocked an app that may be unsafe"
+      omniAI's program is not code-signed yet, and Smart App Control has no "Run anyway" button. Run omniAI
+      with Node.js instead (Node.js is signed, so Windows allows it). Same app, same chats, and Update now
+      works inside the app:
+      a) Install Node.js and Git if you don't have them. Open "Command Prompt" and run:
+           winget install -e --id OpenJS.NodeJS.LTS
+           winget install -e --id Git.Git
+         (allow them if Windows asks; then close Command Prompt and open a new one)
+      b) Get omniAI:
+           git clone https://github.com/andresgastelo/ai-roundtable "%USERPROFILE%\omniAI"
+      c) Start it:
+           node "%USERPROFILE%\omniAI\server.js"
+         Your browser opens omniAI at http://localhost:3000 (your chats are still there).
+         Keep the Command Prompt window open while you use omniAI.
+      d) A desktop icon for next time: right-click the desktop > New > Shortcut, and paste
+           "C:\Program Files\nodejs\node.exe" "%USERPROFILE%\omniAI\server.js"
+         Name it omniAI. Double-click it to start omniAI.
+      Updates: click the version number at the top left > Update now (it downloads the new version with git).
+      You don't need to turn Smart App Control off.
+
 2. Connect your AIs (your own accounts, no API keys)
    Click "Connect AIs". For each AI you want:
    - Click "Install". A window opens and does it for you (it also sets up Node.js if needed).

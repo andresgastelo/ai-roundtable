@@ -21,7 +21,9 @@ if (fs.existsSync(envPath)) {
   }
 }
 
-const VERSION = require('./package.json').version;
+const VERSION = globalThis.OMNI_VERSION || require('./package.json').version;
+// `omniAI --version` prints the version and quits. The updater uses it to prove a new version can start before switching to it.
+if (process.argv.slice(2).includes('--version')) { process.stdout.write(VERSION + '\n'); process.exit(0); }
 const PORT = process.env.PORT || 3000;
 // Troubleshooting log next to the program. Never write keys or message text here.
 const LOG_FILE = path.join(APP_DIR, 'omniAI.log');
@@ -1230,7 +1232,8 @@ function openTerminal(command) {
 // --- Updates: compare this version with the latest published release ---
 async function checkForUpdate() {
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    // OMNI_UPDATE_FEED (tests only): a stand-in for GitHub's "latest release" answer, to test updating end to end.
+    const r = await fetch(process.env.OMNI_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases/latest`, {
       signal: AbortSignal.timeout(8000),
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'omniAI' },
     });
@@ -1240,7 +1243,7 @@ async function checkForUpdate() {
     const asset = (j.assets || []).find((a) => a.name === ASSET_NAME);
     const zip = (j.assets || []).find((a) => a.name === ASSET_NAME.replace(/\.exe$/, '') + '.zip');
     return { current: VERSION, latest, available: newer(latest, VERSION), url: j.html_url,
-      canInstall: PACKAGED && !!(asset || zip), packaged: PACKAGED, notes: String(j.body || '').slice(0, 2000),
+      canInstall: PACKAGED ? !!(asset || zip) : sourceCanUpdate(), packaged: PACKAGED, lastError: lastUpdateError, notes: String(j.body || '').slice(0, 2000),
       download: asset ? { url: asset.browser_download_url, zip: false } : zip ? { url: zip.browser_download_url, zip: true } : null };
   } catch (e) {
     return { current: VERSION, available: false, reason: 'offline or blocked' };
@@ -1249,17 +1252,45 @@ async function checkForUpdate() {
 // --- One-click update: download the new program, swap it in, restart ---
 const ASSET_NAME = { 'win32-x64': 'omniAI-windows.exe', 'darwin-arm64': 'omniAI-mac-apple-silicon', 'darwin-x64': 'omniAI-mac-intel', 'linux-x64': 'omniAI-linux' }[`${process.platform}-${process.arch}`] || 'omniAI-linux';
 let updating = false;
+let lastUpdateError = null; // shown in the app after an update that could not start (and was rolled back)
+const SAC_HELP = 'Windows (Smart App Control or your antivirus) did not let the new version start, so omniAI kept the version you have. ' +
+  'Nothing is lost. Smart App Control blocks programs whose publisher it cannot verify; omniAI is not code-signed yet. ' +
+  'Until it is: run omniAI from its source code with Node.js (Node is a signed app that Windows allows) and updates work in the app; the steps are in START-HERE.txt under "Smart App Control".';
+// Running from the source code (a git checkout): Update now = git pull.
+const sourceCanUpdate = () => !PACKAGED && fs.existsSync(path.join(APP_DIR, '.git')) && onPath('git');
+
+// Does this program start and say the expected version? (Smart App Control and antivirus blocks show up here, before anything changes.)
+function probeVersion(exe, expected) {
+  return new Promise((resolve) => {
+    let out = '';
+    let child;
+    try { child = spawn(exe, ['--version'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, OPEN_BROWSER: '0' } }); }
+    catch (e) { return resolve({ ok: false, why: e.code || e.message }); }
+    const t = setTimeout(() => { try { child.kill(); } catch {} resolve({ ok: false, why: 'it did not answer within 60 seconds' }); }, 60000);
+    child.stdout.on('data', (d) => (out += d));
+    child.on('error', (e) => { clearTimeout(t); resolve({ ok: false, why: e.code || e.message }); });
+    child.on('exit', (code) => { clearTimeout(t); const v = out.trim(); resolve(code === 0 && v === expected ? { ok: true } : { ok: false, why: code === 0 ? `it reported version "${v.slice(0, 20)}"` : `it stopped with code ${code}` }); });
+  });
+}
+
 async function installUpdate() {
-  if (!PACKAGED) throw new BadRequest('You are running omniAI from its source code: update with "git pull" instead.');
   if (updating) throw new BadRequest('An update is already running.');
   const info = await checkForUpdate();
   if (!info.available) throw new BadRequest(`You already have the latest version (${VERSION}).`);
+  if (!PACKAGED) {
+    if (!sourceCanUpdate()) throw new BadRequest('You are running omniAI from its source code: update with "git pull" in its folder.');
+    updating = true;
+    const r = await runSafe('git', ['pull', '--ff-only'], { cwd: APP_DIR, timeoutMs: 5 * 60000, label: 'git' }).catch((e) => ({ code: -1, err: e.message, out: '' }));
+    if (r.code !== 0) { updating = false; throw new Error(`git pull failed: ${(r.err || r.out).trim().split('\n').pop().slice(0, 200)}`); }
+    log('update-installed (source)', VERSION, '->', info.latest);
+    return { installed: info.latest, cmd: process.execPath, args: process.argv.slice(1) };
+  }
   if (!info.download) throw new BadRequest('This release has no download for your computer. Use the Download link instead.');
   updating = true;
+  const exe = process.execPath;
+  const dir = path.dirname(exe);
+  const tmp = path.join(dir, `.omniAI-update-${Date.now()}`);
   try {
-    const exe = process.execPath;
-    const dir = path.dirname(exe);
-    const tmp = path.join(dir, `.omniAI-update-${Date.now()}`);
     fs.mkdirSync(tmp);
     const r = await fetch(info.download.url, { headers: { 'user-agent': 'omniAI' }, signal: AbortSignal.timeout(15 * 60000) });
     if (!r.ok) throw new Error(`download failed (HTTP ${r.status})`);
@@ -1273,32 +1304,55 @@ async function installUpdate() {
       if (x.code !== 0 || !fs.existsSync(fresh)) throw new Error('could not unpack the update');
     }
     if (fs.statSync(fresh).size < 5e6) throw new Error('the download looks incomplete');
+    if (!IS_WIN) fs.chmodSync(fresh, 0o755);
+    // Never switch to a version that cannot start: try it first, while this version keeps running untouched.
+    const probe = await probeVersion(fresh, info.latest);
+    if (!probe.ok) {
+      log('update-blocked', JSON.stringify(probe.why));
+      throw Object.assign(new Error(`${SAC_HELP} (Details: the new version could not start: ${probe.why}.)`), { blocked: true });
+    }
     // A running program can't be overwritten on Windows, but it can be renamed out of the way.
+    // The previous version stays next to it as omniAI-….old, as a backup.
     const old = exe + '.old';
     try { fs.rmSync(old, { force: true }); } catch {}
     fs.renameSync(exe, old);
     try { fs.renameSync(fresh, exe); } catch (e) { fs.renameSync(old, exe); throw e; }
-    if (!IS_WIN) fs.chmodSync(exe, 0o755);
-    fs.rmSync(tmp, { recursive: true, force: true });
-    if (!IS_WIN) fs.rmSync(old, { force: true });
+    removeQuietly(tmp);
     log('update-installed', VERSION, '->', info.latest);
-    return { installed: info.latest, exe };
+    return { installed: info.latest, cmd: exe, args: [], exe, old };
   } catch (e) {
     updating = false;
+    removeQuietly(tmp);
     log('update-failed', JSON.stringify(e.message));
     throw e;
   }
 }
-// Start the new program on the same port, then quit this one.
-function restartInto(exe, port) {
+// Start the new version on the same port. Quit only once it answers; if it never does, go back to this version.
+function restartInto(done, port) {
   server.closeAllConnections?.();
-  server.close(() => {
-    spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe), env: { ...process.env, PORT: String(port), OPEN_BROWSER: '0' } }).unref();
-    setTimeout(() => process.exit(0), 300);
+  server.close(async () => {
+    let child = null;
+    try { child = spawn(done.cmd, done.args, { detached: true, stdio: 'ignore', cwd: APP_DIR, env: { ...process.env, PORT: String(port), OPEN_BROWSER: '0', OMNI_STRICT_PORT: '1' } }); child.on('error', () => {}); child.unref(); } catch {}
+    for (let i = 0; i < 45; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      try {
+        const v = await (await fetch(`http://127.0.0.1:${port}/api/version`, { signal: AbortSignal.timeout(2000) })).json();
+        if (v.version === done.installed) { log('update-started', done.installed); return process.exit(0); }
+      } catch {}
+    }
+    // The new version did not come up: put this version back and keep running.
+    try { child?.kill(); } catch {}
+    if (done.old) {
+      try { fs.renameSync(done.exe, done.exe + '.failed'); } catch {}
+      try { fs.renameSync(done.old, done.exe); } catch {}
+    }
+    lastUpdateError = `omniAI ${done.installed} did not start, so omniAI went back to ${VERSION}. ${SAC_HELP}`;
+    log('update-rolled-back', done.installed);
+    updating = false;
+    server.listen(port, '127.0.0.1');
   });
 }
-// Clean up after an update on Windows (the old program could only be renamed while it was running).
-if (PACKAGED) setTimeout(() => { try { fs.rmSync(process.execPath + '.old', { force: true }); } catch {} }, 5000);
+// Note: the previous version is kept as a backup (…​.old) until the next update replaces it.
 
 function newer(a, b) {
   const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
@@ -1575,9 +1629,11 @@ const server = http
       // Only omniAI's own page may POST (blocks other websites from driving this local server).
       if (req.method === 'POST' && req.headers['x-omniai'] !== '1') return send(res, 403, { error: 'forbidden' });
       if (req.method === 'POST' && req.url === '/api/update/install') {
-        const done = await installUpdate();
-        send(res, 200, { ...done, restarting: true });
-        return setTimeout(() => restartInto(done.exe, server.address().port), 500);
+        let done;
+        try { done = await installUpdate(); }
+        catch (e) { if (e.blocked) { lastUpdateError = e.message; return send(res, 409, { error: e.message, blocked: true }); } throw e; }
+        send(res, 200, { installed: done.installed, restarting: true });
+        return setTimeout(() => restartInto(done, server.address().port), 500);
       }
       if (req.method === 'GET' && req.url === '/api/setup') return send(res, 200, await setupStatus());
       if (req.method === 'GET' && req.url === '/api/tools') return send(res, 200, await toolsStatus());
@@ -1844,7 +1900,8 @@ function openBrowser(url) {
 
 function start(port, triesLeft = 10) {
   server.once('error', (e) => {
-    if (e.code === 'EADDRINUSE' && triesLeft > 0) return start(port + 1, triesLeft - 1);
+    // After an update the new version must take the same port (the old one is waiting there for it), so it never moves.
+    if (e.code === 'EADDRINUSE' && triesLeft > 0 && !process.env.OMNI_STRICT_PORT) return start(port + 1, triesLeft - 1);
     console.error('Could not start omniAI:', e.message);
     process.exit(1);
   });
