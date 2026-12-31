@@ -47,6 +47,11 @@ const PROVIDERS = {
     key: () => process.env.GEMINI_API_KEY,
     model: () => process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   },
+  antigravity: {
+    label: 'Antigravity',
+    key: () => null, // account only (Google sign-in through the agy CLI)
+    model: () => 'agy',
+  },
   muse: {
     label: 'Muse',
     key: () => process.env.META_API_KEY,
@@ -126,6 +131,7 @@ const CLI = {
   claude: () => process.env.CLAUDE_CLI || 'claude',
   chatgpt: () => process.env.CODEX_CLI || 'codex',
   gemini: () => process.env.GEMINI_CLI || 'gemini',
+  antigravity: () => process.env.ANTIGRAVITY_CLI || 'agy', // Google Antigravity CLI
   // Muse Code (Meta): its one-shot command is not verified yet, so it is set in .env,
   // e.g. MUSE_CLI_COMMAND=muse -p  (prompt goes in on stdin, reply read from stdout)
   muse: () => (process.env.MUSE_CLI_COMMAND || '').trim().split(/\s+/)[0] || null,
@@ -149,22 +155,24 @@ function modeOf(id) {
   return null;
 }
 
-function flatten(system, messages) {
+function flatten(system, messages, work) {
   const lines = messages.map((m) => (m.role === 'assistant' ? `[You (earlier reply)]:\n${m.content}` : m.content));
   return (
-    `${system}\n\nYou are being run non-interactively inside a group chat app. Do not use tools, read files or run commands; just write your chat reply.\n\n` +
+    `${system}\n\n` + (work
+      ? `WORK MODE: you are running inside the user's project folder and may read and edit files there to do what the user asks. Stay inside that folder. Never delete files you did not create, and never run destructive commands. Other assistants may edit the same folder after you, so finish your edits before replying. End your reply with a short list of the files you changed.\n\n`
+      : `You are being run non-interactively inside a group chat app. Do not use tools, read files or run commands; just write your chat reply.\n\n`) +
     `=== Conversation so far ===\n${lines.join('\n\n')}\n=== End of conversation ===\n\nWrite your reply to the latest [User] message now.`
   );
 }
 
-function run(cmd, args, input, cwd) {
+function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000 } = {}) {
   return new Promise((resolve, reject) => {
     // Never let an API key in .env override the subscription login inside the CLIs.
     const env = { ...process.env };
     for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'META_API_KEY']) delete env[k];
-    const child = spawn(cmd, args, { cwd, env, shell: IS_WIN, windowsHide: true });
+    const child = spawn(cmd, args, { cwd, env, shell, windowsHide: true });
     let out = '', err = '';
-    const timer = setTimeout(() => { child.kill(); reject(new Error(`${cmd} timed out after 3 minutes`)); }, 180000);
+    const timer = setTimeout(() => { child.kill(); reject(new Error(`${cmd} timed out after ${Math.round(timeoutMs / 60000)} minutes`)); }, timeoutMs);
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (err += d));
     child.on('error', (e) => { clearTimeout(timer); reject(new Error(`Could not start ${cmd}: ${e.message}`)); });
@@ -177,40 +185,66 @@ function run(cmd, args, input, cwd) {
   });
 }
 
-async function callCli(id, system, messages) {
-  const prompt = flatten(system, messages);
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-')); // empty folder: nothing for the CLI to read
+// workdir: the user's project folder in Work mode (AIs may edit files there), otherwise null (chat only).
+async function callCli(id, system, messages, workdir = null) {
+  const work = !!workdir;
+  let prompt = flatten(system, messages, work);
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-')); // empty folder: nothing for the CLI to read
+  const cwd = work ? workdir : temp;
+  const timeoutMs = work ? 15 * 60000 : 180000;
   const q = (s) => (IS_WIN ? `"${s}"` : s);
   try {
     if (id === 'claude') {
-      const args = ['-p', '--output-format', 'text', '--tools', q(''), '--no-session-persistence', '--strict-mcp-config'];
+      const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--strict-mcp-config'];
+      if (work) args.push('--permission-mode', 'acceptEdits'); // edit files; shell commands stay blocked
+      else args.push('--tools', q(''));
       if (process.env.CLAUDE_CLI_MODEL) args.push('--model', process.env.CLAUDE_CLI_MODEL);
-      return (await run(CLI.claude(), args, prompt, cwd)).trim();
+      return (await run(CLI.claude(), args, prompt, cwd, { timeoutMs })).trim();
     }
     if (id === 'chatgpt') {
-      const outFile = path.join(cwd, 'reply.txt');
-      const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-o', outFile];
+      const outFile = path.join(temp, 'reply.txt');
+      const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', work ? 'workspace-write' : 'read-only', '-o', outFile];
+      if (work) args.push('-C', workdir);
       if (process.env.CODEX_CLI_MODEL) args.push('-m', process.env.CODEX_CLI_MODEL);
       args.push('-');
-      await run(CLI.chatgpt(), args, prompt, cwd);
+      await run(CLI.chatgpt(), args, prompt, cwd, { timeoutMs });
       return fs.readFileSync(outFile, 'utf8').trim();
     }
     if (id === 'gemini') {
-      const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', 'plan', '--skip-trust'];
+      const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', work ? 'auto_edit' : 'plan', '--skip-trust'];
       if (process.env.GEMINI_CLI_MODEL) args.push('-m', process.env.GEMINI_CLI_MODEL);
-      const out = await run(CLI.gemini(), args, prompt, cwd);
+      const out = await run(CLI.gemini(), args, prompt, cwd, { timeoutMs });
       try { return JSON.parse(out.slice(out.indexOf('{'))).response.trim(); } catch { return out.trim(); }
+    }
+    if (id === 'antigravity') {
+      // agy's headless mode takes the prompt as the -p argument. No shell, so the text is passed safely.
+      // Windows limits a command line to ~32k characters: keep the start (instructions) and the most recent part.
+      if (IS_WIN && prompt.length > 30000) prompt = prompt.slice(0, 4000) + '\n…(older conversation trimmed)…\n' + prompt.slice(-25000);
+      const args = ['-p', prompt];
+      if (process.env.ANTIGRAVITY_CLI_MODEL) args.push('--model', process.env.ANTIGRAVITY_CLI_MODEL);
+      return (await run(CLI.antigravity(), args, '', cwd, { shell: false, timeoutMs })).trim();
     }
     if (id === 'muse' && process.env.MUSE_CLI_COMMAND) {
       const [cmd, ...args] = process.env.MUSE_CLI_COMMAND.trim().split(/\s+/);
-      return (await run(cmd, args, prompt, cwd)).trim();
+      return (await run(cmd, args, prompt, cwd, { timeoutMs })).trim();
     }
     throw new Error(`${PROVIDERS[id].label} has no account sign-in tool set up.`);
   } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 }
 
+// Work mode folder must be a real, specific folder: not a drive root or the home folder itself.
+function checkWorkdir(dir) {
+  if (typeof dir !== 'string' || !dir.trim()) return null;
+  const p = path.resolve(dir.trim());
+  if (!path.isAbsolute(dir.trim())) throw new BadRequest('Work mode folder must be a full path, like C:\\Users\\you\\Projects\\app or /Users/you/projects/app');
+  let st;
+  try { st = fs.statSync(p); } catch { throw new BadRequest(`Work mode folder not found: ${p}`); }
+  if (!st.isDirectory()) throw new BadRequest(`Work mode folder is not a folder: ${p}`);
+  if (p === path.parse(p).root || p === os.homedir()) throw new BadRequest('Pick a specific project folder for Work mode, not the whole drive or your home folder.');
+  return p;
+}
 
 // --- Connect screen: install / sign in / sign out, and status for each AI ---
 const MUSE_CMD = () => CLI.muse() || 'muse';
@@ -236,6 +270,14 @@ const SETUP = {
     loginHint: 'Choose "Sign in with Google". When it is done, type /quit and close the window.',
     logout: null,
     status: async () => fs.existsSync(path.join(os.homedir(), '.gemini', 'oauth_creds.json')),
+  },
+  antigravity: {
+    installUrl: 'https://antigravity.google/product/antigravity-cli',
+    install: () => 'open the Antigravity CLI download page',
+    login: () => CLI.antigravity(),
+    loginHint: 'Sign in with your Google account. When it is done, exit and close the window.',
+    logout: null,
+    status: async () => null, // agy's sign-in check is not verified yet
   },
   muse: {
     install: () => (IS_WIN ? 'powershell -NoProfile -Command "irm https://dev.meta.ai/install.ps1 | iex"' : 'curl -fsSL https://dev.meta.ai/install.sh | bash'),
@@ -334,10 +376,11 @@ async function fetchRetry(url, opts, tries = 3) {
   }
 }
 
-async function callProvider(id, system, messages) {
+async function callProvider(id, system, messages, workdir = null) {
   const p = PROVIDERS[id];
   const mode = modeOf(id);
-  if (mode === 'account') return callCli(id, system, messages);
+  if (mode === 'account') return callCli(id, system, messages, workdir);
+  if (workdir) throw new Error(`Work mode needs ${p.label}'s app signed in (account mode); API keys can only chat.`);
   const key = p.key();
   if (!key) throw new Error(`${p.label} is not connected: install and sign in to its app (see README).`);
 
@@ -437,6 +480,10 @@ const server = http
         const { id, action } = await readBody(req);
         const step = SETUP[id]?.[action];
         if (!['install', 'login', 'logout'].includes(action) || typeof step !== 'function') return send(res, 400, { error: 'unknown action' });
+        if (action === 'install' && SETUP[id].installUrl) {
+          openBrowser(SETUP[id].installUrl);
+          return send(res, 200, { opened: true, command: SETUP[id].installUrl, hint: 'The download page opened in your browser. Install it, then click "Check again".' });
+        }
         const command = step();
         if (action === 'install' && command.startsWith('npm ') && !onPath('npm')) {
           return send(res, 200, { opened: false, needNode: true, command });
@@ -445,13 +492,14 @@ const server = http
         return send(res, 200, { opened, command, hint: action === 'login' ? SETUP[id].loginHint || 'Finish signing in in your browser, then close the window.' : '' });
       }
       if (req.method === 'POST' && req.url === '/api/reply') {
-        const { provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '' } = await readBody(req);
+        const { provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', workdir = '' } = await readBody(req);
+        const work = checkWorkdir(workdir);
         if (!PROVIDERS[provider]) return send(res, 400, { error: 'unknown provider' });
         if (typeof message !== 'string' || !message.trim()) return send(res, 400, { error: 'empty message' });
         if (!Array.isArray(history) || typeof sameRoundReplies !== 'object') return send(res, 400, { error: 'bad request' });
         const messages = buildMessages(provider, history, message, sameRoundReplies);
         try {
-          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages);
+          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work);
           return send(res, 200, { text });
         } catch (e) {
           log('reply-error', provider, modeOf(provider) || 'none', JSON.stringify(e.message.slice(0, 300)));

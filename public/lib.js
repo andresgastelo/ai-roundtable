@@ -4,6 +4,7 @@
     claude: 'claude', anthropic: 'claude',
     chatgpt: 'chatgpt', gpt: 'chatgpt', openai: 'chatgpt', codex: 'chatgpt',
     gemini: 'gemini', google: 'gemini',
+    antigravity: 'antigravity', agy: 'antigravity',
     muse: 'muse', meta: 'muse',
     all: '*', everyone: '*',
   };

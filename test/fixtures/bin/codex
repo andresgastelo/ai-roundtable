@@ -1,4 +1,5 @@
 #!/bin/sh
+echo "$PWD|$*" > "$HOME/codex.args"
 # Stand-in for OpenAI Codex CLI used by the tests (not signed in).
 if [ "$1" = "login" ]; then echo "Not logged in"; exit 1; fi
 in=$(cat); while [ "$1" ]; do [ "$1" = "-o" ] && f=$2; shift; done

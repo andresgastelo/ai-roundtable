@@ -10,10 +10,11 @@ const skip = process.platform === 'win32' ? 'stand-in apps are shell scripts' : 
 const PORT = 3900 + Math.floor(Math.random() * 90);
 const base = `http://localhost:${PORT}`;
 let server;
+let home;
 
 test.before(async () => {
   if (skip) return;
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-home-'));
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-home-'));
   const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`,
     HOME: home, USERPROFILE: home, PORT: String(PORT), OPEN_BROWSER: '0' };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY', 'MUSE_CLI_COMMAND']) delete env[k];
@@ -39,6 +40,7 @@ test('finds installed AI apps and their sign-in state', { skip }, async () => {
   assert.deepStrictEqual([s.ais.chatgpt.installed, s.ais.chatgpt.signedIn], [true, false]);
   assert.deepStrictEqual([s.ais.gemini.installed, s.ais.gemini.signedIn], [true, false]);
   assert.strictEqual(s.ais.muse.installed, false);
+  assert.strictEqual(s.ais.antigravity.installed, true);
 });
 
 test('each AI app gets the other AIs replies and its answer comes back clean', { skip }, async () => {
@@ -64,4 +66,38 @@ test('rejects requests from other websites and bad input', { skip }, async () =>
   assert.strictEqual((await post('/api/reply', { provider: 'nope', message: 'hi' })).status, 400);
   const bad = await fetch(`${base}/api/reply`, { method: 'POST', headers: { 'x-omniai': '1' }, body: '{not json' });
   assert.strictEqual(bad.status, 400);
+});
+
+test('Antigravity gets the conversation as its -p argument', { skip }, async () => {
+  const r = await (await post('/api/reply', { provider: 'antigravity', message: 'hi', sameRoundReplies: { claude: 'A', gemini: 'C' } })).json();
+  assert.strictEqual(r.text, 'agy saw 2 other replies');
+});
+
+test('chat mode: AI apps run in an empty temporary folder with editing off', { skip }, async () => {
+  await post('/api/reply', { provider: 'claude', message: 'hi' });
+  const [dir, args] = fs.readFileSync(path.join(home, 'claude.args'), 'utf8').trim().split('|');
+  assert.match(dir, /omniai-/);
+  assert.match(args, /--tools/);
+  assert.doesNotMatch(args, /acceptEdits/);
+});
+
+test('Work mode: AI apps run in the chosen project folder and may edit it', { skip }, async () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-project-'));
+  const real = fs.realpathSync(project);
+  assert.strictEqual((await post('/api/reply', { provider: 'claude', message: 'fix it', workdir: project })).status, 200);
+  const [cdir, cargs] = fs.readFileSync(path.join(home, 'claude.args'), 'utf8').trim().split('|');
+  assert.strictEqual(fs.realpathSync(cdir), real);
+  assert.match(cargs, /--permission-mode acceptEdits/);
+  assert.doesNotMatch(cargs, /--tools/);
+  assert.strictEqual((await post('/api/reply', { provider: 'chatgpt', message: 'fix it', workdir: project })).status, 200);
+  const [, xargs] = fs.readFileSync(path.join(home, 'codex.args'), 'utf8').trim().split('|');
+  assert.match(xargs, /-s workspace-write/);
+  assert.match(xargs, new RegExp('-C ' + project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('Work mode refuses unsafe or missing folders', { skip }, async () => {
+  for (const workdir of ['/', home, 'relative/path', '/no/such/folder/omniai']) { // home = the server's home folder
+    const r = await post('/api/reply', { provider: 'claude', message: 'x', workdir });
+    assert.strictEqual(r.status, 400, `should refuse ${workdir}`);
+  }
 });

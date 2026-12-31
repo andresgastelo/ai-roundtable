@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stand-in for the Google Antigravity CLI (agy): the prompt comes as the -p argument.
+[ "$1" = "-p" ] && printf '%s' "$2" | grep -q 'said\]' && echo "agy saw $(printf '%s' "$2" | grep -c 'said\]') other replies" && exit 0
+echo "agy got: $1"

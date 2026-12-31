@@ -6,7 +6,7 @@
 <title>omniAI</title>
 <style>
   :root { --bg:#0f1115; --panel:#181b22; --text:#e8e8ea; --muted:#9097a3; --line:#2a2f3a;
-          --claude:#d97757; --chatgpt:#10a37f; --gemini:#4b8bf5; --muse:#a970ff; --user:#3a3f4b; }
+          --claude:#d97757; --chatgpt:#10a37f; --gemini:#4b8bf5; --muse:#a970ff; --antigravity:#f4b400; --user:#3a3f4b; }
   * { box-sizing: border-box; }
   body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; height:100vh; }
   header { padding:10px 18px; border-bottom:1px solid var(--line); display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; }
@@ -46,6 +46,8 @@
   .msg.chatgpt { border-left-color:var(--chatgpt); } .msg.chatgpt .who { color:var(--chatgpt); }
   .msg.gemini { border-left-color:var(--gemini); } .msg.gemini .who { color:var(--gemini); }
   .msg.muse { border-left-color:var(--muse); } .msg.muse .who { color:var(--muse); }
+  .msg.antigravity { border-left-color:var(--antigravity); } .msg.antigravity .who { color:var(--antigravity); }
+  .workon { color:#f3d27a; font-weight:600; }
   .msg.combined { border:1px solid #c9a227; border-left-width:4px; }
   .msg.err .body { color:#ff8a80; }
   .thinking { color:var(--muted); font-style:italic; }
@@ -89,6 +91,7 @@
       <option value="3">3 rounds</option>
     </select>
   </label>
+  <label class="hint" title="Let the AIs read and edit files in your project folder (set it in Settings)"><input type="checkbox" id="work"> <span id="workLabel">🛠 Work mode</span></label>
   <button id="stop" type="button" disabled>Stop</button>
   <button id="settingsBtn" type="button">Settings</button>
 </header>
@@ -109,13 +112,17 @@
   <label class="hint" for="instructions">Group instructions: every AI follows these in every chat (for example, "Answer in Spanish", "Be brief", or what your project is about).</label>
   <textarea id="instructions" maxlength="4000"></textarea>
   <div style="margin-top:12px" class="hint">
+    <label for="workdir"><b>Work mode folder</b>: when Work mode is on, the AIs can read and <b>edit files</b> in this folder (and nothing outside it). Use a full path, like <code>C:\Users\you\Projects\myapp</code> or <code>/Users/you/projects/myapp</code>. Tip: use a folder that's backed up or in git, so you can undo changes.</label>
+    <input id="workdir" style="width:100%; margin-top:6px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 10px; font:inherit; font-size:13px">
+  </div>
+  <div style="margin-top:12px" class="hint">
     <label>"Combine answers" is written by
       <select id="combiner"></select>
     </label>
   </div>
   <div style="margin-top:14px" class="hint">
     <b>Tips</b><br>
-    Type <code>@claude</code>, <code>@chatgpt</code>, <code>@gemini</code> or <code>@muse</code> to ask only those AIs; everyone else keeps listening.<br>
+    Type <code>@claude</code>, <code>@chatgpt</code>, <code>@gemini</code>, <code>@antigravity</code> or <code>@muse</code> to ask only those AIs; everyone else keeps listening.<br>
     Set an AI to <b>Listens only</b> at the top to keep it in the conversation without it replying.
   </div>
   <div style="display:flex; gap:8px; justify-content:space-between; margin-top:16px">
@@ -142,7 +149,7 @@
 
 <script src="/lib.js"></script>
 <script>
-const ORDER = ['claude', 'chatgpt', 'gemini', 'muse'];
+const ORDER = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse'];
 const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, say so in one line.)";
 const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong, and finish with a short note on any points where the assistants disagreed and which view you think is right.)";
 const ROLE_LABEL = { reply: 'Replies', listen: 'Listens only', off: 'Off' };
@@ -168,7 +175,8 @@ let roles = load('omniai-roles', null) || (() => { // migrate v0.2 checkbox choi
   return on ? Object.fromEntries(ORDER.map((id) => [id, on.includes(id) ? 'reply' : 'off'])) : {};
 })();
 const roleOf = (id) => roles[id] || 'reply';
-const settings = Object.assign({ instructions: '', combiner: '' }, load('omniai-settings', {}));
+const settings = Object.assign({ instructions: '', combiner: '', workdir: '' }, load('omniai-settings', {}));
+const workdir = () => ($('work').checked ? settings.workdir : '');
 
 const connected = () => ORDER.filter((id) => providers[id]?.configured);
 const present = () => connected().filter((id) => roleOf(id) !== 'off');
@@ -216,6 +224,7 @@ function header(r, round) {
   d.querySelector('.body').textContent = round.user;
   r.appendChild(d);
   if (round.listening?.length) div('listening: ' + round.listening.map(label).join(', '));
+  if (round.workdir) div('🛠 work mode: may edit files in ' + round.workdir);
 }
 
 function roundTools(r, roundIndex) {
@@ -269,11 +278,11 @@ function renderChats() {
 }
 
 // ---------- talking to the AIs ----------
-async function ask(id, message, prior, sameRoundReplies) {
+async function ask(id, message, prior, sameRoundReplies, round_workdir = '') {
   const res = await fetch('/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, present: present(), instructions: settings.instructions }),
+    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, present: present(), instructions: settings.instructions, workdir: round_workdir }),
   });
   const j = await res.json();
   if (!res.ok) throw new Error(j.error || res.statusText);
@@ -288,8 +297,10 @@ async function playRound(message, ids, kind, extra = {}) {
     chats.push(chat); currentId = chat.id; saveChats(); renderChats();
   }
   const prior = chat.history.slice();
-  const mode = kind === 'combine' ? 'roundrobin' : $('mode').value;
-  const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids, ...extra };
+  const wd = workdir();
+  // Work mode: AIs edit the same folder, so they always take turns (never two at once).
+  const mode = kind === 'combine' || wd ? 'roundrobin' : $('mode').value;
+  const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids, ...(wd ? { workdir: wd } : {}), ...extra };
   chat.history.push(round);
   const r = document.createElement('div');
   r.className = 'round';
@@ -304,7 +315,7 @@ async function playRound(message, ids, kind, extra = {}) {
     setBody(b, null);
     const t0 = performance.now();
     try {
-      round.replies[id] = await ask(id, message, prior, sameRound);
+      round.replies[id] = await ask(id, message, prior, sameRound, round.workdir || '');
       delete round.errors[id];
       round.ms[id] = Math.round(performance.now() - t0);
       setBody(b, round.replies[id], { ms: round.ms[id] });
@@ -356,6 +367,25 @@ async function sendMessage(msg) {
   }
 }
 
+// ---------- Work mode ----------
+function paintWork() {
+  const on = $('work').checked;
+  $('workLabel').className = on ? 'workon' : '';
+  $('workLabel').textContent = on ? '🛠 Work mode: ON' : '🛠 Work mode';
+  $('input').placeholder = on
+    ? `Work mode: the AIs may edit files in ${settings.workdir}. Describe the task…`
+    : 'Message the AIs… (@claude to ask only Claude · Enter to send · Shift+Enter for new line)';
+}
+$('work').onchange = () => {
+  if ($('work').checked && !settings.workdir) {
+    $('work').checked = false;
+    alert('Choose the project folder for Work mode first (Settings > Work mode folder).');
+    return $('settingsBtn').click();
+  }
+  if ($('work').checked && !confirm(`Work mode lets the AIs read and EDIT files in:\n\n${settings.workdir}\n\nThey take turns and can't touch anything outside that folder. Turn it on?`)) $('work').checked = false;
+  paintWork();
+};
+
 // ---------- controls ----------
 $('f').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -381,6 +411,7 @@ $('export').onclick = () => {
 
 $('settingsBtn').onclick = () => {
   $('instructions').value = settings.instructions;
+  $('workdir').value = settings.workdir;
   $('combiner').innerHTML = '<option value="">First AI that replies</option>' + connected().map((id) => `<option value="${id}">${label(id)}</option>`).join('');
   $('combiner').value = settings.combiner;
   $('settings').showModal();
@@ -388,6 +419,8 @@ $('settingsBtn').onclick = () => {
 $('closeSettings').onclick = () => {
   settings.instructions = $('instructions').value.slice(0, 4000);
   settings.combiner = $('combiner').value;
+  settings.workdir = $('workdir').value.trim();
+  paintWork();
   store('omniai-settings', settings);
   $('settings').close();
 };

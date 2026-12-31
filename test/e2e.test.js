@@ -43,6 +43,7 @@ async function say(text) { calls.length = 0; await page.fill('#input', text); aw
 
 test('Listens only: the AI stays quiet but is present', { skip }, async () => {
   await page.selectOption('#rounds', '0');
+  await page.locator('.chip', { hasText: 'Antigravity' }).locator('select').selectOption('off');
   await page.locator('.chip', { hasText: 'Gemini' }).locator('select').selectOption('listen');
   await say('First question');
   assert.deepStrictEqual(calls.map((c) => c.provider), ['claude', 'chatgpt']);
@@ -99,6 +100,24 @@ test('group instructions are sent to every AI', { skip }, async () => {
   await page.click('#closeSettings');
   await say('Fifth');
   assert.ok(calls.every((c) => c.instructions === 'Answer in Spanish'));
+});
+
+test('Work mode: needs a folder, then sends it and forces taking turns', { skip }, async () => {
+  await page.selectOption('#mode', 'parallel');
+  await page.click('#work');                       // no folder yet: refused, Settings opens
+  assert.strictEqual(await page.isChecked('#work'), false);
+  await page.fill('#workdir', '/tmp');
+  await page.click('#closeSettings');
+  await page.click('#work');                        // confirm dialog is accepted
+  assert.match(await page.locator('#workLabel').innerText(), /ON/);
+  await say('Refactor it');
+  assert.ok(calls.length >= 2 && calls.every((c) => c.workdir === '/tmp'));
+  assert.deepStrictEqual(calls[1].sameRoundReplies, { claude: calls[1].sameRoundReplies.claude }, 'second AI waited for the first');
+  assert.match(await page.locator('#log').innerText(), /work mode: may edit files in \/tmp/);
+  await page.click('#work');
+  await page.selectOption('#mode', 'roundrobin');
+  await say('Back to chat');
+  assert.ok(calls.every((c) => c.workdir === ''));
 });
 
 test('chats are saved, switchable and survive a reload', { skip }, async () => {
