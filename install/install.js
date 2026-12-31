@@ -1,0 +1,127 @@
+// omniAI installer (runs with Node.js, which is signed, so Windows Smart App Control allows it).
+// What it does: downloads the latest omniAI release, puts it in its own folder, makes a desktop
+// shortcut, and starts omniAI (your browser opens it). Run again any time to repair.
+//   Windows: %LOCALAPPDATA%\omniAI   Mac/Linux: ~/.local/share/omniAI   (override: OMNI_INSTALL_ROOT)
+// Layout: versions/<version>/ (the app), current.txt (which version runs), launch.js (starts it).
+// Your chats, settings and sign-ins are not here: they stay in your browser and in ~/.omniAI.
+// Test-only settings: OMNI_INSTALL_ZIP (a local source zip instead of downloading), OMNI_DESKTOP (where
+// the shortcut goes), OMNI_NO_START=1 (install without starting).
+'use strict';
+// Windows' own tar.exe reads zip files; a GNU tar earlier on PATH (Git Bash) does not.
+const WIN_TAR = (process.platform === 'win32' ? require('node:path').join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync, execFileSync } = require('child_process');
+
+const REPO = 'andresgastelo/ai-roundtable';
+const IS_WIN = process.platform === 'win32';
+const say = (m) => console.log(m);
+const stop = (m) => { console.error('\n  ✗ ' + m + '\n'); process.exit(1); };
+
+const major = Number(process.versions.node.split('.')[0]);
+if (major < 18) stop(`omniAI needs Node.js 18 or newer (you have ${process.versions.node}). Install the LTS version from https://nodejs.org and run this again.`);
+
+const ROOT = process.env.OMNI_INSTALL_ROOT || (IS_WIN ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'omniAI') : path.join(os.homedir(), '.local', 'share', 'omniAI'));
+
+// Unpack a zip with what the computer already has: Windows 10+ and Mac have a tar that reads zip; Linux has unzip.
+function unzip(file, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  const r = IS_WIN || process.platform === 'darwin' ? spawnSync(WIN_TAR, ['-xf', file, '-C', dest], { stdio: 'inherit' }) : spawnSync('unzip', ['-q', '-o', file, '-d', dest], { stdio: 'inherit' });
+  if (r.status !== 0) throw new Error('could not unpack the download');
+}
+
+// Put the app from a source zip into versions/<version>, check it starts, and return its version.
+async function installZip(zipFile) {
+  const tmp = fs.mkdtempSync(path.join(ROOT, '.unpack-'));
+  try {
+    unzip(zipFile, tmp);
+    const top = fs.readdirSync(tmp).map((n) => path.join(tmp, n)).find((d) => fs.existsSync(path.join(d, 'server.js')));
+    if (!top) throw new Error('the download does not contain omniAI');
+    const version = JSON.parse(fs.readFileSync(path.join(top, 'package.json'), 'utf8')).version;
+    const r = spawnSync(process.execPath, [path.join(top, 'server.js'), '--version'], { encoding: 'utf8', timeout: 60000, env: { ...process.env, OPEN_BROWSER: '0' } });
+    if (r.status !== 0 || r.stdout.trim() !== version) throw new Error(`the new version did not start (${(r.stderr || r.error?.message || r.stdout || '').trim().slice(0, 200)})`);
+    const dest = path.join(ROOT, 'versions', version);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.renameSync(top, dest);
+    return version;
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+async function download(url, file) {
+  const r = await fetch(url, { headers: { 'user-agent': 'omniAI-installer' }, signal: AbortSignal.timeout(10 * 60000) });
+  if (!r.ok) throw new Error(`download failed (HTTP ${r.status}) from ${url}`);
+  fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+}
+
+const LAUNCHER = `// Starts the omniAI version named in current.txt. Made by the omniAI installer.
+'use strict';
+const fs = require('fs'), path = require('path');
+const v = fs.readFileSync(path.join(__dirname, 'current.txt'), 'utf8').trim();
+const server = path.join(__dirname, 'versions', v, 'server.js');
+process.env.OMNI_INSTALL_ROOT = __dirname;
+globalThis.OMNI_START = true;
+// Run server.js as the main program (works with every omniAI version, also ones from before the installer).
+process.argv[1] = server;
+require('module').runMain();
+`;
+
+function desktopDir() {
+  if (process.env.OMNI_DESKTOP) return process.env.OMNI_DESKTOP;
+  if (IS_WIN) {
+    // The real Desktop (it may be in OneDrive).
+    try {
+      const out = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders', '/v', 'Desktop'], { encoding: 'utf8' });
+      const m = out.match(/REG_(?:EXPAND_)?SZ\s+(.+)/);
+      if (m) { const d = m[1].trim().replace(/%([^%]+)%/g, (x, k) => process.env[k] ?? x); if (fs.existsSync(d)) return d; }
+    } catch {}
+  }
+  const d = path.join(os.homedir(), 'Desktop');
+  return fs.existsSync(d) ? d : null;
+}
+
+// A shortcut that starts omniAI with this Node.js. On Windows: omniAI.cmd on the Desktop and in the Start menu
+// (a .cmd only starts node.exe, which is signed, so Smart App Control allows it).
+function makeShortcuts() {
+  const made = [];
+  const launch = path.join(ROOT, 'launch.js');
+  if (IS_WIN) {
+    const text = `@echo off\r\ntitle omniAI\r\necho Starting omniAI... Keep this window open while you use it; close it to quit.\r\n"${process.execPath}" "${launch}"\r\nif errorlevel 1 pause\r\n`;
+    const places = [desktopDir(), process.env.OMNI_DESKTOP ? null : path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs')].filter(Boolean);
+    for (const dir of places) { try { fs.writeFileSync(path.join(dir, 'omniAI.cmd'), text); made.push(path.join(dir, 'omniAI.cmd')); } catch {} }
+  } else {
+    const sh = path.join(ROOT, 'omniAI.sh');
+    fs.writeFileSync(sh, `#!/bin/sh\nexec "${process.execPath}" "${launch}"\n`); fs.chmodSync(sh, 0o755); made.push(sh);
+  }
+  return made;
+}
+
+(async () => {
+  say('\n  omniAI installer\n  ───────────────');
+  fs.mkdirSync(ROOT, { recursive: true });
+  let zip = process.env.OMNI_INSTALL_ZIP;
+  if (!zip) {
+    say('  Finding the latest version…');
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'user-agent': 'omniAI-installer', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30000) });
+    if (!r.ok) stop(`Could not reach GitHub (HTTP ${r.status}). Check your internet connection and try again.`);
+    const rel = await r.json();
+    say(`  Downloading omniAI ${rel.tag_name}…`);
+    zip = path.join(os.tmpdir(), `omniAI-${rel.tag_name}-${Date.now()}.zip`);
+    await download(`https://codeload.github.com/${REPO}/zip/refs/tags/${rel.tag_name}`, zip);
+  }
+  let version;
+  try { version = await installZip(zip); } catch (e) { stop(`Install failed: ${e.message}. Your previous omniAI (if any) was not changed.`); }
+  const cur = path.join(ROOT, 'current.txt');
+  const before = fs.existsSync(cur) ? fs.readFileSync(cur, 'utf8').trim() : '';
+  if (before && before !== version) fs.writeFileSync(path.join(ROOT, 'previous.txt'), before);
+  fs.writeFileSync(path.join(ROOT, 'launch.js'), LAUNCHER);
+  fs.writeFileSync(cur, version);
+  const shortcuts = makeShortcuts();
+  say(`  ✓ omniAI ${version} installed in ${ROOT}`);
+  for (const s of shortcuts) say(`  ✓ Shortcut: ${s}`);
+  say('\n  From now on: double-click "omniAI" on your Desktop. Updates: click the version number in the app → Update now.');
+  if (process.env.OMNI_NO_START) return;
+  say('  Starting omniAI… your browser opens it. Keep this window open while you use omniAI; close it to quit.\n');
+  require(path.join(ROOT, 'launch.js'));
+})().catch((e) => stop(e.message));

@@ -2,7 +2,9 @@
 
 omniAI's Windows program (`omniAI-windows.exe`) is to be signed so that Windows (Smart App Control, SmartScreen) can verify where it comes from.
 
-**Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).** _(Applies once SignPath Foundation has approved this project; until then releases are unsigned.)_
+**Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).** _(Applies once SignPath Foundation has approved this project; until then releases are unsigned and the recommended Windows install is the Node.js install, see README.)_
+
+**Maintainers, turning signing on:** add the repository secrets `SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID` (Settings → Secrets and variables → Actions). The next "Publish release" run signs `omniAI-windows.exe`. Project slug `omniAI` and policy `release-signing` are assumed; set the repository variables `SIGNPATH_PROJECT_SLUG` / `SIGNPATH_POLICY_SLUG` if SignPath gives other names.
 
 ## What is signed
 - Only release builds of `omniAI-windows.exe`, built by the **Publish release** GitHub Actions workflow (`.github/workflows/publish.yml`) from the source code in this repository (`andresgastelo/ai-roundtable`, branch `main`).

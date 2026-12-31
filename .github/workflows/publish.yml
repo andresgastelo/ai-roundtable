@@ -10,7 +10,17 @@ name: Publish release
 #   3. On a real Windows machine: the new program starts, an update that cannot start is refused
 #      (the old version keeps running), a good update switches over on the same port with a backup,
 #      and an update that never comes up is rolled back by itself (test/update-check.js).
-#   4. Only then is the release published (with the Windows program signed, once SignPath signing is set up).
+#   4. On a real Windows machine: the Node.js install (the official Windows path) installs, starts from the
+#      shortcut, refuses a broken update, updates on the same port keeping data, and rolls back (test/install-check.js).
+#   5. Only then is the release published (with the Windows program signed, once SignPath signing is set up).
+#
+# Turning on code signing (one step, once SignPath approves the project):
+#   Settings > Secrets and variables > Actions > New repository secret, add both:
+#     SIGNPATH_API_TOKEN        (from SignPath)
+#     SIGNPATH_ORGANIZATION_ID  (from SignPath)
+#   That is all. Project slug "omniAI" and signing policy "release-signing" are used unless the
+#   repository variables SIGNPATH_PROJECT_SLUG / SIGNPATH_POLICY_SLUG say otherwise.
+#   With no secrets the sign job is skipped and the release is unsigned, as before.
 on:
   workflow_dispatch:
 
@@ -23,7 +33,15 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       exe-artifact-id: ${{ steps.exe.outputs.artifact-id }}
+      signing: ${{ steps.signing.outputs.on }}
     steps:
+      - name: Is code signing set up? (secrets present)
+        id: signing
+        env:
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          ORG: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+        run: |
+          if [ -n "$TOKEN" ] && [ -n "$ORG" ]; then echo "on=true" >> "$GITHUB_OUTPUT"; echo "Code signing: ON"; else echo "on=false" >> "$GITHUB_OUTPUT"; echo "Code signing: off (SignPath secrets not set)"; fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
@@ -57,20 +75,18 @@ jobs:
         with: { name: windows-exe, path: dist/omniAI-windows.exe }
 
   # Code signing with SignPath (free for open source; certificate by SignPath Foundation).
-  # Runs only once the project is approved and these are set in the repo settings:
-  #   Variables: SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG   Secret: SIGNPATH_API_TOKEN
-  # Until then it is skipped and the release is unsigned, as before. See CODE_SIGNING_POLICY.md.
+  # Runs only when the two SignPath secrets are set (see the top of this file). See CODE_SIGNING_POLICY.md.
   sign:
     needs: build
-    if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    if: ${{ needs.build.outputs.signing == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: signpath/github-action-submit-signing-request@v1
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'omniAI' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
           github-artifact-id: ${{ needs.build.outputs.exe-artifact-id }}
           wait-for-completion: true
           output-artifact-directory: signed
@@ -109,9 +125,20 @@ jobs:
         shell: bash
         run: node test/update-check.js upd/old/omniAI-windows.exe dist/omniAI-windows.exe omniAI-windows.exe upd/dead/omniAI-windows.exe
 
+  windows-install-check:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Node.js install check (fresh install, shortcut, blocked update, good update, rollback)
+        shell: bash
+        run: node test/install-check.js
+
   release:
-    needs: [build, sign, windows-update-check]
-    if: ${{ always() && needs.build.result == 'success' && needs.windows-update-check.result == 'success' }}
+    needs: [build, sign, windows-update-check, windows-install-check]
+    if: ${{ always() && needs.build.result == 'success' && needs.windows-update-check.result == 'success' && needs.windows-install-check.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -126,6 +153,7 @@ jobs:
           cd dist
           cp ../.env.example env.example.txt
           cp ../START-HERE.txt .
+          cp ../install/install.cmd omniAI-install.cmd
           for f in omniAI-windows.exe omniAI-mac-apple-silicon omniAI-mac-intel omniAI-linux; do
             zip -9 "${f%.exe}.zip" "$f" START-HERE.txt env.example.txt
           done
@@ -135,8 +163,12 @@ jobs:
           V="${{ needs.build.outputs.version }}"
           NOTES=$(awk "/^## $V/{f=1;next} /^## /{f=0} f" CHANGELOG.md)
           # The plain programs are also attached: the in-app "Update now" button downloads them.
-          gh release create "v$V" dist/*.zip dist/omniAI-windows.exe dist/omniAI-mac-apple-silicon dist/omniAI-mac-intel dist/omniAI-linux --title "omniAI $V" --notes "$NOTES
+          gh release create "v$V" dist/*.zip dist/omniAI-windows.exe dist/omniAI-mac-apple-silicon dist/omniAI-mac-intel dist/omniAI-linux dist/omniAI-install.cmd --title "omniAI $V" --notes "$NOTES
 
-          **Download the zip for your computer:** Windows, Mac with Apple chip (M1 or newer), older Intel Mac, or Linux. Unzip it and read START-HERE.txt. Already have omniAI? Click **Update now** inside the app instead.
+          **Windows (recommended): the Node.js install.** Download **omniAI-install.cmd** below and double-click it, or paste this into Command Prompt:
+          \`curl -fsSLo \"%TEMP%\\omniai-install.cmd\" https://raw.githubusercontent.com/andresgastelo/ai-roundtable/main/install/install.cmd && \"%TEMP%\\omniai-install.cmd\"\`
+          It installs Node.js if missing (official, signed), downloads omniAI, makes a desktop shortcut, starts it and opens your browser. Works with Smart App Control on.
 
-          **Windows with Smart App Control on:** omniAI is not code-signed yet, so Windows blocks the program. Run it with Node.js instead (see START-HERE.txt, \"Smart App Control\")."
+          **Mac / Linux:** download the zip for your computer, unzip it and read START-HERE.txt. Already have omniAI? Click **Update now** inside the app.
+
+          **omniAI-windows.exe / omniAI-windows.zip (not recommended yet):** the program is not code-signed yet, so **Windows Smart App Control may block it**. If it does, use the Node.js install above instead."

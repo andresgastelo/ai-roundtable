@@ -1,6 +1,8 @@
 // omniAI: one chat where Claude, ChatGPT, Gemini and Muse share one conversation.
 // Zero dependencies. Requires Node 18+. Run: node server.js
 const http = require('http');
+// Windows' own tar.exe reads zip files; a GNU tar earlier on PATH (Git Bash) does not.
+const WIN_TAR = (process.platform === 'win32' ? require('node:path').join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -1254,7 +1256,8 @@ async function checkForUpdate() {
     const asset = (j.assets || []).find((a) => a.name === ASSET_NAME);
     const zip = (j.assets || []).find((a) => a.name === ASSET_NAME.replace(/\.exe$/, '') + '.zip');
     return { current: VERSION, latest, available: newer(latest, VERSION), url: j.html_url,
-      canInstall: PACKAGED ? !!(asset || zip) : sourceCanUpdate(), packaged: PACKAGED, lastError: lastUpdateError, notes: String(j.body || '').slice(0, 2000),
+      canInstall: PACKAGED ? !!(asset || zip) : INSTALL_ROOT ? true : sourceCanUpdate(), packaged: PACKAGED, installed: !!INSTALL_ROOT, lastError: lastUpdateError,
+      zipball: j.zipball_url || (j.tag_name ? `https://codeload.github.com/${REPO}/zip/refs/tags/${j.tag_name}` : null), notes: String(j.body || '').slice(0, 2000),
       download: asset ? { url: asset.browser_download_url, zip: false } : zip ? { url: zip.browser_download_url, zip: true } : null };
   } catch (e) {
     return { current: VERSION, available: false, reason: 'offline or blocked' };
@@ -1266,16 +1269,20 @@ let updating = false;
 let lastUpdateError = null; // shown in the app after an update that could not start (and was rolled back)
 const SAC_HELP = 'Windows (Smart App Control or your antivirus) did not let the new version start, so omniAI kept the version you have. ' +
   'Nothing is lost. Smart App Control blocks programs whose publisher it cannot verify; omniAI is not code-signed yet. ' +
-  'Until it is: run omniAI from its source code with Node.js (Node is a signed app that Windows allows) and updates work in the app; the steps are in START-HERE.txt under "Smart App Control".';
+  'Use the Node.js install instead (it runs only programs Windows trusts, and your chats carry over): open Command Prompt and paste ' +
+  'curl -fsSLo "%TEMP%\\omniai-install.cmd" https://raw.githubusercontent.com/andresgastelo/ai-roundtable/main/install/install.cmd && "%TEMP%\\omniai-install.cmd" ' +
+  '(the same steps are in START-HERE.txt).';
 // Running from the source code (a git checkout): Update now = git pull.
-const sourceCanUpdate = () => !PACKAGED && fs.existsSync(path.join(APP_DIR, '.git')) && onPath('git');
+// Installed with the Node.js installer (install/install.js): versions/<v>/ under INSTALL_ROOT, current.txt names the one that runs.
+const INSTALL_ROOT = process.env.OMNI_INSTALL_ROOT && fs.existsSync(path.join(process.env.OMNI_INSTALL_ROOT, 'current.txt')) ? process.env.OMNI_INSTALL_ROOT : null;
+const sourceCanUpdate = () => !PACKAGED && !INSTALL_ROOT && fs.existsSync(path.join(APP_DIR, '.git')) && onPath('git');
 
 // Does this program start and say the expected version? (Smart App Control and antivirus blocks show up here, before anything changes.)
-function probeVersion(exe, expected) {
+function probeVersion(exe, expected, pre = []) {
   return new Promise((resolve) => {
     let out = '';
     let child;
-    try { child = spawn(exe, ['--version'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, OPEN_BROWSER: '0' } }); }
+    try { child = spawn(exe, [...pre, '--version'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, OPEN_BROWSER: '0' } }); }
     catch (e) { return resolve({ ok: false, why: e.code || e.message }); }
     const t = setTimeout(() => { try { child.kill(); } catch {} resolve({ ok: false, why: 'it did not answer within 60 seconds' }); }, 60000);
     child.stdout.on('data', (d) => (out += d));
@@ -1288,6 +1295,7 @@ async function installUpdate() {
   if (updating) throw new BadRequest('An update is already running.');
   const info = await checkForUpdate();
   if (!info.available) throw new BadRequest(`You already have the latest version (${VERSION}).`);
+  if (INSTALL_ROOT) return installVersion(info);
   if (!PACKAGED) {
     if (!sourceCanUpdate()) throw new BadRequest('You are running omniAI from its source code: update with "git pull" in its folder.');
     updating = true;
@@ -1310,7 +1318,7 @@ async function installUpdate() {
     let fresh = file;
     if (info.download.zip) {
       // Windows 10+ and macOS ship a tar that reads zip files; Linux has unzip.
-      const x = process.platform === 'linux' ? await check('unzip', ['-o', file, '-d', tmp]) : await check('tar', ['-xf', file, '-C', tmp]);
+      const x = process.platform === 'linux' ? await check('unzip', ['-o', file, '-d', tmp]) : await check(WIN_TAR, ['-xf', file, '-C', tmp]);
       fresh = path.join(tmp, ASSET_NAME);
       if (x.code !== 0 || !fs.existsSync(fresh)) throw new Error('could not unpack the update');
     }
@@ -1338,6 +1346,38 @@ async function installUpdate() {
     throw e;
   }
 }
+// Node.js install: put the new version next to this one, check it starts, then point current.txt at it.
+// This version's folder is untouched, so going back is just pointing current.txt back.
+async function installVersion(info) {
+  if (!info.zipball) throw new BadRequest('This release has no source download.');
+  updating = true;
+  const tmp = fs.mkdtempSync(path.join(INSTALL_ROOT, '.unpack-'));
+  try {
+    const file = path.join(tmp, 'update.zip');
+    const r = await fetch(info.zipball, { headers: { 'user-agent': 'omniAI' }, signal: AbortSignal.timeout(10 * 60000) });
+    if (!r.ok) throw new Error(`download failed (HTTP ${r.status})`);
+    fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+    const out = path.join(tmp, 'x');
+    fs.mkdirSync(out);
+    const x = process.platform === 'linux' ? await check('unzip', ['-q', '-o', file, '-d', out]) : await check(WIN_TAR, ['-xf', file, '-C', out]);
+    const top = fs.readdirSync(out).map((n) => path.join(out, n)).find((d) => fs.existsSync(path.join(d, 'server.js')));
+    if (x.code !== 0 || !top) throw new Error('could not unpack the update');
+    const probe = await probeVersion(process.execPath, info.latest, [path.join(top, 'server.js')]);
+    if (!probe.ok) throw Object.assign(new Error(`The new version could not start (${probe.why}), so omniAI kept the version you have. Nothing changed.`), { blocked: true });
+    const dest = path.join(INSTALL_ROOT, 'versions', info.latest);
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.renameSync(top, dest);
+    fs.writeFileSync(path.join(INSTALL_ROOT, 'previous.txt'), VERSION);
+    fs.writeFileSync(path.join(INSTALL_ROOT, 'current.txt'), info.latest);
+    log('update-installed (node install)', VERSION, '->', info.latest);
+    return { installed: info.latest, cmd: process.execPath, args: [path.join(INSTALL_ROOT, 'launch.js')],
+      rollback: () => fs.writeFileSync(path.join(INSTALL_ROOT, 'current.txt'), VERSION) };
+  } catch (e) {
+    updating = false;
+    log('update-failed', JSON.stringify(e.message));
+    throw e;
+  } finally { removeQuietly(tmp); }
+}
 // Start the new version on the same port. Quit only once it answers; if it never does, go back to this version.
 function restartInto(done, port) {
   server.closeAllConnections?.();
@@ -1353,6 +1393,7 @@ function restartInto(done, port) {
     }
     // The new version did not come up: put this version back and keep running.
     try { child?.kill(); } catch {}
+    if (done.rollback) { try { done.rollback(); } catch {} }
     if (done.old) {
       try { fs.renameSync(done.exe, done.exe + '.failed'); } catch {}
       try { fs.renameSync(done.old, done.exe); } catch {}
@@ -1913,11 +1954,28 @@ function openBrowser(url) {
 function start(port, triesLeft = 10) {
   server.once('error', (e) => {
     // After an update the new version must take the same port (the old one is waiting there for it), so it never moves.
+    if (e.code === 'EADDRINUSE' && !process.env.OMNI_STRICT_PORT && port === Number(PORT)) {
+      // omniAI is already open on this port: show that one instead of starting a second copy on another port
+      // (your chats are saved per address, so a second copy at another port would look empty).
+      return fetch(`http://127.0.0.1:${port}/api/version`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((v) => {
+        if (!v?.version) throw new Error('not omniAI');
+        console.log(`\n  omniAI ${v.version} is already running at http://localhost:${port}. Opening it.\n`);
+        if (process.env.OPEN_BROWSER !== '0') openBrowser(`http://localhost:${port}`);
+        setTimeout(() => process.exit(0), 1500);
+      }).catch(() => start(port + 1, triesLeft - 1));
+    }
     if (e.code === 'EADDRINUSE' && triesLeft > 0 && !process.env.OMNI_STRICT_PORT) return start(port + 1, triesLeft - 1);
     console.error('Could not start omniAI:', e.message);
     process.exit(1);
   });
   server.listen(port, '127.0.0.1', () => {
+    // Node.js install: keep only this version and the previous one (the one an update would go back to).
+    if (INSTALL_ROOT) setTimeout(() => {
+      try {
+        const keep = new Set([VERSION, ...['current.txt', 'previous.txt'].map((f) => { try { return fs.readFileSync(path.join(INSTALL_ROOT, f), 'utf8').trim(); } catch { return ''; } })]);
+        for (const v of fs.readdirSync(path.join(INSTALL_ROOT, 'versions'))) if (!keep.has(v)) removeQuietly(path.join(INSTALL_ROOT, 'versions', v));
+      } catch {}
+    }, 60000).unref();
     const url = `http://localhost:${port}`;
     log('start', `v${VERSION}`, process.platform, `port ${port}`);
     console.log(`\n  omniAI ${VERSION} is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);
@@ -1930,6 +1988,6 @@ function start(port, triesLeft = 10) {
   });
 }
 
-if (require.main === module || PACKAGED) start(Number(PORT));
+if (require.main === module || PACKAGED || globalThis.OMNI_START) start(Number(PORT)); // OMNI_START: started by the installer's launch.js
 
 module.exports = { shareable, buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide };

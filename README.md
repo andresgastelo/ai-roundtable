@@ -30,23 +30,33 @@ omniAI is built by its users, and AI assistants are welcome contributors too. [R
 
 ## Download and run (no coding needed)
 
-Download the latest version from the **[Releases page](https://github.com/andresgastelo/ai-roundtable/releases/latest)**: pick the zip for your computer, unzip it and follow `START-HERE.txt`.
+### Windows (recommended): the Node.js install
+
+Open **Command Prompt** (Start → type `cmd`) and paste this one line:
+
+```
+curl -fsSLo "%TEMP%\omniai-install.cmd" https://raw.githubusercontent.com/andresgastelo/ai-roundtable/main/install/install.cmd && "%TEMP%\omniai-install.cmd"
+```
+
+It installs Node.js if you don't have it (the official, signed one, through winget; say Yes if Windows asks), downloads the latest omniAI, puts an **omniAI** shortcut on your desktop and in the Start menu, starts omniAI and opens your browser. You can also download **omniAI-install.cmd** from the [Releases page](https://github.com/andresgastelo/ai-roundtable/releases/latest) and double-click it.
+
+This is the official Windows path because it works with **Smart App Control** on: it only runs programs Windows already trusts (Node.js, winget, curl, tar), so there is nothing to unblock and you never need to turn Smart App Control off. Next time, double-click the **omniAI** desktop shortcut. Your chats are kept (same address, `http://localhost:3000`), and if you used the .exe before, your chats and settings carry over.
+
+**Updates never break omniAI:** click the version number at the top left → **Update now**. The new version is downloaded next to the old one (`%LOCALAPPDATA%\omniAI\versions\`), must start before omniAI switches to it, and if it doesn't come up, omniAI goes back to the old version by itself and tells you. The previous version is always kept. Running the install line again repairs an install.
+
+### Mac and Linux
+
+Download the zip for your computer from the **[Releases page](https://github.com/andresgastelo/ai-roundtable/releases/latest)**, unzip it and follow `START-HERE.txt`. (The Node.js install also works: `node install.js` from `install/`.)
+
+### Windows .exe (not recommended yet)
+
+`omniAI-windows.exe` / `omniAI-windows.zip` are still on the Releases page, but the program is **not code-signed yet** (free signing through SignPath is pending approval), so **Windows Smart App Control may block it** ("Smart App Control blocked an app that may be unsafe", with no Run anyway button). If that happens, use the Node.js install above instead; your chats carry over. The .exe also updates safely: the new version must start before it replaces the old one, it rolls back by itself if it doesn't come up, and the previous version is kept as `omniAI-windows.exe.old`.
+
 omniAI checks for new versions each time it opens and shows a link when one is available.
 
-## Smart App Control
+### Running from a git checkout (developers)
 
-On Windows 11 with **Smart App Control** on, Windows blocks omniAI's program because it is not code-signed yet (the message has no "Run anyway" button). Run omniAI with Node.js instead; it is the same app, with the same chats, and **Update now** works inside it:
-
-```
-winget install -e --id OpenJS.NodeJS.LTS
-winget install -e --id Git.Git
-git clone https://github.com/andresgastelo/ai-roundtable "%USERPROFILE%\omniAI"
-node "%USERPROFILE%\omniAI\server.js"
-```
-
-(Open a new Command Prompt after the two installs.) For a desktop icon: right-click the desktop → New → Shortcut → `"C:\Program Files\nodejs\node.exe" "%USERPROFILE%\omniAI\server.js"`.
-
-Updates can never break omniAI: a new version must start before it replaces the old one, and if it does not come up, omniAI goes back to the old version by itself. The previous version is kept as `omniAI-windows.exe.old`.
+`git clone https://github.com/andresgastelo/ai-roundtable && cd ai-roundtable && node server.js`. **Update now** runs `git pull --ff-only`.
 
 ## Publishing a new version (maintainers)
 1. Raise `version` in `package.json` and add a section for it in `CHANGELOG.md`; push.

@@ -89,7 +89,7 @@ Status, checked against the code on 2026-12-31: ✅ done · ⚠️ partly done �
 
 ## Still below standard (work list)
 
-- **Code signing (Windows):** the .exe is unsigned, so Smart App Control blocks it. Needs a signing service chosen and paid/approved by the owner (Azure Artifact Signing ≈ US$9.99/month, or SignPath Foundation free for OSI-licensed open source; the repo has no license yet). Then sign in publish.yml and verify on a Windows 11 PC with Smart App Control on.
+- **Code signing (Windows):** the .exe is unsigned, so Smart App Control may block it. The official Windows path is now the Node.js install (signed Node.js runs omniAI). SignPath Foundation (free, GPL-3.0) applied 2026-12-31; publish.yml signs as soon as secrets SIGNPATH_API_TOKEN + SIGNPATH_ORGANIZATION_ID exist. Then verify the signed .exe on a Windows 11 PC with Smart App Control on.
 1. Run and fix on a real Windows and Mac machine (#23, #28).
 3. Updates (#44): the person makes the repo public, then runs "Publish release".
 4. Code signing (#36): needs a paid Apple Developer account and a Windows code-signing certificate.

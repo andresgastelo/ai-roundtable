@@ -2,6 +2,16 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.6 — 2026-12-31
+**New official way to install on Windows: the Node.js install. It works with Smart App Control on.**
+- **One line in Command Prompt** (or double-click `omniAI-install.cmd` from the release): installs Node.js if you don't have it (official and signed, via winget), downloads omniAI, makes an **omniAI** shortcut on your desktop and in the Start menu, starts omniAI and opens your browser. It only runs programs Windows already trusts, so you never have to turn Smart App Control off. See README / START-HERE.txt.
+- **Updates in the Node.js install can't break omniAI:** each version gets its own folder; the new one must start before omniAI switches to it; if it doesn't come up, omniAI goes back to the old one by itself and tells you; the previous version is always kept. Your chats survive (same address), and so do your settings.
+- **The .exe is still there but labelled:** it is not code-signed yet, so Windows Smart App Control may block it; use the Node.js install instead. If an .exe update is blocked, omniAI now shows the one-line install.
+- **Starting omniAI twice** no longer opens a second copy on another address (which looked like your chats were gone): it opens the one already running.
+- **Code signing is one step away:** as soon as SignPath approves the project, adding two secrets in GitHub turns on signing for every release (no workflow change).
+- **Release checklist:** every release must now also pass the Node.js install check on a real Windows machine (fresh install, shortcut, blocked update refused, good update on the same port with data kept, automatic rollback).
+- Fixed: on Windows, unpacking an update now always uses Windows' own tar (another tar on the PATH, such as Git's, can't read zip files).
+
 ## 0.8.5 — 2026-12-31
 - **Open to the community:** CONTRIBUTING.md (how to help, run from source, rules, using AI to contribute), Code of Conduct (Contributor Covenant 2.1), SECURITY.md (private reports), bug report and feature request forms, a pull request checklist, and a new README front page (who it's for, highlights, roadmap).
 - **Copy diagnostics is safe to paste in public bug reports:** your home folder, user name and anything that looks like a key or token are hidden.
