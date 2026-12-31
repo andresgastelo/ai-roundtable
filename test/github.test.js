@@ -36,20 +36,20 @@ const ghBin = path.join(__dirname, 'fixtures', 'gh-bin');
 
 test('no GitHub app: status says so, and the clone error points to "Sign in to GitHub"', { skip }, async () => {
   withPath([]);
-  assert.deepStrictEqual(await proj.githubStatus(), { installed: false, signedIn: false, user: '' });
+  assert.deepStrictEqual(await proj.githubStatus(), { installed: false, signedIn: false, user: '', git: true });
   await assert.rejects(proj.cloneProject('someone/private-thing'), (e) => e.github === true && /Sign in to GitHub/.test(e.message) && /private/.test(e.message));
 });
 
 test('GitHub app but not signed in: the error says to sign in', { skip }, async () => {
   withPath([ghBin]);
-  assert.deepStrictEqual(await proj.githubStatus(), { installed: true, signedIn: false, user: '' });
+  assert.deepStrictEqual(await proj.githubStatus(), { installed: true, signedIn: false, user: '', git: true });
   await assert.rejects(proj.cloneProject('someone/private-thing'), (e) => e.github && /not signed in to GitHub/.test(e.message));
 });
 
 test('signed in but the project is not visible: the error names the account and the project', { skip }, async () => {
   withPath([ghBin]);
   fs.writeFileSync(path.join(home, 'gh-signed-in'), 'percy-test\n');
-  assert.deepStrictEqual(await proj.githubStatus(), { installed: true, signedIn: true, user: 'percy-test' });
+  assert.deepStrictEqual(await proj.githubStatus(), { installed: true, signedIn: true, user: 'percy-test', git: true });
   await assert.rejects(proj.cloneProject('someone/private-thing'), (e) => e.github && /someone\/private-thing does not exist or your account \(percy-test\) has no access/.test(e.message));
 });
 
@@ -62,4 +62,11 @@ test('new app: makes a private GitHub project with your account, then downloads 
   assert.match(fs.readFileSync(path.join(home, 'gh-created'), 'utf8'), /repo create percy-test\/my-app --private --add-readme/);
   fs.unlinkSync(path.join(home, 'gh-signed-in'));
   await assert.rejects(proj.createGithubProject('my-app'), /Sign in to GitHub first/);
+});
+
+test('no Git on the computer: Projects says so and points to the button that installs it', { skip }, async () => {
+  process.env.PATH = ghBin; // gh only, no git
+  assert.strictEqual((await proj.githubStatus()).git, false);
+  await assert.rejects(proj.cloneProject('someone/thing'), (e) => e.github && /need Git/.test(e.message));
+  await assert.rejects(proj.addLocalProject(home), /need Git/);
 });

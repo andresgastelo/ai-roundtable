@@ -2,6 +2,16 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.1 — 2026-12-31
+Fixes from the second live test on Windows.
+- **Fixed: 🔑 Sign in to GitHub answered "not found".** The button now works: a window installs whatever is missing (Git and the GitHub app, with winget), then you press Enter and sign in on github.com with the code it shows. Projects notices the sign-in by itself.
+- **Git missing is now said plainly** in Projects (and when adding or downloading a project), with the button that installs it.
+- **Fixed: a reply could fail with "EBUSY"** on Windows when omniAI cleaned up its temporary folder while Windows still had it locked. Cleanup now retries quietly and never replaces a good reply.
+- **Blender:** found in more places (Windows' list of installed programs, App Paths, unzipped copies in Downloads/Desktop/Documents or a drive's top folder). On Windows, Install now installs it with one click (winget). The repeated "Check again" sentence is fixed.
+- **Settings:** Meshy, Blender and Unreal switches are greyed out with "(not set up yet)" when the tool isn't ready.
+- **📂 Chat files:** no more pop-up on top of the folder window; the button says "Empty so far" instead.
+- Exported chats get the date in the file name.
+
 ## 0.8.0 — 2026-12-31
 Fixes from the first live test on Windows (Muse's report).
 - **Sign in to GitHub from omniAI** (📁 Projects): shows whether GitHub is connected; 🔑 Sign in to GitHub installs the GitHub app if needed and signs you in on github.com (your own account; omniAI never sees your password). Download errors now say which problem it is: GitHub not connected, not signed in, or a project your account can't see.

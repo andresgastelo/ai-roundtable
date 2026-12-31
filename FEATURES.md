@@ -10,7 +10,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 1.4 Apps installed while omniAI is open are found without restarting (Windows PATH re-read).
 - 1.5 Several accounts of the same AI (e.g. "Claude (Brother)"), each signed in separately.
 - 1.6 Capability badge per AI: 🛠 Native Tools (edits files itself) or 📝 Chat-Diff Fallback (sends a patch). 🧪 Test workspace access proves it.
-- 1.7 Creative tools: Meshy (3D models, with a credit cap), Blender and Unreal Engine (found automatically; "📁 I have it: choose where" if not).
+- 1.7 Creative tools: Meshy (3D models, with a credit cap), Blender and Unreal Engine (found automatically, including unzipped Blender copies; "📁 I have it: choose where" if not; Blender installs with one click on Windows). Settings greys out tools that aren't set up.
 
 ## 2. The group chat
 - 2.1 All AIs see each other's replies. Roles per AI: 💬 Replies, 👂 Listens, 🔍 Reviews, ✕ Off.
@@ -41,7 +41,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 4.3 🚀 Build as a team: plan → tasks per AI → build → review and fix rounds.
 
 ## 5. GitHub and Projects (📁 Projects)
-- 5.1 GitHub status: "✓ GitHub connected as <you>", or 🔑 Sign in to GitHub (installs the GitHub app if needed; you sign in on github.com; omniAI never sees your password).
+- 5.1 GitHub status: "✓ GitHub connected as <you>", or 🔑 Sign in to GitHub (installs Git and the GitHub app if needed; notices the sign-in by itself; you sign in on github.com; omniAI never sees your password).
 - 5.2 ✨ New app on GitHub: makes a new private repository with your account and adds it as a project.
 - 5.3 ⬇ Get from GitHub (owner/name) or add a local git folder. Clear errors: not signed in / no access / does not exist.
 - 5.4 Tasks: each task gets its own branch and copy (worktree) from the latest base; your folder is never changed.

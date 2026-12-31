@@ -1,6 +1,6 @@
 # omniAI — handoff
 
-_Last updated: 2026-12-31 (v0.8.0) by Claude (Claude Code, cloud session)_
+_Last updated: 2026-12-31 (v0.8.1) by Claude (Claude Code, cloud session)_
 
 **The person does not want to use API keys.** Account mode (the official CLIs signed in with their own subscriptions) is the main path. API mode stays only as a fallback.
 
@@ -45,6 +45,7 @@ omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answ
 - **v0.6.0:** Phase A done (speaking order per chat, drag, snapshot per round, sum-up, Retry/Continue); files routed to capable AIs + Office text extraction; 🤖 Agents in chat (chat folder). See WORKLOG.
 - **v0.7.0:** Phases B–D done (worker/process.js, worker/projects.js, worker/publish.js; see WORKLOG).
 - **v0.8.0:** fixes from the first live Windows test (GitHub sign-in + New app in Projects, early-stop discussion, pinned brief, app awareness in prompts, your name, live dots). Live so far: ChatGPT, Gemini (via Antigravity), Antigravity. Claude is not available to this person (no paid plan): the workflow must work with ChatGPT/Gemini/Antigravity. Feature list: FEATURES.md.
+- **v0.8.1:** GitHub sign-in fixed (was a 404), installs Git + GitHub app on Windows; EBUSY fix; Blender search/install. Live confirmed so far: chat core, brief, early stop, Agents files (see WORKLOG). Milestone 1 still needs one full Projects run on the person's PC.
 - **Next: Phase E (Milestone 1 live check), then STOP for approval** (B–D are done) from the audit (speaking order with drag per room, safe process runner + Stop Turn, tasks/worktrees/checkpoints, review-bound publishing, Milestone 1 check). Sandbox repo for the live check: `andresgastelo/omniai-sandbox` (private). Verify both in the cloud and on the person's PC.
 - **v0.5.0 (after the person's first real Windows run):**
   - Real run results (Windows, the person's accounts): ChatGPT (GPT-6.2-Sol) and Antigravity replied and talked to each other. Gemini CLI refused: "This client is no longer supported for Gemini Code Assist for individuals… migrate to Antigravity". Claude and Muse "Install" did nothing (the Windows one-line `cmd /k` broke commands containing quotes and `|`).

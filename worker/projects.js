@@ -75,7 +75,10 @@ function getProject(id) {
   if (!p) throw new TaskError('Project not found.');
   return p;
 }
+const NO_GIT = 'Projects need Git, which is not installed on this computer. In 📁 Projects click "Sign in to GitHub": it installs Git (and the GitHub app) for you.';
+const needGit = () => { if (!resolveCommand('git')) throw new TaskError(NO_GIT, { github: true }); };
 async function addLocalProject(dir, name = '') {
+  needGit();
   if (typeof dir !== 'string' || !path.isAbsolute(dir.trim())) throw new TaskError('Give the full path of a folder that has your project (a git checkout).');
   dir = path.resolve(dir.trim());
   if (!fs.existsSync(path.join(dir, '.git'))) throw new TaskError(`${dir} is not a git checkout. Use "Get from GitHub", or run "git init" there first.`);
@@ -93,6 +96,7 @@ async function addLocalProject(dir, name = '') {
 }
 // "owner/name" or a URL. Uses the GitHub app (gh) when it's installed and signed in, otherwise git.
 async function cloneProject(spec) {
+  needGit();
   spec = String(spec || '').trim();
   const short = spec.match(/^([\w.-]+)\/([\w.-]+)$/);
   const url = short ? `https://github.com/${short[1]}/${short[2]}` : spec;
@@ -129,9 +133,9 @@ async function createGithubProject(name, { isPublic = false } = {}) {
 
 // GitHub: is the GitHub app (gh) installed, and is it signed in? (Uses your own GitHub account; omniAI never sees a password.)
 async function githubStatus() {
-  if (!resolveCommand('gh')) return { installed: false, signedIn: false, user: '' };
+  if (!resolveCommand('gh')) return { installed: false, signedIn: false, user: '', git: !!resolveCommand('git') };
   const r = await runSafe('gh', ['api', 'user', '--jq', '.login'], { timeoutMs: 20000, label: 'gh' }).catch(() => ({ code: -1, out: '' }));
-  return { installed: true, signedIn: r.code === 0 && !!r.out.trim(), user: r.code === 0 ? r.out.trim().slice(0, 60) : '' };
+  return { installed: true, signedIn: r.code === 0 && !!r.out.trim(), user: r.code === 0 ? r.out.trim().slice(0, 60) : '', git: !!resolveCommand('git') };
 }
 // Say which of the three it is: no GitHub app, not signed in, or a project this account cannot see.
 async function whyGithubRefused(url) {

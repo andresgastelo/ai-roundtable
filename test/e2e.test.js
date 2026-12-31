@@ -22,7 +22,7 @@ let limitNext = null; // { provider, ms }: that AI answers "usage limit" once
 test.before(async () => {
   if (skip) return;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-e2e-'));
-  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_DATA_DIR: path.join(home, 'omni-data') };
+  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_NO_TERMINAL: '1', OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_DATA_DIR: path.join(home, 'omni-data') };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY', 'MUSE_CLI_COMMAND']) delete env[k];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${PORT}/api/version`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
@@ -447,5 +447,11 @@ test('Projects shows the GitHub connection and a Sign in to GitHub button', { sk
   await page.click('#projectsBtn');
   await page.waitForFunction(() => !/Checking/.test(document.querySelector('#ghState').textContent));
   assert.match(await page.locator('#ghState').innerText(), /GitHub/);
+  // Clicking Sign in reaches the server (v0.8.0 answered "not found" here) and says what to do next.
+  await page.evaluate(() => $('ghLogin').click());
+  await page.waitForFunction(() => $('projMsg').textContent.length > 0);
+  const msg = await page.locator('#projMsg').innerText();
+  assert.doesNotMatch(msg, /not found/i);
+  assert.match(msg, /window|terminal|gh auth login|page that opened/i);
   await page.click('#projClose');
 });

@@ -170,7 +170,7 @@ function addToPath(dirs) {
     // Muse's Windows installer puts muse.cmd in %LOCALAPPDATA%\Programs\muse (read from dev.meta.ai/install.ps1, 2026-12-31).
     ? [path.join(process.env.APPDATA || '', 'npm'), path.join(home, '.local', 'bin'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs'),
       process.env.MUSE_INSTALL_DIR, path.join(local, 'Programs', 'muse'), path.join(local, 'Programs', 'Ollama'),
-      path.join(process.env.ProgramFiles || 'C:\\Program Files', 'GitHub CLI')]
+      path.join(process.env.ProgramFiles || 'C:\\Program Files', 'GitHub CLI'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'cmd')]
     : [path.join(home, '.local', 'bin'), path.join(home, '.omniAI', 'node', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.bun', 'bin')]);
 }
 // Installers add their folder to the saved Windows PATH, but a running program keeps the PATH it started with.
@@ -302,6 +302,10 @@ function modeOf(id) {
 // --- Creative tools the AIs can use in Work mode: Meshy (3D assets), Blender, Unreal Engine ---
 // Each is found on this computer; the AIs run them from the project folder like any other command.
 // Overrides: MESHY_CLI, BLENDER_PATH, UNREAL_EDITOR_PATH (full path to UnrealEditor-Cmd / UnrealEditor).
+function removeQuietly(p) {
+  try { fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  catch { setTimeout(() => { try { fs.rmSync(p, { recursive: true, force: true }); } catch {} }, 30000).unref(); }
+}
 function newestMatch(dir, re, tail) {
   try {
     const hits = fs.readdirSync(dir).filter((n) => re.test(n)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
@@ -319,6 +323,23 @@ function regQuery(key, value) {
     const m = String(r.stdout || '').match(/REG_(?:EXPAND_)?SZ\s+(.*)/i);
     return m ? m[1].trim().replace(/%([^%]+)%/g, (x, v) => process.env[v] ?? x) : '';
   } catch { return ''; }
+}
+// Install folders that Windows' list of installed programs gives for programs whose name matches `re`.
+function uninstallLocations(re) {
+  if (!IS_WIN) return [];
+  const out = [];
+  for (const root of ['HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall']) {
+    try {
+      const r = require('child_process').spawnSync('reg', ['query', root, '/s', '/f', 'DisplayName', '/d'], { encoding: 'utf8', windowsHide: true, timeout: 8000, maxBuffer: 16 << 20 });
+      let key = '';
+      for (const line of String(r.stdout || '').split(/\r?\n/)) {
+        if (/^HKEY_/i.test(line)) key = line.trim();
+        const m = line.match(/DisplayName\s+REG_SZ\s+(.*)/i);
+        if (m && re.test(m[1].trim()) && key) { const loc = regQuery(key, 'InstallLocation'); if (loc) out.push(loc.replace(/^"|"$/g, '')); }
+      }
+    } catch {}
+  }
+  return out;
 }
 const exePart = (cmdline) => { const m = String(cmdline).match(/^"([^"]+)"|^(\S+\.exe)/i); return m ? m[1] || m[2] : ''; };
 const winDrives = () => (IS_WIN ? 'CDEFGHIJ'.split('').map((d) => `${d}:\\`).filter((d) => { try { return fs.existsSync(d); } catch { return false; } }) : []);
@@ -360,6 +381,19 @@ function findBlender() {
     }
     const store = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', 'blender.exe');
     if (fs.existsSync(store)) return store;
+    // Registered by installers: "App Paths" and the uninstall list (any drive, any folder).
+    for (const key of ['HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\blender.exe', 'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\blender.exe']) {
+      const exe = exePart(regQuery(key)) || regQuery(key);
+      if (exe && /blender\.exe$/i.test(exe) && fs.existsSync(exe)) return exe;
+    }
+    for (const dir of uninstallLocations(/^blender/i)) { const exe = path.join(dir, 'blender.exe'); if (fs.existsSync(exe)) return exe; }
+    // Portable copies (the .zip download) unpacked in the usual places: Downloads, Desktop, Documents, a drive's top folder.
+    const home = os.homedir();
+    const spots = [path.join(home, 'Downloads'), path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(process.env.LOCALAPPDATA || '', 'Programs'), path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Blender Foundation'), ...winDrives()];
+    for (const spot of spots) {
+      const p = newestMatch(spot, /^blender/i, ['blender.exe']) || newestMatch(spot, /^blender/i, ['blender', 'blender.exe']);
+      if (p) return p;
+    }
   }
   if (process.platform === 'darwin') {
     for (const p of ['/Applications/Blender.app/Contents/MacOS/Blender', path.join(os.homedir(), 'Applications', 'Blender.app', 'Contents', 'MacOS', 'Blender')]) if (fs.existsSync(p)) return p;
@@ -452,6 +486,8 @@ const TOOLS = {
   blender: {
     label: 'Blender', what: 'models, edits and converts 3D assets (runs in the background)',
     find: findBlender, installUrl: 'https://www.blender.org/download/',
+    // Windows: one click with winget (built into Windows 10 and 11). Elsewhere: the download page.
+    ...(IS_WIN ? { install: () => 'winget install -e --id BlenderFoundation.Blender --accept-source-agreements --accept-package-agreements' } : {}),
   },
   unreal: {
     label: 'Unreal Engine', what: 'game engine: the AIs set up the project, import assets and script the editor',
@@ -828,7 +864,7 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
     }
     throw new Error(`${PROVIDERS[id].label} has no account sign-in tool set up.`);
   } finally {
-    fs.rmSync(temp, { recursive: true, force: true });
+    removeQuietly(temp); // Windows can keep the folder locked for a moment (EBUSY): never let that replace a good reply
   }
 }
 
@@ -1430,7 +1466,7 @@ async function testWorkspace(pid, turnId = '') {
         if (result.review === 'fail') result.notes.push('As a reviewer it could still write files. Do not use it as a reviewer on important projects.');
       } catch (e) { result.review = 'error'; result.notes.push(e.message.slice(0, 300)); }
     } else if (c.review !== 'native') result.review = 'fallback';
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { removeQuietly(dir); }
   log('workspace-test', pid, result.implement, result.review);
   return result;
 }
@@ -1613,7 +1649,7 @@ const server = http
         const { id, action } = await readBody(req);
         const t = TOOLS[id];
         if (!t || !['install', 'login', 'logout'].includes(action)) return send(res, 400, { error: 'unknown action' });
-        if (action === 'install' && t.installUrl) { openBrowser(t.installUrl); return send(res, 200, { opened: true, command: t.installUrl, hint: 'The download page opened in your browser. Install it, then click "Check again".' }); }
+        if (action === 'install' && t.installUrl && !t.install) { openBrowser(t.installUrl); return send(res, 200, { opened: true, command: t.installUrl, hint: 'The download page opened in your browser. Install it, then click "Check again".' }); }
         if (!t[action]) return send(res, 400, { error: 'unknown action' });
         const command = t[action]();
         return send(res, 200, { opened: openTerminal(command), command, hint: action === 'login' ? t.loginHint : '' });
@@ -1634,7 +1670,7 @@ const server = http
         if (q.get('log')) return send(res, 200, { log: proj.readLog(q.get('id'), q.get('log')) });
         return send(res, 200, await proj.status(q.get('id')));
       }
-      if (req.method === 'POST' && req.url.startsWith('/api/projects/') || req.method === 'POST' && req.url.startsWith('/api/task/') && req.url !== '/api/task/turn') {
+      if (req.method === 'POST' && (req.url.startsWith('/api/projects/') || req.url.startsWith('/api/github/')) || req.method === 'POST' && req.url.startsWith('/api/task/') && req.url !== '/api/task/turn') {
         const b = await readBody(req);
         try {
           switch (req.url) {
@@ -1643,12 +1679,20 @@ const server = http
             case '/api/projects/clone': return send(res, 200, await proj.cloneProject(b.repo));
             // Sign in to GitHub with your own account, in a terminal window (installs the GitHub app first if needed).
             case '/api/github/login': {
-              const login = 'gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git';
-              const command = resolveCommand('gh') ? login
-                : IS_WIN ? `winget install -e --id GitHub.cli --accept-source-agreements --accept-package-agreements & "%ProgramFiles%\\GitHub CLI\\gh.exe" auth login --hostname github.com --git-protocol https --web & "%ProgramFiles%\\GitHub CLI\\gh.exe" auth setup-git`
-                : process.platform === 'darwin' ? `brew install gh && ${login}` : null;
-              if (!command) return send(res, 200, { opened: false, url: 'https://cli.github.com/' });
-              return send(res, 200, { opened: openTerminal(command), command });
+              if (IS_WIN) refreshWinPath();
+              const hasGh = !!resolveCommand('gh'), hasGit = !!resolveCommand('git');
+              let command;
+              if (IS_WIN) {
+                // winget is built into Windows 10 and 11. Git and the GitHub app go to Program Files; use them by full path in this window.
+                const w = (id) => `winget install -e --id ${id} --accept-source-agreements --accept-package-agreements`;
+                const gh = hasGh ? 'gh' : '"%ProgramFiles%\\GitHub CLI\\gh.exe"';
+                command = [!hasGit && w('Git.Git'), !hasGh && w('GitHub.cli'), 'set "PATH=%ProgramFiles%\\Git\\cmd;%ProgramFiles%\\GitHub CLI;%PATH%"',
+                  'echo. & echo Next: press Enter, then sign in to GitHub in your browser with the code shown here.',
+                  `${gh} auth login --hostname github.com --git-protocol https --web`, `${gh} auth setup-git`].filter(Boolean).join(' & ');
+              } else if (hasGh) command = 'gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git';
+              else if (process.platform === 'darwin' && onPath('brew')) command = 'brew install gh && gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git';
+              if (!command) { if (process.env.OPEN_BROWSER !== '0') openBrowser('https://cli.github.com/'); return send(res, 200, { opened: false, url: 'https://cli.github.com/' }); }
+              return send(res, 200, { opened: process.env.OMNI_NO_TERMINAL ? false : openTerminal(command), command });
             }
             case '/api/projects/remove': proj.removeProject(b.id); return send(res, 200, { removed: b.id });
             case '/api/task/create': return send(res, 200, await proj.createTask(b.projectId, b));

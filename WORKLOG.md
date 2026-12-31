@@ -173,3 +173,11 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - FEATURES.md.
 - Verified: 94/94 tests (new: test/github.test.js with a stand-in gh, prompt/brief/name tests, isPass, browser tests for early stop, brief, name, live dots, sign-in skip, GitHub row).
 - Not verified live: the GitHub sign-in window on Windows, New app, and the full Projects flow with ChatGPT/Gemini/Antigravity (next live check).
+
+## 2026-12-31 — v0.8.1: fixes from the second live Windows test (Claude, cloud session)
+- Live results (Muse, person's PC "bufito", v0.8.0): **ChatGPT ✓, Gemini ✓ (through Antigravity), Antigravity ✓**; Claude no (no paid plan, expected); Muse not signed in; Ollama not installed. Confirmed live: all-AI round with pinned brief and app awareness, PASS early stop, @mention + text attachment, 🤖 Agents making a file (verified on disk), Settings/your name, Copy diagnostics, Export, Improve omniAI dialog, Unreal detection (UE_5.9), Meshy ready. npm test on Windows: 67 pass, 27 skipped (shell-script stand-ins), 0 fail.
+- Blocked live: everything GitHub/Projects (5.1–5.10), because Sign in to GitHub answered "not found" and Git/gh are not installed on that PC.
+- Root cause: `/api/github/login` was inside the POST block that only matched `/api/projects/` and `/api/task/` → 404. The v0.8.0 browser test only checked the row, not the click.
+- Did: route fixed; login installs Git.Git and GitHub.cli with winget when missing, sets PATH in that window, `gh auth login --web`, `gh auth setup-git`; UI polls /api/github every 5 s; `needGit()` in add/clone; PATH extra `%ProgramFiles%\Git\cmd`; `removeQuietly()` for temp folders (EBUSY); Blender: uninstall registry, App Paths, portable folders, winget install; Settings tool switches show "not set up"; Chat files without alert; export file name with date; `OMNI_NO_TERMINAL` for tests.
+- Verified: 96/96 tests (new: Sign in route + click in the browser, no-Git messages).
+- Not verified live: the Git/GitHub install window on Windows and the full Projects flow (next check).

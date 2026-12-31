@@ -16,7 +16,7 @@ test.before(async () => {
   if (skip) return;
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-home-'));
   const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin${path.delimiter}/usr/local/bin`,
-    HOME: home, USERPROFILE: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_DATA_DIR: path.join(home, 'omni-data') };
+    HOME: home, USERPROFILE: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_NO_TERMINAL: '1', OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_DATA_DIR: path.join(home, 'omni-data') };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY', 'MUSE_CLI_COMMAND']) delete env[k];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) {
@@ -431,4 +431,15 @@ test('🧪 Test workspace access: implementer must create a file; reviewers get 
   // Antigravity has no read-only mode: as a reviewer it does NOT get the folder.
   await post('/api/reply', { provider: 'antigravity', message: 'review', workdir: dir, access: 'read' });
   assert.ok(!fs.readFileSync(path.join(home, 'agy.args'), 'utf8').startsWith(dir + '|'));
+});
+
+test('GitHub: status says whether Git and the GitHub app are there; Sign in is a real route that opens a sign-in window', { skip }, async () => {
+  const g = await (await fetch(`${base}/api/github`)).json();
+  assert.strictEqual(typeof g.installed, 'boolean');
+  assert.strictEqual(typeof g.git, 'boolean');
+  const r = await post('/api/github/login', {});
+  assert.notStrictEqual(r.status, 404);
+  const j = await r.json();
+  assert.ok(j.command || j.url, JSON.stringify(j));
+  if (j.command) assert.match(j.command, /auth login --hostname github\.com --git-protocol https --web/);
 });

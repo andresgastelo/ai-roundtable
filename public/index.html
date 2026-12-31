@@ -1631,17 +1631,29 @@ async function openProjects() { $('projMsg').textContent = ''; paintGithub(); aw
 async function paintGithub() {
   let g = { installed: false, signedIn: false };
   try { g = await (await fetch('/api/github')).json(); } catch {}
-  $('ghState').textContent = g.signedIn ? `✓ GitHub connected as ${g.user}` : g.installed ? '⚠ GitHub: not signed in (needed for private projects and pull requests)' : '⚠ GitHub app not installed (needed for private projects and pull requests)';
-  $('ghLogin').style.display = g.signedIn ? 'none' : '';
+  const missing = [g.git === false && 'Git', !g.installed && 'the GitHub app'].filter(Boolean);
+  $('ghState').textContent = g.signedIn && g.git !== false ? `✓ GitHub connected as ${g.user}`
+    : missing.length ? `⚠ Needs ${missing.join(' and ')} (for GitHub projects and pull requests). The button installs ${missing.length > 1 ? 'them' : 'it'} and signs you in.`
+    : '⚠ GitHub: not signed in (needed for private projects and pull requests)';
+  $('ghLogin').style.display = g.signedIn && g.git !== false ? 'none' : '';
   $('ghRecheck').style.display = 'none';
   return g;
 }
+let ghWatch = null;
 $('ghLogin').onclick = async () => {
-  const r = await post('/api/github/login', {}).catch((e) => ({ error: e.message }));
-  if (r.url) { window.open(r.url, '_blank'); $('projMsg').textContent = 'Install the GitHub app from that page, then click ↻ I signed in.'; }
-  else if (r.opened) $('projMsg').textContent = 'A window opened. Press Enter there; your browser opens github.com: type the code it shows, approve, then click ↻ I signed in.';
-  else $('projMsg').textContent = r.error || ('Could not open a window. Run this in a terminal: ' + (r.command || 'gh auth login --web'));
+  let r;
+  try { r = await post('/api/github/login', {}); } catch (e) { $('projMsg').textContent = 'Could not start the GitHub sign-in: ' + e.message; return; }
+  if (r.url) { window.open(r.url, '_blank'); $('projMsg').textContent = 'Install the GitHub app from the page that opened, then click ↻ I signed in.'; }
+  else if (r.opened) $('projMsg').textContent = 'A black window opened. It installs what is missing (allow it if Windows asks), then press Enter there: your browser opens github.com. Type the code from the window, approve, and come back. This updates by itself.';
+  else $('projMsg').textContent = 'Could not open a window. Run this in a terminal: ' + (r.command || 'gh auth login --web');
   $('ghRecheck').style.display = '';
+  // Notice the sign-in by itself (checks every 5 seconds for 10 minutes while Projects is open).
+  clearInterval(ghWatch); let n = 0;
+  ghWatch = setInterval(async () => {
+    if (++n > 120 || !$('projDlg').open) return clearInterval(ghWatch);
+    const g = await paintGithub(); if (g.signedIn && g.git !== false) { clearInterval(ghWatch); $('projMsg').textContent = '✓ Signed in to GitHub. Now use ⬇ Get from GitHub or ✨ New app.'; }
+    else $('ghRecheck').style.display = '';
+  }, 5000);
 };
 $('ghRecheck').onclick = async () => { const g = await paintGithub(); $('projMsg').textContent = g.signedIn ? '✓ Signed in. Now click ⬇ Get from GitHub.' : 'Not signed in yet. Finish in the window and browser, then try again.'; if (!g.signedIn) $('ghRecheck').style.display = ''; };
 async function paintProjects() {
@@ -1787,7 +1799,13 @@ function paintAgentic() {
     : v === 'look' ? 'The AIs may search the web (where their app can), open attached files, and make files in this chat\'s own folder (📂 Chat files).' : 'Just chat: the AIs only write replies.';
 }
 $('agentic').addEventListener('change', () => { const v = $('agentic').value; if (current()) { current().agentic = v; saveChats(); } settings.agentic = v; store('omniai-settings', settings); paintAgentic(); });
-$('chatFiles').onclick = async () => { if (!current()) return; try { const r = await post('/api/chatfiles', { chatId: current().id, open: true }); if (!r.files.length) alert('The AIs haven\'t made any files in this chat yet. Folder: ' + r.dir); } catch (e) { alert(e.message); } };
+// Opens the folder; if it is still empty, says so on the button for a few seconds (no pop-up on top of the folder window).
+$('chatFiles').onclick = async () => {
+  if (!current()) return;
+  const b = $('chatFiles');
+  try { const r = await post('/api/chatfiles', { chatId: current().id, open: true }); if (!r.files.length) { b.textContent = '📂 Empty so far'; b.title = r.dir; setTimeout(() => { b.textContent = '📂 Chat files'; }, 4000); } }
+  catch (e) { b.textContent = '📂 ' + e.message.slice(0, 60); setTimeout(() => { b.textContent = '📂 Chat files'; }, 5000); }
+};
 $('consolidate').addEventListener('change', () => { const v = $('consolidate').checked; if (current()) { current().consolidate = v; saveChats(); } settings.consolidate = v; store('omniai-settings', settings); });
 $('stop').addEventListener('click', () => { for (const t of activeTurns) post('/api/turn/stop', { turnId: t }).catch(() => {}); });
 $('stop').onclick = () => { stopRequested = true; $('stop').disabled = true; };
@@ -1799,7 +1817,7 @@ $('export').onclick = () => {
   const md = omni.chatToMarkdown(chat, labels, { DISCUSS, COMBINE_PREFIX: COMBINE });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-  a.download = chat.title.replace(/[^\w\- ]+/g, '').trim().slice(0, 40) + '.md';
+  a.download = (chat.title.replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'chat') + ' - ' + new Date().toISOString().slice(0, 10) + '.md';
   a.click();
   URL.revokeObjectURL(a.href);
 };
@@ -1809,6 +1827,13 @@ $('settingsBtn').onclick = () => {
   $('workdir').value = settings.workdir;
   $('workAccess').value = settings.access || 'edit';
   $('useMeshy').checked = !!settings.tools.meshy; $('useBlender').checked = !!settings.tools.blender; $('useUnreal').checked = !!settings.tools.unreal;
+  // A tool that isn't set up can't be used: say so and grey it out (the AIs are never told about missing tools).
+  for (const [box, id] of [['useMeshy', 'meshy'], ['useBlender', 'blender'], ['useUnreal', 'unreal']]) {
+    const ready = !!toolsAvail[id]?.installed && toolsAvail[id]?.signedIn !== false, lbl = $(box).closest('label');
+    lbl.style.opacity = ready ? '' : '.55';
+    let n = lbl.querySelector('.notready'); if (!n) { n = document.createElement('span'); n.className = 'notready small muted'; lbl.appendChild(n); }
+    n.textContent = ready ? '' : ' (not set up yet: see 🔌 Connect AIs)';
+  }
   $('meshyCredits').value = settings.tools.meshyCredits || 30;
   $('onLimit').value = settings.onLimit || 'wait';
   $('gitOn').checked = settings.git !== false; $('gitPushOn').checked = !!settings.gitPush;
@@ -2041,7 +2066,7 @@ function renderTools(tools) {
         const r = await post('/api/tools/action', { id, action }).catch((e) => ({ error: e.message }));
         if (r.error) msg.textContent = r.error;
         else if (r.needNode) msg.textContent = 'Install Node.js first (see above), then reopen omniAI.';
-        else if (r.opened) msg.textContent = (r.hint || 'Installing in a new window. When it finishes,') + ' Then click "Check again".';
+        else if (r.opened) msg.textContent = r.hint || 'Installing in a new window (allow it if Windows asks). When it finishes, click "Check again".';
         else { msg.innerHTML = 'Could not open a terminal window. Open one yourself and run: <code></code>'; msg.querySelector('code').textContent = r.command; }
       };
       actions.appendChild(b);
