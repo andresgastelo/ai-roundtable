@@ -78,7 +78,13 @@
   #update { background:rgba(60,207,142,.12); color:#bff3d9; border-bottom:1px solid rgba(60,207,142,.25); }
   #update a { color:#fff; font-weight:600; }
   #workBanner { background:rgba(243,197,96,.10); color:#f7dea2; border-bottom:1px solid rgba(243,197,96,.25); }
-  #workBanner button { margin-left:auto; padding:3px 10px; }
+  #workBanner button { padding:3px 10px; }
+  #workBanner #gitBtn { margin-left:auto; }
+  .gitlog { margin:10px 0; max-height:300px; overflow:auto; border:1px solid var(--line); border-radius:var(--radius); }
+  .gitrow { display:grid; grid-template-columns:70px 150px 1fr auto; gap:10px; padding:7px 12px; border-bottom:1px solid var(--line); font-size:13px; align-items:baseline; }
+  .gitrow:last-child { border-bottom:none; }
+  .gitrow span:nth-child(3) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #gitDlg .row { display:flex; gap:8px; margin-top:6px; } #gitDlg .row input { flex:1; }
   #limitBanner { background:rgba(120,160,255,.12); color:#cfdcff; border-bottom:1px solid rgba(120,160,255,.3); }
   #limitBanner button { margin-left:auto; padding:3px 10px; flex:none; }
   .msg.paused .bubble { border-color:rgba(120,160,255,.45); }
@@ -224,7 +230,7 @@
   <div id="update" class="banner" role="status"></div>
   <div id="teamBanner" class="banner" role="status"><span>🚀</span><div class="steps-line" id="teamSteps"></div></div>
   <div id="limitBanner" class="banner" role="status"><span id="limitText"></span><button id="limitBilling" type="button">💳 Get more usage</button></div>
-  <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="workOff" type="button">Turn off</button></div>
+  <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="gitBtn" type="button">🌿 History</button><button id="workOff" type="button">Turn off</button></div>
   <div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
   <div class="composer">
     <form id="f">
@@ -307,6 +313,13 @@
   </div>
 </dialog>
 
+<dialog id="gitDlg">
+  <h2>🌿 Project history</h2>
+  <p class="sub">Every AI’s changes are saved as a git commit under its own name. <code id="gitFolder"></code></p>
+  <div id="gitBody"></div>
+  <div class="dlgfoot"><button id="gitClose" class="primary" type="button">Close</button></div>
+</dialog>
+
 <dialog id="settings">
   <h2>⚙️ Settings</h2>
   <div class="field">
@@ -325,6 +338,11 @@
       <option value="edit">Only edit files in the folder</option>
       <option value="run">Edit files and run commands in the folder (install, build, test)</option>
     </select>
+  </div>
+  <div class="field">
+    <label>🌿 Git (who changed what)</label>
+    <label class="radio"><input type="checkbox" id="gitOn"> Save each AI’s changes as a git commit under its own name</label>
+    <label class="radio"><input type="checkbox" id="gitPushOn"> Also push each commit to GitHub (set the link in 🌿 History)</label>
   </div>
   <div class="field">
     <label>🎨 Creative tools the AIs may use</label>
@@ -708,6 +726,62 @@ async function askThroughLimits(id, b, round, r, sendTo) {
   }
 }
 
+// ---------- git: every AI's changes become a commit under its own name ----------
+async function commitTurn(r, round, id, message) {
+  const what = (round.team?.label || message).split('\n')[0].replace(/^[^\w]+/, '').slice(0, 120);
+  try {
+    const c = await post('/api/project/checkpoint', { workdir: round.workdir, message: `${label(id)}: ${what}`, author: id, push: !!settings.gitPush });
+    if (!c.saved) return;
+    (round.commits ||= {})[id] = c.id;
+    divider(r, `🌿 ${label(id)}’s changes saved as commit ${c.id}` + (c.pushed ? ' and pushed to GitHub' : c.pushError ? ` (not pushed: ${c.pushError})` : ''));
+    saveChats();
+  } catch {}
+}
+async function openHistory() {
+  const dir = round0dir();
+  if (!dir) return alert('Turn on Work mode with a project folder first.');
+  $('gitDlg').showModal();
+  await paintHistory(await post('/api/project/git', { workdir: dir }).catch((e) => ({ error: e.message })));
+}
+const round0dir = () => settings.workdir;
+async function paintHistory(g) {
+  const box = $('gitBody');
+  box.innerHTML = '';
+  $('gitFolder').textContent = settings.workdir;
+  if (g.error) { box.textContent = g.error; return; }
+  if (!g.repo) {
+    box.innerHTML = '<p class="sub">This folder has no history yet. Start it, and every AI’s changes are saved as a commit under its own name, so you can see who changed what and go back if needed.</p><button type="button" class="primary" id="gitInit">🌿 Start history</button>';
+    if (!g.gitInstalled) box.innerHTML = '<p class="sub">Git is not installed. Get it free from <a href="https://git-scm.com/downloads" target="_blank" style="color:var(--accent2)">git-scm.com</a>, then reopen omniAI.</p>';
+    else $('gitInit').onclick = async () => paintHistory(await post('/api/project/git', { workdir: settings.workdir, action: 'init' }).catch((e) => ({ error: e.message })));
+    return;
+  }
+  const head = document.createElement('div');
+  head.className = 'small muted';
+  head.textContent = `Branch ${g.branch}${g.changed ? ` · ${g.changed} file(s) changed since the last commit` : ''}`;
+  box.appendChild(head);
+  const list = document.createElement('div');
+  list.className = 'gitlog';
+  for (const c of g.commits) {
+    const row = document.createElement('div');
+    row.className = 'gitrow';
+    row.innerHTML = '<code></code><b></b><span></span><span class="muted small"></span>';
+    const [idEl, who, subj, when] = row.children;
+    idEl.textContent = c.id; who.textContent = c.author.replace(/ \(omniAI\)$/, ''); subj.textContent = c.subject;
+    when.textContent = new Date(c.when).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    list.appendChild(row);
+  }
+  box.appendChild(list);
+  const remote = document.createElement('div');
+  remote.className = 'field';
+  remote.innerHTML = '<label for="gitRemote">🔗 GitHub link (share the project with other people and their AIs)</label><div class="help">Make an empty repository on GitHub, paste its address here, then Push. Pushing uses your own GitHub sign-in on this computer.</div><div class="row"><input id="gitRemote" placeholder="https://github.com/you/my-game.git"><button type="button" id="gitLink">Save link</button><button type="button" class="primary" id="gitPush">⬆ Push now</button></div><div class="help" id="gitMsg"></div>';
+  box.appendChild(remote);
+  $('gitRemote').value = g.remote || '';
+  if (g.pushed) $('gitMsg').textContent = '✓ Pushed to GitHub.';
+  if (g.pushError) $('gitMsg').textContent = g.pushError;
+  $('gitLink').onclick = async () => paintHistory(await post('/api/project/git', { workdir: settings.workdir, action: 'remote', url: $('gitRemote').value.trim() }).catch((e) => ({ ...g, pushError: e.message })));
+  $('gitPush').onclick = async () => { $('gitPush').textContent = 'Pushing…'; paintHistory(await post('/api/project/git', { workdir: settings.workdir, action: 'push' }).catch((e) => ({ ...g, pushError: e.message }))); };
+}
+
 // One round: `ids` reply (in order, or all at once); everyone present sees it later.
 async function playRound(message, ids, kind, extra = {}) {
   let chat = current();
@@ -744,6 +818,7 @@ async function playRound(message, ids, kind, extra = {}) {
       round.ms[id] = Math.round(performance.now() - t0);
       (round.models ||= {})[id] = modelChoice[id]?.model ? modelText(id) : '';
       setBody(b, round.replies[id], { ms: round.ms[id], model: round.models[id] });
+      if (round.workdir && settings.git !== false) await commitTurn(r, round, id, message);
     } catch (e) {
       round.replies[id] = null;
       round.errors[id] = e.message;
@@ -836,6 +911,7 @@ function openModelDlg(id) {
   $('modelCustom').value = known ? '' : cur.model;
   $('modelCustom').style.display = known ? 'none' : '';
   $('modelSource').textContent = list.source === 'app' ? `This list comes from ${label(id)}'s app, so it shows what your account can use.`
+    : list.source === 'known' ? `${label(id)} runs Google's Gemini models, like Gemini Neon. If a model isn't on your plan, ${label(id)} will say so; pick another or keep the default.`
     : list.source === 'aliases' ? `These always point to ${label(id)}'s latest version of each model. You can also type a full model name.`
     : `${label(id)}'s app doesn't list its models, so type the model name you want, or keep the default.`;
   $('effortSel').value = '';
@@ -1007,6 +1083,8 @@ $('work').onchange = () => {
   if ($('work').checked && !confirm(`Work mode lets the AIs read and EDIT files${settings.access === 'run' ? ' and RUN COMMANDS' : ''} in:\n\n${settings.workdir}\n\nThey take turns and work only inside that folder. Turn it on?`)) $('work').checked = false;
   paintWork();
 };
+$('gitBtn').onclick = openHistory;
+$('gitClose').onclick = () => $('gitDlg').close();
 $('workOff').onclick = () => { $('work').checked = false; paintWork(); };
 
 // ---------- controls ----------
@@ -1041,6 +1119,7 @@ $('settingsBtn').onclick = () => {
   $('useMeshy').checked = !!settings.tools.meshy; $('useBlender').checked = !!settings.tools.blender; $('useUnreal').checked = !!settings.tools.unreal;
   $('meshyCredits').value = settings.tools.meshyCredits || 30;
   $('onLimit').value = settings.onLimit || 'wait';
+  $('gitOn').checked = settings.git !== false; $('gitPushOn').checked = !!settings.gitPush;
   $('combiner').innerHTML = '<option value="">The first AI that replies</option>' + connected().map((id) => `<option value="${id}">${label(id)}</option>`).join('');
   $('combiner').value = settings.combiner;
   $('settings').showModal();
@@ -1051,6 +1130,7 @@ $('closeSettings').onclick = () => {
   settings.workdir = $('workdir').value.trim();
   settings.access = $('workAccess').value;
   settings.onLimit = $('onLimit').value;
+  settings.git = $('gitOn').checked; settings.gitPush = $('gitPushOn').checked;
   settings.tools = { meshy: $('useMeshy').checked, blender: $('useBlender').checked, unreal: $('useUnreal').checked, meshyCredits: Math.min(Math.max(Number($('meshyCredits').value) || 30, 5), 500) };
   store('omniai-settings', settings);
   paintWork();
@@ -1084,6 +1164,7 @@ async function loadSetup() {
     if (!a.installed && !a.hasKey) { badge = 'Not installed'; cls = ''; }
     else if (a.signedIn === true || (a.hasKey && !a.installed)) { badge = '✓ Connected'; cls = 'ok'; }
     else if (a.signedIn === false) { badge = 'Needs sign-in'; cls = 'warn'; }
+    if (a.retired) { badge = 'Moved to Antigravity'; cls = 'warn'; }
     else { badge = 'Installed'; cls = 'warn'; }
     const card = document.createElement('div');
     card.className = 'card';
@@ -1109,7 +1190,9 @@ async function loadSetup() {
       btn(a.signedIn === true ? 'Sign in again' : 'Sign in', 'login', a.signedIn !== true);
       if (a.canSignOut && a.signedIn !== false) btn('Sign out', 'logout');
     }
-    if (a.needsMuseCommand) msg.innerHTML = 'Installed. One more step: add <code>MUSE_CLI_COMMAND=…</code> to omniAI’s settings file (see START-HERE).';
+    if (a.retired) msg.textContent = 'Google stopped the Gemini app for personal Google accounts. Connect Antigravity below instead: it has the Gemini models, including Gemini Neon (choose it with the model button under Antigravity). Then set Gemini to ✕ Off.';
+    else if (id === 'gemini') msg.textContent = 'Personal Google accounts: Google now offers Gemini (including Gemini Neon) through Antigravity, below. Work or school Google Cloud accounts can still use this.';
+    else if (a.needsMuseCommand) msg.innerHTML = 'Installed. One more step: add <code>MUSE_CLI_COMMAND=…</code> to omniAI’s settings file (see START-HERE).';
     else if ((id === 'muse' || id === 'antigravity') && a.installed && a.signedIn == null) msg.textContent = `omniAI can’t check ${a.label}’s sign-in yet. If it replies with an error, click Sign in.`;
     $('cards').appendChild(card);
   }

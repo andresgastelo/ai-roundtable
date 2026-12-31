@@ -153,7 +153,8 @@ const CLI = {
   antigravity: () => process.env.ANTIGRAVITY_CLI || 'agy', // Google Antigravity CLI
   // Muse Code (Meta): its one-shot command is not verified yet, so it is set in .env,
   // e.g. MUSE_CLI_COMMAND=muse -p  (prompt goes in on stdin, reply read from stdout)
-  muse: () => (process.env.MUSE_CLI_COMMAND || '').trim().split(/\s+/)[0] || null,
+  // Muse Code's headless mode is `muse exec` (checked against muse 1.5.5). MUSE_CLI_COMMAND still overrides it.
+  muse: () => (process.env.MUSE_CLI_COMMAND || '').trim().split(/\s+/)[0] || process.env.MUSE_CLI || 'muse',
 };
 
 function onPath(cmd) {
@@ -221,7 +222,7 @@ function removeAccount(id) {
 function withEnv(env, command) {
   const pairs = Object.entries(env || {});
   if (!pairs.length) return command;
-  if (IS_WIN) return pairs.map(([k, v]) => `set ${k}=${v}&& `).join('') + command;
+  if (IS_WIN) return pairs.map(([k, v]) => `set "${k}=${v}"\r\n`).join('') + command; // runs from a batch file
   return pairs.map(([k, v]) => `${k}='${String(v).replace(/'/g, `'\\''`)}' `).join('') + command;
 }
 
@@ -232,6 +233,7 @@ function modeOf(id) {
   if (forced === 'api' || forced === 'account') return forced;
   if (PROVIDERS[id].key()) return 'api';
   if (CLI[id] && CLI[id]() && onPath(CLI[id]())) return 'account';
+  if (id === 'gemini' && onPath(CLI.antigravity())) return 'account'; // Gemini through Antigravity
   return null;
 }
 
@@ -335,14 +337,33 @@ function toolGuide(tools = {}) {
     `Put generated assets under assets/ and list what you made. If a tool fails because of your own sandbox (for example no network), say so and ask a teammate who can run it.`;
 }
 
-function flatten(system, messages, work, runCmds = false, tools = {}) {
+function flatten(system, messages, work, runCmds = false, tools = {}, workdir = null) {
   const lines = messages.map((m) => (m.role === 'assistant' ? `[You (earlier reply)]:\n${m.content}` : m.content));
   return (
     `${system}\n\n` + (work
-      ? `WORK MODE: you are running inside the user's project folder and may read and edit files there to do what the user asks. Stay inside that folder. Never delete files you did not create, and never run destructive commands. Other assistants may edit the same folder after you, so finish your edits before replying. End your reply with a short list of the files you changed.${runCmds ? ' You may also run commands inside the project folder (install packages, build, run tests) when the task needs it; never run commands that affect anything outside the folder.' + toolGuide(tools) : ' Do not run shell commands.'}\n\n`
+      ? `WORK MODE: you are running inside the user's project folder and may read and edit files there to do what the user asks. Stay inside that folder. Never delete files you did not create, and never run destructive commands. Other assistants may edit the same folder after you, so finish your edits before replying. End your reply with a short list of the files you changed.${runCmds ? ' You may also run commands inside the project folder (install packages, build, run tests) when the task needs it; never run commands that affect anything outside the folder.' + toolGuide(tools) : ' Do not run shell commands.'}${gitGuide(workdir, runCmds)}\n\n`
       : `You are being run non-interactively inside a group chat app. Do not use tools, read files or run commands; just write your chat reply.\n\n`) +
     `=== Conversation so far ===\n${lines.join('\n\n')}\n=== End of conversation ===\n\nWrite your reply to the latest [User] message now.`
   );
+}
+
+// Turn an AI app's failure output into a short, useful message.
+let geminiRetired = false; // Google stopped Gemini CLI for personal accounts (seen on a real Windows run, 2026-12-31)
+function explainFailure(cmd, text) {
+  const clean = String(text)
+    .replace(/[^\n.]*256-color support[^.\n]*\.?/gi, '')
+    .replace(/Ripgrep is not available\.?\s*(Falling back to GrepTool\.?)?/gi, '')
+    .replace(/\x1b\[[0-9;]*m/g, '')
+    .replace(/\s+/g, ' ').trim();
+  if (/no longer supported for Gemini Code Assist for individuals/i.test(clean)) {
+    geminiRetired = true;
+    return 'Google no longer lets personal Google accounts use the Gemini app (Gemini CLI). Use Antigravity instead: it is Google\'s app with the Gemini models, including Gemini Neon (pick it with the model button under Antigravity). ' +
+      'Connect it in 🔌 Connect AIs, then set Gemini to ✕ Off. (Work or school Google Cloud accounts can keep using Gemini: add GOOGLE_CLOUD_PROJECT=your-project-id to omniAI\'s .env file.)';
+  }
+  if (/not (logged|signed) in|please (log|sign) in|login required|unauthori[sz]ed|\b401\b/i.test(clean)) {
+    return `${path.basename(cmd)} is not signed in. Open 🔌 Connect AIs and click Sign in. (${clean.slice(-200)})`;
+  }
+  return `${path.basename(cmd)} failed: ${clean.slice(-500)}`;
 }
 
 function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000, extraEnv = {} } = {}) {
@@ -359,7 +380,7 @@ function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000, extraE
     child.on('close', (code) => {
       clearTimeout(timer);
       if (code === 0) resolve(out);
-      else reject(new Error(`${cmd} failed (exit ${code}): ${(err || out).trim().slice(-600)}. Is it signed in? See README.`));
+      else reject(new Error(explainFailure(cmd, err || out)));
     });
     child.stdin.end(input);
   });
@@ -370,7 +391,7 @@ function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000, extraE
 async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}, extraEnv = {}, tools = {}) {
   const work = !!workdir;
   const runCmds = work && access === 'run';
-  let prompt = flatten(system, messages, work, runCmds, tools);
+  let prompt = flatten(system, messages, work, runCmds, tools, workdir);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-')); // empty folder: nothing for the CLI to read
   const cwd = work ? workdir : temp;
   const timeoutMs = work ? 15 * 60000 : 180000;
@@ -400,26 +421,47 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
       await run(CLI.chatgpt(), args, prompt, cwd, { timeoutMs, extraEnv });
       return fs.readFileSync(outFile, 'utf8').trim();
     }
-    if (id === 'gemini') {
-      const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', runCmds ? 'yolo' : work ? 'auto_edit' : 'plan', '--skip-trust'];
-      const model = choice.model || process.env.GEMINI_CLI_MODEL;
-      if (model) args.push('-m', model);
-      const out = await run(CLI.gemini(), args, prompt, cwd, { timeoutMs, extraEnv });
-      try { return JSON.parse(out.slice(out.indexOf('{'))).response.trim(); } catch { return out.trim(); }
-    }
-    if (id === 'antigravity') {
+    // Antigravity (agy): also runs Gemini's seat when the person picks a Gemini model "via Antigravity" (e.g. Gemini Neon),
+    // or when Google refuses the Gemini app for a personal account.
+    const agy = async (model) => {
       // agy's headless mode takes the prompt as the -p argument. No shell, so the text is passed safely.
       // Windows limits a command line to ~32k characters: keep the start (instructions) and the most recent part.
-      if (IS_WIN && prompt.length > 30000) prompt = prompt.slice(0, 4000) + '\n…(older conversation trimmed)…\n' + prompt.slice(-25000);
-      const args = ['-p', prompt];
+      let p = prompt;
+      if (IS_WIN && p.length > 30000) p = p.slice(0, 4000) + '\n…(older conversation trimmed)…\n' + p.slice(-25000);
+      const args = ['-p', p];
       if (runCmds) args.push('--dangerously-skip-permissions'); // agy's name for "don't stop to ask"
-      const model = choice.model || process.env.ANTIGRAVITY_CLI_MODEL;
       if (model) args.push('--model', model);
       return (await run(CLI.antigravity(), args, '', cwd, { shell: false, timeoutMs, extraEnv })).trim();
+    };
+    if (id === 'gemini') {
+      const chosen = choice.model || process.env.GEMINI_CLI_MODEL || '';
+      const viaAgy = chosen.startsWith('agy:');
+      const agyReady = onPath(CLI.antigravity());
+      if (viaAgy || ((geminiRetired || !onPath(CLI.gemini())) && agyReady)) return agy(viaAgy ? chosen.slice(4) : '');
+      const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', runCmds ? 'yolo' : work ? 'auto_edit' : 'plan', '--skip-trust'];
+      if (chosen) args.push('-m', chosen);
+      let out;
+      try { out = await run(CLI.gemini(), args, prompt, cwd, { timeoutMs, extraEnv }); }
+      catch (e) {
+        if (geminiRetired && agyReady && !extraEnv.GEMINI_CLI_HOME) { log('gemini-via-antigravity'); return agy(''); }
+        throw e;
+      }
+      try { return JSON.parse(out.slice(out.indexOf('{'))).response.trim(); } catch { return out.trim(); }
     }
+    if (id === 'antigravity') return agy(choice.model || process.env.ANTIGRAVITY_CLI_MODEL);
     if (id === 'muse' && process.env.MUSE_CLI_COMMAND) {
       const [cmd, ...args] = process.env.MUSE_CLI_COMMAND.trim().split(/\s+/);
       return (await run(cmd, args, prompt, cwd, { timeoutMs, extraEnv })).trim();
+    }
+    if (id === 'muse') {
+      const promptFile = path.join(temp, 'prompt.txt');
+      fs.writeFileSync(promptFile, prompt);
+      const args = ['exec', '--prompt-file', promptFile];
+      if (work) args.push('--workspace', workdir);
+      const model = choice.model || process.env.MUSE_CLI_MODEL;
+      if (model) args.push('--model', model);
+      if (choice.effort) args.push('--reasoning-effort', choice.effort);
+      return (await run(CLI.muse(), args, '', cwd, { timeoutMs, extraEnv })).trim();
     }
     throw new Error(`${PROVIDERS[id].label} has no account sign-in tool set up.`);
   } finally {
@@ -431,18 +473,28 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
 const PROJECTS_DIR = () => process.env.OMNI_PROJECTS_DIR || path.join(os.homedir(), 'omniAI Projects');
 const slug = (t) => String(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project';
 
-function git(dir, args) {
+// who: { name, email } of the AI making the commit, so `git log` shows which teammate did what.
+function git(dir, args, who = { name: 'omniAI', email: 'omniai@localhost' }, timeoutMs = 60000) {
   return new Promise((resolve) => {
     let out = '';
     let child;
-    try { child = spawn('git', ['-c', 'user.name=omniAI', '-c', 'user.email=omniai@localhost', ...args], { cwd: dir, windowsHide: true }); }
+    // Never stop to ask for a password: pushing uses the person's own saved git sign-in, or fails cleanly.
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+    try { child = spawn('git', ['-c', `user.name=${who.name}`, '-c', `user.email=${who.email}`, ...args], { cwd: dir, windowsHide: true, env }); }
     catch { return resolve({ code: -1, out }); }
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
     child.on('error', () => resolve({ code: -1, out }));
-    child.on('close', (code) => resolve({ code, out }));
+    const t = setTimeout(() => { child.kill(); resolve({ code: -1, out: out + '\n(timed out)' }); }, timeoutMs);
+    child.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
   });
 }
+const isRepo = (dir) => fs.existsSync(path.join(dir, '.git')) && onPath('git');
+const authorOf = (pid) => {
+  const p = participant(pid);
+  if (!p) return { name: 'omniAI', email: 'omniai@localhost' };
+  return { name: `${p.label} (omniAI)`, email: `${pid.replace(/[^a-z0-9]+/gi, '-')}@omniai.local` };
+};
 
 async function createProject(name, goal) {
   const base = PROJECTS_DIR();
@@ -460,13 +512,46 @@ async function createProject(name, goal) {
   return { workdir: dir, git: gitOk };
 }
 
-async function checkpoint(dir, message) {
-  if (!fs.existsSync(path.join(dir, '.git')) || !onPath('git')) return { saved: false, reason: 'no git' };
+// Save the folder's changes as one commit by `author` (an AI id), and optionally push it.
+async function checkpoint(dir, message, author = '', push = false) {
+  if (!isRepo(dir)) return { saved: false, reason: 'no git' };
   await git(dir, ['add', '-A']);
-  const r = await git(dir, ['commit', '-q', '-m', String(message).slice(0, 200)]);
-  if (r.code !== 0) return { saved: false, reason: /nothing to commit/.test(r.out) ? 'no changes' : 'commit failed' };
+  const r = await git(dir, ['commit', '-q', '-m', String(message).replace(/\s+/g, ' ').slice(0, 200)], authorOf(author));
+  if (r.code !== 0) return { saved: false, reason: /nothing to commit|nothing added/.test(r.out) ? 'no changes' : 'commit failed' };
   const h = await git(dir, ['rev-parse', '--short', 'HEAD']);
-  return { saved: true, id: h.out.trim() };
+  const result = { saved: true, id: h.out.trim() };
+  if (push) Object.assign(result, await pushRepo(dir));
+  return result;
+}
+async function pushRepo(dir) {
+  const remote = await git(dir, ['remote', 'get-url', 'origin']);
+  if (remote.code !== 0) return { pushed: false, pushError: 'This folder has no GitHub link yet (History > Link to GitHub).' };
+  const r = await git(dir, ['push', '-u', 'origin', 'HEAD'], undefined, 120000);
+  if (r.code === 0) return { pushed: true };
+  log('git-push-failed', JSON.stringify(r.out.slice(-200)));
+  return { pushed: false, pushError: /could not read Username|Authentication failed|terminal prompts disabled|Permission denied|403/i.test(r.out)
+    ? 'GitHub needs you to sign in once: open a terminal in the project folder and run "git push", or install GitHub Desktop and sign in.'
+    : r.out.trim().split('\n').slice(-2).join(' ').slice(0, 300) };
+}
+async function gitInfo(dir) {
+  if (!isRepo(dir)) return { repo: false, gitInstalled: onPath('git') };
+  const [branch, remote, status, logOut] = await Promise.all([
+    git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']),
+    git(dir, ['remote', 'get-url', 'origin']),
+    git(dir, ['status', '--porcelain']),
+    git(dir, ['log', '-n', '30', '--date=iso-strict', '--format=%h%x1f%an%x1f%ad%x1f%s']),
+  ]);
+  return {
+    repo: true, branch: branch.out.trim(), remote: remote.code === 0 ? remote.out.trim() : '',
+    changed: status.out.split('\n').filter(Boolean).length,
+    commits: logOut.code === 0 ? logOut.out.split('\n').filter(Boolean).map((l) => { const [id, author, when, subject] = l.split('\x1f'); return { id, author, when, subject }; }) : [],
+  };
+}
+// Git notes for the AIs in Work mode.
+function gitGuide(dir, runCmds) {
+  if (!dir || !isRepo(dir)) return '';
+  return `\n\nGIT: this folder is a git repository the whole team shares. After your turn omniAI saves your changes as a commit under your name, so do not commit, amend, rebase, reset, switch branches, force-push or rewrite history yourself.` +
+    (runCmds ? ' To see what your teammates did, use read-only git commands such as `git log --oneline -15`, `git show <commit>`, `git diff HEAD~1` and `git blame <file>`. Mention the commit ids you build on in your reply.' : ' Read TEAM.md and the files to see what teammates did.');
 }
 
 // Work mode folder must be a real, specific folder: not a drive root or the home folder itself.
@@ -509,10 +594,51 @@ async function listModels() {
     out.gemini.models = [...r.out.matchAll(/^([\w.\-]+) \(([^)]*)\)\s*$/gm)].map((m) => ({ id: m[1], name: m[2] === m[1] ? m[1] : `${m[2]} (${m[1]})` }));
     if (out.gemini.models.length) out.gemini.source = 'app';
   }
-  out.antigravity = { models: [], efforts: [], source: 'none' };
-  out.muse = { models: [], efforts: [], source: 'none' };
+  // Antigravity carries Google's Gemini models now (Gemini Neon and friends). `agy models` lists the ids.
+  out.antigravity = { models: AGY_KNOWN.map(([id, name]) => ({ id, name })), efforts: [], source: 'known' };
+  if (installed('antigravity')) {
+    const r = await check(CLI.antigravity(), ['models']);
+    const found = parseModelList(r.out);
+    if (r.code === 0 && found.length) out.antigravity = { models: found, efforts: [], source: 'app' };
+  }
+  const viaAgy = out.antigravity.models.filter((m) => /gemini|neon/i.test(m.id))
+    .map((m) => ({ id: `agy:${m.id}`, name: `${m.name.replace(/ \([^)]*\)$/, (x) => (x.includes(m.id) ? '' : x))} · via Antigravity` }));
+  out.gemini.models = geminiRetired ? [...viaAgy, ...out.gemini.models] : [...out.gemini.models, ...viaAgy];
+  if (viaAgy.length && out.gemini.source === 'none') out.gemini.source = 'known';
+  out.muse = { models: [], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], source: 'none' };
+  if (installed('muse') && !process.env.MUSE_CLI_COMMAND) {
+    const r = await check(MUSE_CMD(), ['exec', '--list-models']);
+    const found = parseModelList(r.out);
+    if (r.code === 0 && found.length) Object.assign(out.muse, { models: found, source: 'app' });
+  }
   modelCache = { at: Date.now(), data: out };
   return out;
+}
+// Model ids from Google's Antigravity docs (2026-12); `agy models` on the person's computer wins when it works.
+const AGY_KNOWN = [
+  ['gemini-4-neon-xhigh', 'Gemini Neon (extra high thinking)'], ['gemini-4-neon-high', 'Gemini Neon (high thinking)'],
+  ['gemini-4-neon-medium', 'Gemini Neon (medium thinking)'], ['gemini-4-neon-low', 'Gemini Neon (low thinking, fastest)'],
+  ['gemini-pro-orchestrator-neon', 'Orchestrator (Neon): plans and delegates'],
+];
+// Read "id  Display name" style lines (or a JSON list) printed by an app's model list command.
+function parseModelList(text) {
+  const t = String(text || '');
+  try {
+    const j = JSON.parse(t.slice(t.search(/[\[{]/)));
+    const arr = Array.isArray(j) ? j : j.models || j.data || [];
+    const list = arr.map((m) => (typeof m === 'string' ? { id: m, name: m } : { id: m.id || m.slug || m.name, name: m.display_name || m.displayName || m.name || m.id || m.slug }))
+      .filter((m) => m.id && validModel(m.id));
+    if (list.length) return list;
+  } catch {}
+  const seen = new Set();
+  const list = [];
+  for (const line of t.split(/\r?\n/)) {
+    const m = line.match(/^\s*[-*•]?\s*([a-z0-9][a-z0-9.:_\/-]*-[a-z0-9.:_\/-]+)\b\s*[-:|]*\s*(.*?)\s*$/i);
+    if (!m || seen.has(m[1]) || !validModel(m[1])) continue;
+    seen.add(m[1]);
+    list.push({ id: m[1], name: m[2] ? `${m[2]} (${m[1]})` : m[1] });
+  }
+  return list.slice(0, 60);
 }
 const validModel = (m) => typeof m === 'string' && /^[\w.:\-\/@]{1,80}$/.test(m);
 const validEffort = (e) => typeof e === 'string' && /^[a-z]{2,8}$/.test(e);
@@ -553,8 +679,8 @@ const SETUP = {
   },
   muse: {
     install: () => (IS_WIN ? 'powershell -NoProfile -Command "irm https://dev.meta.ai/install.ps1 | iex"' : 'curl -fsSL https://dev.meta.ai/install.sh | bash'),
-    login: () => MUSE_CMD(),
-    loginHint: 'Sign in with your Meta developer account in the browser. When it is done, exit Muse Code and close the window.',
+    login: () => `${MUSE_CMD()} login`,
+    loginHint: 'The window shows a link and a code: open the link, sign in with your Meta account and approve the code. Then close the window.',
     logout: () => `${MUSE_CMD()} logout`,
     status: async () => null, // Muse Code's sign-in check is not verified yet
   },
@@ -584,7 +710,8 @@ async function setupStatus() {
       signedIn, // true, false, or null = can't tell
       hasKey: !!PROVIDERS[id].key(),
       ready: !!modeOf(id),
-      needsMuseCommand: id === 'muse' && installed && !process.env.MUSE_CLI_COMMAND,
+      needsMuseCommand: false, // Muse Code runs with `muse exec` by default now
+      retired: id === 'gemini' && geminiRetired && !process.env.GOOGLE_CLOUD_PROJECT && !process.env.GOOGLE_CLOUD_PROJECT_ID,
       canSignOut: !!SETUP[id].logout,
     }];
   }));
@@ -601,7 +728,10 @@ function openTerminal(command) {
   const done = 'echo. & echo Done. You can close this window and go back to omniAI.';
   try {
     if (IS_WIN) {
-      spawn('cmd.exe', ['/c', `start "omniAI" cmd /k "${command} & ${done}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+      // A small batch file keeps quotes, | and & in the command intact (a one-line "cmd /k" mangles them).
+      const file = path.join(os.tmpdir(), `omniai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.cmd`);
+      fs.writeFileSync(file, `@echo off\r\ntitle omniAI\r\n${command}\r\n${done.replace(/ & /g, '\r\n')}\r\n`);
+      spawn('cmd.exe', ['/c', `start "omniAI" cmd /k "${file}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
       return true;
     }
     const sh = `export PATH='${(process.env.PATH || '').replace(/'/g, '')}'; ${command}; echo; echo 'Done. You can close this window and go back to omniAI.'`;
@@ -802,10 +932,31 @@ const server = http
         return send(res, 200, await createProject(name, goal));
       }
       if (req.method === 'POST' && req.url === '/api/project/checkpoint') {
-        const { workdir, message } = await readBody(req);
+        const { workdir, message, author = '', push = false } = await readBody(req);
         const dir = checkWorkdir(workdir);
         if (!dir) return send(res, 400, { error: 'project folder needed' });
-        return send(res, 200, await checkpoint(dir, message || 'omniAI checkpoint'));
+        if (author && !participant(author)) return send(res, 400, { error: 'unknown AI' });
+        return send(res, 200, await checkpoint(dir, message || 'omniAI checkpoint', author, push === true));
+      }
+      if (req.method === 'POST' && req.url === '/api/project/git') {
+        const { workdir, action = 'info', url = '' } = await readBody(req);
+        const dir = checkWorkdir(workdir);
+        if (!dir) return send(res, 400, { error: 'project folder needed' });
+        if (action === 'init') {
+          if (!onPath('git')) return send(res, 400, { error: 'Git is not installed. Get it free from https://git-scm.com, then try again.' });
+          if (!isRepo(dir)) { await git(dir, ['init', '-q']); await git(dir, ['add', '-A']); await git(dir, ['commit', '-q', '-m', 'omniAI: start history']); }
+        } else if (action === 'remote') {
+          // Only plain GitHub-style addresses: https://host/owner/repo(.git) or git@host:owner/repo.git
+          if (!/^(https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+?(\.git)?|git@[\w.-]+:[\w.-]+\/[\w.-]+?(\.git)?)$/.test(String(url).trim())) return send(res, 400, { error: 'Paste the repository address, like https://github.com/you/my-game.git' });
+          if (!isRepo(dir)) return send(res, 400, { error: 'Start the history first.' });
+          const has = (await git(dir, ['remote', 'get-url', 'origin'])).code === 0;
+          await git(dir, ['remote', has ? 'set-url' : 'add', 'origin', String(url).trim()]);
+        } else if (action === 'push') {
+          if (!isRepo(dir)) return send(res, 400, { error: 'Start the history first.' });
+          const r = await pushRepo(dir);
+          return send(res, 200, { ...(await gitInfo(dir)), ...r });
+        } else if (action !== 'info') return send(res, 400, { error: 'unknown action' });
+        return send(res, 200, await gitInfo(dir));
       }
       if (req.method === 'POST' && req.url === '/api/project/open') {
         const { workdir, what } = await readBody(req);
@@ -911,4 +1062,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED) start(Number(PORT));
 
-module.exports = { buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall };
+module.exports = { buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide };

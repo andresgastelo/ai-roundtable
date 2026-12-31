@@ -135,7 +135,9 @@ test('model lists come from each AI app', { skip }, async () => {
   assert.deepStrictEqual(m.claude.efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepStrictEqual(m.chatgpt.models.map((x) => x.id), ['gpt-6.3-astra'], 'hidden models are left out');
   assert.deepStrictEqual(m.chatgpt.models[0].efforts, ['low', 'high']);
-  assert.deepStrictEqual(m.gemini.models.map((x) => x.id), ['auto', 'gemini-3.5-flash']);
+  assert.deepStrictEqual(m.gemini.models.map((x) => x.id), ['auto', 'gemini-3.5-flash', 'agy:gemini-4-neon-xhigh', 'agy:gemini-4-neon-low'], 'Gemini Neon is offered under Gemini too, via Antigravity');
+  assert.match(m.gemini.models[2].name, /^Gemini Neon \(XHigh\) · via Antigravity$/);
+  assert.deepStrictEqual(m.antigravity.models.map((x) => x.id), ['gemini-4-neon-xhigh', 'gemini-4-neon-low'], 'read from agy models');
 });
 
 test('the chosen model and thinking level are passed to each AI app', { skip }, async () => {
@@ -209,4 +211,46 @@ test('a usage-limit error comes back as "paused, try again at" instead of a plai
   const j = await res.json();
   assert.strictEqual(j.limit, true);
   assert.ok(Math.abs(j.retryAt - Date.now() - 121 * 60000) < 60000);
+});
+
+test('Gemini Neon chosen in the Gemini picker runs through Antigravity', { skip }, async () => {
+  const r = await (await post('/api/reply', { provider: 'gemini', message: 'hi', model: 'agy:gemini-4-neon-xhigh', sameRoundReplies: { claude: 'A' } })).json();
+  assert.strictEqual(r.text, 'agy saw 1 other replies');
+  assert.strictEqual(fs.readFileSync(path.join(home, 'agy.args'), 'utf8').trim(), 'model=gemini-4-neon-xhigh');
+  await post('/api/reply', { provider: 'antigravity', message: 'hi', model: 'gemini-4-neon-low' });
+  assert.strictEqual(fs.readFileSync(path.join(home, 'agy.args'), 'utf8').trim(), 'model=gemini-4-neon-low');
+});
+
+test('git collaboration: each AI commits under its own name; history, link and push are reported', { skip }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-git-'));
+  const g = (body) => post('/api/project/git', { workdir: dir, ...body }).then((r) => r.json());
+  assert.strictEqual((await g({})).repo, false);
+  assert.strictEqual((await g({ action: 'init' })).repo, true);
+  // The AI's prompt explains the shared history when the folder is a repo.
+  await post('/api/reply', { provider: 'claude', message: 'add a file', workdir: dir, access: 'run' });
+  assert.match(fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8'), /GIT: this folder is a git repository the whole team shares[\s\S]*git log --oneline/);
+  fs.writeFileSync(path.join(dir, 'game.js'), 'console.log(1)');
+  const c = await (await post('/api/project/checkpoint', { workdir: dir, message: 'Claude: game loop', author: 'claude' })).json();
+  assert.strictEqual(c.saved, true);
+  fs.writeFileSync(path.join(dir, 'art.txt'), 'x');
+  await post('/api/project/checkpoint', { workdir: dir, message: 'ChatGPT: art', author: 'chatgpt' });
+  const info = await g({});
+  assert.deepStrictEqual(info.commits.slice(0, 2).map((x) => [x.author, x.subject]), [['ChatGPT (omniAI)', 'ChatGPT: art'], ['Claude (omniAI)', 'Claude: game loop']]);
+  assert.strictEqual((await post('/api/project/checkpoint', { workdir: dir, message: 'x', author: 'nobody' })).status, 400);
+  assert.strictEqual((await post('/api/project/git', { workdir: dir, action: 'remote', url: 'file:///etc' })).status, 400, 'only GitHub-style addresses');
+  assert.strictEqual((await g({ action: 'remote', url: 'https://github.com/someone/game.git' })).remote, 'https://github.com/someone/game.git');
+  const noRemote = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-git2-'));
+  await post('/api/project/git', { workdir: noRemote, action: 'init' });
+  const p = await (await post('/api/project/git', { workdir: noRemote, action: 'push' })).json();
+  assert.strictEqual(p.pushed, false);
+  assert.match(p.pushError, /no GitHub link/);
+});
+
+test('Gemini app refused for a personal account: clear message, and Gemini answers through Antigravity', { skip }, async () => {
+  fs.writeFileSync(path.join(home, 'gemini-retired'), '');
+  const r = await (await post('/api/reply', { provider: 'gemini', message: 'hi', sameRoundReplies: { claude: 'A' } })).json();
+  assert.strictEqual(r.text, 'agy saw 1 other replies', 'falls back to Antigravity automatically');
+  const s = await (await fetch(`${base}/api/setup`)).json();
+  assert.strictEqual(s.ais.gemini.retired, true);
+  fs.rmSync(path.join(home, 'gemini-retired'));
 });

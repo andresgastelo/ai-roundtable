@@ -101,3 +101,12 @@ test('creative tools: the AIs get instructions only for tools that are on and in
   assert.strictEqual(toolGuide({}), '');
   delete process.env.UNREAL_EDITOR_PATH;
 });
+
+test('AI app errors are cleaned up and explained', () => {
+  const { explainFailure } = require('../server.js');
+  const g = explainFailure('gemini', 'Terminal with at least 256-color support is recommended for a better visual experience. Ripgrep is not available. Falling back to GrepTool. An unexpected critical error occurred: This client is no longer supported for Gemini Code Assist for individuals. To continue...');
+  assert.match(g, /^Google no longer lets personal Google accounts use the Gemini app[\s\S]*Antigravity[\s\S]*Gemini Neon/);
+  const n = explainFailure('/usr/bin/codex', 'Ripgrep is not available. Falling back to GrepTool.\nError: connection refused');
+  assert.strictEqual(n, 'codex failed: Error: connection refused');
+  assert.match(explainFailure('claude', 'Error: Not logged in'), /^claude is not signed in\. Open 🔌 Connect AIs/);
+});
