@@ -34,21 +34,22 @@ test.before(async () => {
     route.fulfill({ json: { text } });
   });
   await page.goto(`http://localhost:${PORT}/`);
-  await page.waitForSelector('#chips select');
+  await page.waitForSelector('.member .seg');
 });
 test.after(async () => { await browser?.close(); server?.kill(); });
 
+const role = (id, r) => page.click(`.member[data-id=${id}] button[data-role=${r}]`);
 const idle = () => page.waitForFunction(() => !document.querySelector('#send').disabled);
 async function say(text) { calls.length = 0; await page.fill('#input', text); await page.press('#input', 'Enter'); await page.waitForTimeout(100); await idle(); }
 
 test('Listens only: the AI stays quiet but is present', { skip }, async () => {
   await page.selectOption('#rounds', '0');
-  await page.locator('.chip', { hasText: 'Antigravity' }).locator('select').selectOption('off');
-  await page.locator('.chip', { hasText: 'Gemini' }).locator('select').selectOption('listen');
+  await role('antigravity', 'off');
+  await role('gemini', 'listen');
   await say('First question');
   assert.deepStrictEqual(calls.map((c) => c.provider), ['claude', 'chatgpt']);
   assert.ok(calls[0].present.includes('gemini'), 'gemini should be listed as present');
-  assert.match(await page.locator('#log').innerText(), /listening: Gemini/);
+  assert.match(await page.locator('#log').innerText(), /listening: Gemini/i);
 });
 
 test('@mention asks only that AI, even one that is listening, and it sees the earlier round', { skip }, async () => {
@@ -59,12 +60,12 @@ test('@mention asks only that AI, even one that is listening, and it sees the ea
 });
 
 test('Off: the AI is left out entirely', { skip }, async () => {
-  await page.locator('.chip', { hasText: 'ChatGPT' }).locator('select').selectOption('off');
+  await role('chatgpt', 'off');
   await say('Second');
   assert.deepStrictEqual(calls.map((c) => c.provider), ['claude']);
   assert.ok(!calls[0].present.includes('chatgpt'));
-  await page.locator('.chip', { hasText: 'ChatGPT' }).locator('select').selectOption('reply');
-  await page.locator('.chip', { hasText: 'Gemini' }).locator('select').selectOption('reply');
+  await role('chatgpt', 'reply');
+  await role('gemini', 'reply');
 });
 
 test('replies are formatted safely', { skip }, async () => {
@@ -113,7 +114,7 @@ test('Work mode: needs a folder, then sends it and forces taking turns', { skip 
   await say('Refactor it');
   assert.ok(calls.length >= 2 && calls.every((c) => c.workdir === '/tmp'));
   assert.deepStrictEqual(calls[1].sameRoundReplies, { claude: calls[1].sameRoundReplies.claude }, 'second AI waited for the first');
-  assert.match(await page.locator('#log').innerText(), /work mode: may edit files in \/tmp/);
+  assert.match(await page.locator('#log').innerText(), /work mode: may edit files in \/tmp/i);
   await page.click('#work');
   await page.selectOption('#mode', 'roundrobin');
   await say('Back to chat');
@@ -128,5 +129,5 @@ test('chats are saved, switchable and survive a reload', { skip }, async () => {
   assert.strictEqual(await page.locator('.chatitem').count(), 2);
   await page.locator('.chatitem .t', { hasText: 'First question' }).click();
   assert.match(await page.locator('#log').innerText(), /First question/);
-  assert.strictEqual(await page.locator('.chip', { hasText: 'Gemini' }).locator('select').inputValue(), 'reply');
+  assert.strictEqual(await page.locator('.member[data-id=gemini] button[data-role=reply]').getAttribute('aria-checked'), 'true');
 });

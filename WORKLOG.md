@@ -87,3 +87,21 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - README: download from Releases; how to publish a new version.
 - Verified: workflow YAML parses; the release-notes extraction was checked locally against CHANGELOG.md.
 - Open: the person makes the repo public and runs "Publish release" for v0.2.0; then confirm the in-app update banner against a later version.
+
+## 2026-12-31 — Claude — solution design, v0.3.0 features, redesign
+- Asked:
+  - Act as a top solutions engineer: design the solution, its features, challenges and mitigations, and implement them.
+  - Then, along the way: let AIs listen without replying; add Antigravity, Codex and Claude Code; make it beautiful and easy to use.
+- Did:
+  - SOLUTION_DESIGN.md.
+  - Built all P0 features: saved chats, Replies/Listening/Off per AI, @mentions, Combine answers, team instructions, retry, copy, export, response times, API retry with backoff, diagnostics, prompt-injection guard in the system prompt.
+  - Added Antigravity as a fifth AI and opt-in Work mode.
+  - Full visual redesign: welcome screen, team bar, sidebar, avatars, modern dialogs.
+  - Version 0.3.0, CHANGELOG, README, standards and HANDOFF updated. CI now runs the browser tests.
+- Verified:
+  - 29/29 tests (unit, server with stand-in CLIs, and 9 browser tests).
+  - Screenshots of welcome, chat, Connect AIs, Settings and Work mode checked visually.
+  - Fixed along the way: the Off icon rendering, the team bar wrapping, `_italic_` text, and test selectors.
+- Open:
+  - Real `agy`, real Work-mode runs, and Windows/Mac are untested.
+  - The update banner needs the repo public plus a release.

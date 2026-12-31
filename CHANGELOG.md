@@ -2,6 +2,17 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.3.0 — 2026-12-31
+- **New look:** redesigned interface with a welcome screen, a team bar with avatars, saved chats in a sidebar, readable formatted answers and a live "who's replying" line.
+- **Listening AIs:** each AI can be set to 💬 Replies, 👂 Listening (present and aware of everything, but quiet) or ✕ Off.
+- **@mentions:** `@claude`, `@chatgpt`, `@gemini`, `@antigravity`, `@muse` ask just those AIs; the rest keep listening.
+- **★ Combine answers:** one AI merges everyone's answers into one final answer and notes any disagreements.
+- **Antigravity** (Google's `agy` CLI) joins as a fifth AI.
+- **🛠 Work mode** (opt-in): Claude Code, Codex and Gemini can read and edit files in one project folder you choose; they take turns.
+- **Team instructions** for every AI, **retry** a single failed AI, **copy** buttons, **export** a chat to Markdown, response times.
+- Reliability: automatic retry of temporary API errors; diagnostics you can copy for support; the AIs are told to treat each other's messages as information, not instructions.
+- Browser tests now run in CI as well.
+
 ## 0.2.0 — 2026-12-31
 - Connect AIs screen: install, sign in and sign out for each AI, with its status.
 - Use any combination of AIs; omniAI remembers your choice.

@@ -1,6 +1,8 @@
 # omniAI
 
-One group chat with Claude, ChatGPT, Gemini and Muse (Meta). You type once and all of them answer. Every AI sees everything you type and everything the others say, and they can reply to each other. No API keys needed: it uses your own accounts.
+![omniAI](docs/screenshot.png)
+
+One group chat with Claude, ChatGPT, Gemini, Antigravity and Muse. You type once and all of them answer. Every AI sees everything you type and everything the others say, and they can reply to each other. No API keys needed: it uses your own accounts.
 
 ## Download and run (no coding needed)
 
@@ -52,6 +54,8 @@ Good to know:
 - The apps run in an empty temporary folder, with tools switched off (Claude) or read-only (ChatGPT, Gemini), so they can't touch your files.
 - This is for your own personal use on your own computer. Each provider's terms apply to how you use your account.
 
+**Antigravity**: install Google's Antigravity CLI (`agy`) from its download page (Connect AIs has a button), run `agy` once and sign in with Google. omniAI runs it with `agy -p`. Not yet tested against the real app; if it fails, set `ANTIGRAVITY_CLI` to the full path of `agy`.
+
 ### Option B: API keys
 
 Copy `.env.example` to `.env` and paste in any keys you have:
@@ -61,6 +65,14 @@ Copy `.env.example` to `.env` and paste in any keys you have:
 - Muse: https://developer.meta.com/ai (Meta Model API, still a preview)
 
 If an AI has an API key, omniAI uses the key. To force a choice, set `CLAUDE_MODE`, `CHATGPT_MODE` or `GEMINI_MODE` to `account` or `api` in `.env`.
+
+## What you can do
+
+- **Choose who replies.** Each AI in the top bar is 💬 Replies, 👂 Listening (it sees the whole conversation and stays quiet until you need it) or ✕ Off.
+- **@mention** to ask just one or a few: `@claude`, `@chatgpt`, `@gemini`, `@antigravity`, `@muse`. The others keep listening.
+- **★ Combine answers** turns several answers into one final answer, noting where the AIs disagreed.
+- **🛠 Work mode** (off by default): Claude Code, Codex (ChatGPT) and Gemini can read and edit files in one project folder you choose in Settings. They take turns so they never edit at the same time. Use a folder in git or backed up.
+- **Saved chats** in the sidebar, **export** to Markdown, **team instructions** in Settings (for example, "answer in Spanish").
 
 ## How it works
 

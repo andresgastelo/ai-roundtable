@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - name: Install the test browser
+        run: npm i --no-save playwright && npx playwright install --with-deps chromium
       - name: Run tests (the build stops if any fail)
         run: npm test
       - uses: oven-sh/setup-bun@v2

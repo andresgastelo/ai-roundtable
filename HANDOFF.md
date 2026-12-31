@@ -25,11 +25,20 @@ omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answ
 - **Version 0.2.0.** `npm test` runs 11 automated tests (unit plus a real server with stand-in CLIs, in `test/fixtures/bin`); CI runs them before building. ENGINEERING_STANDARDS.md has the 50 skills, the status of each, and a "still below standard" list.
 - **Updates:** the person chose option A (public repo plus GitHub Releases). The app calls `/api/update`, which checks `releases/latest` for andresgastelo/ai-roundtable and shows a banner with a download link. **Two steps are left for the person** (this session can't change repo settings or create releases): (1) make the repo public in Settings; (2) Actions > **Publish release** > Run workflow (`.github/workflows/publish.yml`: tests, build, then publish v<package.json version> with the zips and the CHANGELOG notes). To release a new version: bump package.json, add a CHANGELOG entry, push, then run Publish release.
 
+- **v0.3.0 (design, features, UI):** SOLUTION_DESIGN.md has the solutions-engineer design: personas, architecture, features ranked P0/P1/P2, 15 challenges with how each is handled, roadmap, success measures. Built:
+  - Redesigned UI: sidebar with saved chats, team bar with avatars, welcome screen, formatted answers.
+  - Per-AI Replies / Listening / Off, and @mentions.
+  - ★ Combine answers, team instructions, Retry, Copy, Export, response times, diagnostics.
+  - Antigravity (`agy -p <prompt>`; flags taken from Google's docs but **not run against the real app**).
+  - 🛠 Work mode: the folder is validated server-side; Claude uses `--permission-mode acceptEdits`, Codex `-s workspace-write -C <dir>`, Gemini `--approval-mode auto_edit`; AIs always take turns; 15-minute limit. Antigravity in Work mode keeps agy's default (review) permissions, so it may not be able to edit.
+  - 29 tests: unit, server and browser. CI installs Playwright so the browser tests run there too.
+
 ## Next steps
 1. The person (home after 5 p.m. on 2026-12-31) downloads the program for their computer, signs in to the CLIs (Claude Code, Codex, Gemini CLI, and Muse Code if they have it) on their computer and runs omniAI (see README, Option A). Fix whatever breaks on the first real run.
 2. Check that the real output from Codex, Gemini and Muse Code is clean, with no extra log text in the reply. Confirm Muse Code's one-shot flag and update README/.env.example.
-3. Check that discussion rounds stay useful (they don't just agree or repeat); tune the `DISCUSS` text if needed.
-4. Optional: decide whether to rename the GitHub repo from `ai-roundtable` to `omniAI` (asked, not yet answered).
+3. Try Antigravity with the real `agy` and Work mode with the real Claude Code, Codex and Gemini on a test project.
+4. Check that discussion rounds stay useful (they don't just agree or repeat); tune the `DISCUSS` text if needed.
+5. Optional: decide whether to rename the GitHub repo from `ai-roundtable` to `omniAI` (asked, not yet answered).
 
 ## How to run and test
 - Run: `node server.js`, then open http://localhost:3000

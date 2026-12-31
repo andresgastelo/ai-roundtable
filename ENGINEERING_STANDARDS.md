@@ -45,15 +45,15 @@ Status, checked against the code on 2026-12-31: ✅ done · ⚠️ partly done �
 |---|---|---|---|
 | 24 | Automated unit tests | `test/context.test.js` covers how each AI's conversation is built | ✅ |
 | 25 | Integration tests | `test/server.test.js` runs the real server with stand-in AI apps | ✅ |
-| 26 | End-to-end UI tests | Browser tests were run during development but aren't in the repo yet | ⚠️ |
+| 26 | End-to-end UI tests | `test/e2e.test.js`: 9 browser tests (listening, @mentions, combine, retry, Work mode, saved chats); run in CI | ✅ |
 | 27 | Tests run on every change (CI) | GitHub Actions runs `npm test` before building | ✅ |
 | 28 | Test on the real target platforms | Windows and Mac haven't been run yet | ❌ |
-| 29 | Regression test for every bug fixed | The stale-checkbox bug and the DISCUSS quote bug are covered by tests | ⚠️ (the UI bug needs the E2E test, see #26) |
+| 29 | Regression test for every bug fixed | Page-script validity, saved AI choice after reload, and Work mode folder checks are covered | ✅ |
 
 ## E. Security
 | # | Skill | How it applies to omniAI | Status |
 |---|---|---|---|
-| 30 | Least privilege | The AI apps run in an empty temporary folder, with tools off or read-only | ✅ |
+| 30 | Least privilege | Chat mode: an empty temporary folder, tools off or read-only. Work mode: opt-in, one checked folder, edits only (shell commands stay blocked for Claude), AIs take turns | ✅ |
 | 31 | Never store or log secrets | Keys stay in `.env` (git-ignored); passwords never pass through omniAI; logs contain no keys | ✅ |
 | 32 | Protect local servers | Listens on 127.0.0.1 only; POSTs need the `x-omniai` header; the Host header is checked (blocks DNS rebinding) | ✅ |
 | 33 | Prevent injection (OWASP) | All chat text is shown with `textContent` (no HTML injection); CLI arguments are fixed lists | ✅ |
@@ -89,7 +89,6 @@ Status, checked against the code on 2026-12-31: ✅ done · ⚠️ partly done �
 
 ## Still below standard (work list)
 1. Run and fix on a real Windows and Mac machine (#23, #28).
-2. Put the browser (E2E) tests in the repo and in CI (#26, #29).
 3. Updates (#44): the person makes the repo public, then runs "Publish release".
 4. Code signing (#36): needs a paid Apple Developer account and a Windows code-signing certificate.
 5. Add a formatter (#22); split `server.js` into modules if it grows (#8, #17).

@@ -28,6 +28,7 @@ test('formats headings, lists, code and links', () => {
   assert.match(html, /<pre><code>const a = 1 &lt; 2;<\/code><\/pre>/);
   assert.match(html, /<a href="https:\/\/example.com" target="_blank" rel="noopener noreferrer">docs<\/a>/);
   assert.match(html, /<code>code<\/code>/);
+  assert.match(renderMarkdown('_Note:_ fine, but snake_case_name stays'), /<em>Note:<\/em> fine, but snake_case_name stays/);
 });
 
 test('chat titles are short', () => {
