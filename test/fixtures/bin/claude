@@ -1,5 +1,8 @@
 #!/bin/sh
-echo "$PWD|$*" > "$HOME/claude.args"
-# Stand-in for Claude Code used by the tests.
-if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
+echo "$PWD|$*|cfg=$CLAUDE_CONFIG_DIR" > "$HOME/claude.args"
+# Stand-in for Claude Code used by the tests. An extra account counts as signed in once its folder has a "signed-in" file.
+if [ "$1" = "auth" ]; then
+  if [ -n "$CLAUDE_CONFIG_DIR" ] && [ ! -f "$CLAUDE_CONFIG_DIR/signed-in" ]; then echo '{"loggedIn": false}'; else echo '{"loggedIn": true}'; fi
+  exit 0
+fi
 in=$(cat); echo "claude saw $(printf '%s' "$in" | grep -c 'said\]') other replies"

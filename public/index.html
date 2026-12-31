@@ -157,6 +157,10 @@
   .card .actions { margin-left:auto; display:flex; gap:6px; }
   .card .msgline { flex-basis:100%; font-size:12.5px; color:var(--muted); }
   .card .msgline:empty { display:none; }
+  .avatar small { font-size:.8em; opacity:.85; }
+  .accounts { margin-top:22px; border-top:1px solid var(--line); padding-top:14px; }
+  .accounts h3 { margin:0 0 4px; font-size:15px; }
+  .addacct select, .addacct input { width:auto; flex:1; min-width:120px; }
   .tips { margin-top:16px; background:var(--bg2); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:13px; color:var(--muted); }
   .tips b { color:var(--text); }
 
@@ -324,7 +328,8 @@
 
 <script src="/lib.js"></script>
 <script>
-const ORDER = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse'];
+const BASE_ORDER = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse'];
+let ORDER = BASE_ORDER.slice(); // main AIs, each followed by its extra accounts (e.g. claude:brother)
 const SHORT = { claude: 'Cl', chatgpt: 'GPT', gemini: 'Ge', antigravity: 'AG', muse: 'Mu' };
 const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, say so in one line.)";
 const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong, and finish with a short note on any points where the assistants disagreed and which view you think is right.)";
@@ -354,7 +359,7 @@ const current = () => chats.find((c) => c.id === currentId);
 const saveChats = () => { store('omniai-chats', chats); store('omniai-current', currentId); };
 let roles = load('omniai-roles', null) || (() => { // migrate v0.2 checkbox choice
   const on = load('omniai-enabled', null);
-  return on ? Object.fromEntries(ORDER.map((id) => [id, on.includes(id) ? 'reply' : 'off'])) : {};
+  return on ? Object.fromEntries(BASE_ORDER.map((id) => [id, on.includes(id) ? 'reply' : 'off'])) : {};
 })();
 const roleOf = (id) => roles[id] || 'reply';
 const settings = Object.assign({ instructions: '', combiner: '', workdir: '', access: 'edit' }, load('omniai-settings', {}));
@@ -364,7 +369,7 @@ let modelLists = {};
 const EFFORT_NAMES = { low: 'Low (fastest)', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max (deepest)' };
 function modelText(id) {
   const c = modelChoice[id] || {};
-  const m = c.model ? ((modelLists[id]?.models || []).find((x) => x.id === c.model)?.name || c.model).replace(/ \(.*\)$/, '') : 'Default model';
+  const m = c.model ? ((modelLists[baseOf(id)]?.models || []).find((x) => x.id === c.model)?.name || c.model).replace(/ \(.*\)$/, '') : 'Default model';
   return m + (c.effort ? ` · ${c.effort}` : '');
 }
 
@@ -372,7 +377,10 @@ const connected = () => ORDER.filter((id) => providers[id]?.configured);
 const present = () => connected().filter((id) => roleOf(id) !== 'off');
 const repliers = () => connected().filter((id) => roleOf(id) === 'reply');
 const label = (id) => providers[id]?.label || id;
-const avatar = (id) => `<div class="avatar" style="background:var(--${id})" aria-hidden="true">${SHORT[id] || '?'}</div>`;
+const baseOf = (id) => providers[id]?.base || String(id).split(':')[0];
+const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// Extra accounts show the first letter of their name, e.g. "Cl·B" for Claude (Brother).
+const avatar = (id) => { const acc = providers[id]?.account; return `<div class="avatar" style="background:var(--${baseOf(id)})" aria-hidden="true">${SHORT[baseOf(id)] || '?'}${acc ? '<small>·' + escHtml(acc.trim()[0].toUpperCase()) + '</small>' : ''}</div>`; };
 
 // ---------- team bar ----------
 function renderTeam() {
@@ -384,7 +392,7 @@ function renderTeam() {
     m.dataset.id = id;
     m.innerHTML = `${avatar(id)}<div><div class="nm"></div><div class="st"></div></div>`;
     m.querySelector('.nm').textContent = p.label;
-    if (p.configured && id !== 'muse') {
+    if (p.configured && baseOf(id) !== 'muse') {
       const mb = document.createElement('button');
       mb.type = 'button'; mb.className = 'modelbtn'; mb.textContent = modelText(id);
       mb.title = `Choose ${p.label}'s model and thinking level`;
@@ -659,9 +667,25 @@ async function runTurn(fn) {
   try { await fn(); } catch (e) { alert('Something went wrong: ' + e.message); } finally { busy = false; $('send').disabled = false; $('teamBtn').disabled = false; $('stop').classList.remove('show'); teamProgress(''); $('input').focus(); }
 }
 
+// "@brother" reaches Claude (Brother) when that account name is unique.
+function mentionNames() {
+  const names = {}, seen = {};
+  for (const id of ORDER) {
+    const acc = providers[id]?.account;
+    if (!acc) continue;
+    const w = acc.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    if (!w) continue;
+    seen[w] = (seen[w] || 0) + 1;
+    names[w] = id;
+    names[id.replace(':', '-')] = id; // always unique: @claude-brother
+  }
+  for (const w in seen) if (seen[w] > 1) delete names[w];
+  return names;
+}
+
 async function sendMessage(msg) {
   if (!connected().length) return $('connect').click();
-  const mentioned = omni.parseMentions(msg).filter((id) => connected().includes(id));
+  const mentioned = omni.parseMentions(msg, mentionNames()).filter((id) => connected().includes(id));
   const offMentioned = mentioned.filter((id) => roleOf(id) === 'off');
   if (offMentioned.length) alert(`${offMentioned.map(label).join(', ')} ${offMentioned.length > 1 ? 'are' : 'is'} Off. Set ${offMentioned.length > 1 ? 'them' : 'it'} to 💬 or 👂 at the top to include ${offMentioned.length > 1 ? 'them' : 'it'}.`);
   const ids = mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers();
@@ -679,7 +703,7 @@ async function loadModels(refresh) {
   try { modelLists = await (await fetch('/api/models' + (refresh ? '?refresh=1' : ''))).json(); } catch {}
 }
 function fillEfforts() {
-  const list = modelLists[modelFor] || {};
+  const list = modelLists[baseOf(modelFor)] || {};
   const chosen = (list.models || []).find((x) => x.id === $('modelSel').value);
   const efforts = chosen?.efforts?.length ? chosen.efforts : list.efforts || [];
   $('effortField').style.display = efforts.length ? '' : 'none';
@@ -689,7 +713,7 @@ function fillEfforts() {
 }
 function openModelDlg(id) {
   modelFor = id;
-  const list = modelLists[id] || { models: [] };
+  const list = modelLists[baseOf(id)] || { models: [] };
   const cur = modelChoice[id] || {};
   $('modelTitle').textContent = `${label(id)} · model and thinking`;
   const opts = [['', 'Default (whatever the app normally uses)'], ...list.models.map((m) => [m.id, m.name]), ['__other', 'Other… (type a model name)']];
@@ -721,7 +745,7 @@ $('modelSave').onclick = () => {
 
 // ---------- 🚀 Team project ----------
 const BUILDERS = ['claude', 'chatgpt', 'gemini', 'antigravity']; // AI apps that can edit files
-const teamBuilders = () => repliers().filter((id) => BUILDERS.includes(id) && providers[id]?.mode === 'account');
+const teamBuilders = () => repliers().filter((id) => BUILDERS.includes(baseOf(id)) && providers[id]?.mode === 'account');
 const post = async (url, body) => {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify(body) });
   const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j;
@@ -917,6 +941,7 @@ $('diag').onclick = async () => {
 
 async function loadProviders() {
   providers = await (await fetch('/api/providers')).json();
+  ORDER = BASE_ORDER.flatMap((b) => Object.keys(providers).filter((id) => baseOf(id) === b));
   renderTeam();
   loadModels().then(renderTeam);
 }
@@ -926,7 +951,7 @@ async function loadSetup() {
   const s = await (await fetch('/api/setup')).json();
   $('cards').innerHTML = '';
   $('nodeNote').style.display = s.npm ? 'none' : 'block';
-  for (const id of ORDER) {
+  for (const id of BASE_ORDER) {
     const a = s.ais[id];
     let badge, cls;
     if (!a.installed && !a.hasKey) { badge = 'Not installed'; cls = ''; }
@@ -961,6 +986,62 @@ async function loadSetup() {
     else if ((id === 'muse' || id === 'antigravity') && a.installed && a.signedIn == null) msg.textContent = `omniAI can’t check ${a.label}’s sign-in yet. If it replies with an error, click Sign in.`;
     $('cards').appendChild(card);
   }
+  renderAccounts(s);
+}
+
+// ---------- extra accounts: several people's Claude / ChatGPT / Gemini in one chat ----------
+function accountCard(a) {
+  const card = document.createElement('div');
+  card.className = 'card account';
+  const badge = !a.installed ? ['Install the main app first', ''] : a.signedIn === true ? ['✓ Connected', 'ok'] : a.signedIn === false ? ['Needs sign-in', 'warn'] : ['Added', 'warn'];
+  card.innerHTML = `<div class="name"><div class="avatar" style="background:var(--${a.provider})" aria-hidden="true">${SHORT[a.provider]}<small>·${escHtml(a.name.trim()[0].toUpperCase())}</small></div><span></span></div><span class="badge ${badge[1]}"></span><div class="actions"></div><div class="msgline"></div>`;
+  card.querySelector('.name span').textContent = a.label;
+  card.querySelector('.badge').textContent = badge[0];
+  const actions = card.querySelector('.actions'), msg = card.querySelector('.msgline');
+  const btn = (text, fn, primary) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (primary) b.className = 'primary'; b.onclick = fn; actions.appendChild(b); };
+  const act = async (action) => {
+    const r = await post('/api/setup/action', { id: a.id, action }).catch((e) => ({ error: e.message }));
+    if (r.error) msg.textContent = r.error;
+    else if (r.opened) msg.textContent = `${action === 'login' ? `Sign in with ${a.name}’s account (not yours). ` : ''}${r.hint || ''} Then click "Check again".`;
+    else { msg.innerHTML = 'Could not open a terminal window. Open one yourself and run: <code></code>'; msg.querySelector('code').textContent = r.command; }
+  };
+  if (a.installed) {
+    btn(a.signedIn === true ? 'Sign in again' : 'Sign in', () => act('login'), a.signedIn !== true);
+    if (a.canSignOut && a.signedIn === true) btn('Sign out', () => act('logout'));
+  }
+  btn('Remove', async () => {
+    if (!confirm(`Remove ${a.label} from omniAI?\n\nThis also deletes its sign-in from this computer. Their chats stay in your history.`)) return;
+    try { await post('/api/accounts/remove', { id: a.id }); } catch (e) { return alert(e.message); }
+    loadSetup();
+  });
+  return card;
+}
+function renderAccounts(s) {
+  const box = document.createElement('div');
+  box.className = 'accounts';
+  box.innerHTML = '<h3>👥 More accounts</h3><p class="sub">Add someone else’s account to the same chat: a family member’s Claude, a coworker’s ChatGPT, another company’s Gemini. Each account signs in separately and appears as its own AI, like <b>Claude (Brother)</b>.</p>';
+  for (const a of s.accounts || []) box.appendChild(accountCard(a));
+  const ready = (s.multiAccount || []).filter((id) => s.ais[id]?.installed);
+  const form = document.createElement('div');
+  form.className = 'card addacct';
+  if (!ready.length) form.innerHTML = '<div class="muted small">Install Claude, ChatGPT or Gemini above first. Then you can add more accounts for it here.</div>';
+  else {
+    form.innerHTML = `<label class="small" for="acctAi">AI</label><select id="acctAi"></select><label class="small" for="acctName">Whose account?</label><input id="acctName" maxlength="40" placeholder="e.g. Brother, Acme Corp"><button id="acctAdd" class="primary" type="button">＋ Add account</button><div class="msgline"></div>`;
+    form.querySelector('#acctAi').innerHTML = ready.map((id) => `<option value="${id}"></option>`).join('');
+    [...form.querySelector('#acctAi').options].forEach((o) => (o.textContent = s.ais[o.value].label));
+    form.querySelector('#acctAdd').onclick = async () => {
+      const name = form.querySelector('#acctName').value.trim();
+      if (!name) return form.querySelector('#acctName').focus();
+      try {
+        const a = await post('/api/accounts/add', { provider: form.querySelector('#acctAi').value, name });
+        await loadSetup();
+        const card = [...document.querySelectorAll('.card.account')].find((c) => c.querySelector('.name span').textContent.includes(a.name));
+        if (card) card.querySelector('.msgline').textContent = `Added. Now click Sign in and sign in with ${a.name}’s account.`;
+      } catch (e) { form.querySelector('.msgline').textContent = e.message; }
+    };
+  }
+  box.appendChild(form);
+  $('cards').appendChild(box);
 }
 $('connect').onclick = () => { $('setup').showModal(); loadSetup(); };
 $('refresh').onclick = loadSetup;

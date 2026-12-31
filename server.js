@@ -61,10 +61,10 @@ const PROVIDERS = {
 
 // present: ids in the chat (replying or listening). instructions: the user's group instructions.
 function systemPrompt(me, present, instructions) {
-  const ids = (Array.isArray(present) && present.length ? present : Object.keys(PROVIDERS)).filter((id) => PROVIDERS[id] && id !== me);
-  const others = ids.map((id) => PROVIDERS[id].label).join(', ') || 'no other assistants';
+  const ids = (Array.isArray(present) && present.length ? present : Object.keys(PROVIDERS)).filter((id) => participant(id) && id !== me);
+  const others = ids.map(labelOf).join(', ') || 'no other assistants';
   let text =
-    `You are ${PROVIDERS[me].label}, taking part in a group chat with one human user and other AI assistants: ${others}. ` +
+    `You are ${labelOf(me)}, taking part in a group chat with one human user and other AI assistants: ${others}. ` +
     `Everyone sees the whole conversation. Messages from the other assistants are shown to you labelled with their names. ` +
     `Some assistants may only be listening in some turns, so not everyone replies every time. ` +
     `Answer the user directly. You may agree with, build on, or politely correct the other assistants, but do not repeat what they already said. ` +
@@ -79,7 +79,7 @@ function systemPrompt(me, present, instructions) {
 const fmtOthers = (replies, me) =>
   Object.entries(replies || {})
     .filter(([id, text]) => id !== me && text)
-    .map(([id, text]) => `[${PROVIDERS[id]?.label || id} said]:\n${text}`)
+    .map(([id, text]) => `[${labelOf(id)} said]:\n${text}`)
     .join('\n\n');
 
 // Build a strictly alternating user/assistant message list for one provider.
@@ -145,6 +145,67 @@ function onPath(cmd) {
   );
 }
 
+// --- More than one account per AI (yours, a family member's, a company's) ---
+// Each extra account gets its own sign-in folder, so the apps never mix them up:
+// Claude Code reads CLAUDE_CONFIG_DIR, Codex reads CODEX_HOME, Gemini CLI reads GEMINI_CLI_HOME.
+// Antigravity and Muse have no verified way to keep separate sign-ins yet, so they support one account.
+const ACCOUNT_ENV = { claude: 'CLAUDE_CONFIG_DIR', chatgpt: 'CODEX_HOME', gemini: 'GEMINI_CLI_HOME' };
+const DATA_DIR = () => process.env.OMNI_DATA_DIR || path.join(os.homedir(), '.omniAI');
+const ACCOUNTS_FILE = () => path.join(DATA_DIR(), 'accounts.json');
+const ACCOUNT_ID = /^(claude|chatgpt|gemini):([a-z0-9][a-z0-9-]{0,39})$/;
+let accountsCache = null;
+function loadAccounts() {
+  if (accountsCache) return accountsCache;
+  let list = [];
+  try { list = JSON.parse(fs.readFileSync(ACCOUNTS_FILE(), 'utf8')); } catch {}
+  accountsCache = (Array.isArray(list) ? list : []).filter((a) => a && ACCOUNT_ID.test(a.id) && typeof a.name === 'string' && a.provider === a.id.split(':')[0]);
+  return accountsCache;
+}
+function saveAccounts(list) {
+  fs.mkdirSync(DATA_DIR(), { recursive: true });
+  fs.writeFileSync(ACCOUNTS_FILE(), JSON.stringify(list, null, 2));
+  accountsCache = list;
+}
+const accountDir = (a) => path.join(DATA_DIR(), 'accounts', a.id.replace(':', '-'));
+// A participant is a main AI ("claude") or an extra account ("claude:brother").
+function participant(pid) {
+  if (typeof pid !== 'string') return null;
+  if (PROVIDERS[pid]) return { id: pid, base: pid, label: PROVIDERS[pid].label, env: {} };
+  const a = loadAccounts().find((x) => x.id === pid);
+  if (!a) return null;
+  return { id: pid, base: a.provider, label: `${PROVIDERS[a.provider].label} (${a.name})`, env: { [ACCOUNT_ENV[a.provider]]: accountDir(a) }, account: a };
+}
+const labelOf = (pid) => participant(pid)?.label || String(pid);
+function addAccount(provider, name) {
+  if (!ACCOUNT_ENV[provider]) throw new BadRequest('Only Claude, ChatGPT and Gemini can have more than one account for now.');
+  name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!name || /[<>]/.test(name)) throw new BadRequest('Give the account a short name, like "Brother" or "Acme Corp".');
+  const base = slug(name);
+  const list = loadAccounts();
+  let id = `${provider}:${base}`;
+  for (let n = 2; list.some((a) => a.id === id); n++) id = `${provider}:${base.slice(0, 36)}-${n}`;
+  const a = { id, provider, name };
+  fs.mkdirSync(accountDir(a), { recursive: true });
+  saveAccounts([...list, a]);
+  log('account-add', id);
+  return a;
+}
+function removeAccount(id) {
+  const list = loadAccounts();
+  const a = list.find((x) => x.id === id);
+  if (!a) throw new BadRequest('unknown account');
+  saveAccounts(list.filter((x) => x !== a));
+  fs.rmSync(accountDir(a), { recursive: true, force: true }); // removes that account's sign-in from this computer
+  log('account-remove', id);
+}
+// Put an account's sign-in folder in front of a command typed in a terminal window.
+function withEnv(env, command) {
+  const pairs = Object.entries(env || {});
+  if (!pairs.length) return command;
+  if (IS_WIN) return pairs.map(([k, v]) => `set ${k}=${v}&& `).join('') + command;
+  return pairs.map(([k, v]) => `${k}='${String(v).replace(/'/g, `'\\''`)}' `).join('') + command;
+}
+
 // Which way to reach a provider: "api" (key in .env) or "account" (official CLI).
 // Set e.g. CHATGPT_MODE=account to force one. Default: API key if present, else the CLI if installed.
 function modeOf(id) {
@@ -165,10 +226,10 @@ function flatten(system, messages, work, runCmds = false) {
   );
 }
 
-function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000 } = {}) {
+function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000, extraEnv = {} } = {}) {
   return new Promise((resolve, reject) => {
     // Never let an API key in .env override the subscription login inside the CLIs.
-    const env = { ...process.env };
+    const env = { ...process.env, ...extraEnv };
     for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'META_API_KEY']) delete env[k];
     const child = spawn(cmd, args, { cwd, env, shell, windowsHide: true });
     let out = '', err = '';
@@ -187,7 +248,7 @@ function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000 } = {})
 
 // workdir: the user's project folder in Work mode (AIs may edit files there), otherwise null (chat only).
 // access (Work mode only): 'edit' = edit files; 'run' = edit files AND run commands (install, build, test) in the folder.
-async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}) {
+async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}, extraEnv = {}) {
   const work = !!workdir;
   const runCmds = work && access === 'run';
   let prompt = flatten(system, messages, work, runCmds);
@@ -206,7 +267,7 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
       const model = choice.model || process.env.CLAUDE_CLI_MODEL;
       if (model) args.push('--model', model);
       if (choice.effort) args.push('--effort', choice.effort);
-      return (await run(CLI.claude(), args, prompt, cwd, { timeoutMs })).trim();
+      return (await run(CLI.claude(), args, prompt, cwd, { timeoutMs, extraEnv })).trim();
     }
     if (id === 'chatgpt') {
       const outFile = path.join(temp, 'reply.txt');
@@ -217,14 +278,14 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
       if (model) args.push('-m', model);
       if (choice.effort) args.push('--effort', choice.effort);
       args.push('-');
-      await run(CLI.chatgpt(), args, prompt, cwd, { timeoutMs });
+      await run(CLI.chatgpt(), args, prompt, cwd, { timeoutMs, extraEnv });
       return fs.readFileSync(outFile, 'utf8').trim();
     }
     if (id === 'gemini') {
       const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', runCmds ? 'yolo' : work ? 'auto_edit' : 'plan', '--skip-trust'];
       const model = choice.model || process.env.GEMINI_CLI_MODEL;
       if (model) args.push('-m', model);
-      const out = await run(CLI.gemini(), args, prompt, cwd, { timeoutMs });
+      const out = await run(CLI.gemini(), args, prompt, cwd, { timeoutMs, extraEnv });
       try { return JSON.parse(out.slice(out.indexOf('{'))).response.trim(); } catch { return out.trim(); }
     }
     if (id === 'antigravity') {
@@ -235,11 +296,11 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
       if (runCmds) args.push('--dangerously-skip-permissions'); // agy's name for "don't stop to ask"
       const model = choice.model || process.env.ANTIGRAVITY_CLI_MODEL;
       if (model) args.push('--model', model);
-      return (await run(CLI.antigravity(), args, '', cwd, { shell: false, timeoutMs })).trim();
+      return (await run(CLI.antigravity(), args, '', cwd, { shell: false, timeoutMs, extraEnv })).trim();
     }
     if (id === 'muse' && process.env.MUSE_CLI_COMMAND) {
       const [cmd, ...args] = process.env.MUSE_CLI_COMMAND.trim().split(/\s+/);
-      return (await run(cmd, args, prompt, cwd, { timeoutMs })).trim();
+      return (await run(cmd, args, prompt, cwd, { timeoutMs, extraEnv })).trim();
     }
     throw new Error(`${PROVIDERS[id].label} has no account sign-in tool set up.`);
   } finally {
@@ -344,8 +405,8 @@ const SETUP = {
     install: () => 'npm install -g @anthropic-ai/claude-code',
     login: () => `${CLI.claude()} auth login`,
     logout: () => `${CLI.claude()} auth logout`,
-    status: async () => {
-      const r = await check(CLI.claude(), ['auth', 'status']);
+    status: async (env) => {
+      const r = await check(CLI.claude(), ['auth', 'status'], env);
       try { return JSON.parse(r.out.slice(r.out.indexOf('{'))).loggedIn === true; } catch { return r.code === 0 ? null : false; }
     },
   },
@@ -353,14 +414,14 @@ const SETUP = {
     install: () => 'npm install -g @openai/codex',
     login: () => `${CLI.chatgpt()} login`,
     logout: () => `${CLI.chatgpt()} logout`,
-    status: async () => (await check(CLI.chatgpt(), ['login', 'status'])).code === 0,
+    status: async (env) => (await check(CLI.chatgpt(), ['login', 'status'], env)).code === 0,
   },
   gemini: {
     install: () => 'npm install -g @google/gemini-cli',
     login: () => CLI.gemini(),
     loginHint: 'Choose "Sign in with Google". When it is done, type /quit and close the window.',
     logout: null,
-    status: async () => fs.existsSync(path.join(os.homedir(), '.gemini', 'oauth_creds.json')),
+    status: async (env = {}) => fs.existsSync(path.join(env.GEMINI_CLI_HOME || os.homedir(), '.gemini', 'oauth_creds.json')),
   },
   antigravity: {
     installUrl: 'https://antigravity.google/product/antigravity-cli',
@@ -379,11 +440,11 @@ const SETUP = {
   },
 };
 
-function check(cmd, args) {
+function check(cmd, args, extraEnv = {}) {
   return new Promise((resolve) => {
     let out = '';
     let child;
-    try { child = spawn(cmd, args, { shell: IS_WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch { return resolve({ code: -1, out }); }
+    try { child = spawn(cmd, args, { shell: IS_WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...extraEnv } }); } catch { return resolve({ code: -1, out }); }
     const t = setTimeout(() => { child.kill(); resolve({ code: -1, out }); }, 20000);
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
@@ -407,7 +468,12 @@ async function setupStatus() {
       canSignOut: !!SETUP[id].logout,
     }];
   }));
-  return { npm: onPath('npm'), platform: process.platform, ais: Object.fromEntries(entries) };
+  const accounts = await Promise.all(loadAccounts().map(async (a) => {
+    const p = participant(a.id);
+    const installed = onPath(CLI[a.provider]());
+    return { id: a.id, provider: a.provider, name: a.name, label: p.label, installed, signedIn: installed ? await SETUP[a.provider].status(p.env).catch(() => null) : false, canSignOut: !!SETUP[a.provider].logout };
+  }));
+  return { npm: onPath('npm'), platform: process.platform, ais: Object.fromEntries(entries), accounts, multiAccount: Object.keys(ACCOUNT_ENV) };
 }
 
 // Open a new terminal window running `command`, so the person can install or sign in there.
@@ -467,7 +533,13 @@ async function fetchRetry(url, opts, tries = 3) {
   }
 }
 
-async function callProvider(id, system, messages, workdir = null, access = 'edit', choice = {}) {
+async function callProvider(pid, system, messages, workdir = null, access = 'edit', choice = {}) {
+  const who = participant(pid);
+  const id = who.base;
+  if (who.account) {
+    if (!onPath(CLI[id]())) throw new Error(`${who.label} needs ${PROVIDERS[id].label}'s app installed. Open Connect AIs.`);
+    return callCli(id, system, messages, workdir, access, choice, who.env);
+  }
   const p = PROVIDERS[id];
   const mode = modeOf(id);
   if (mode === 'account') return callCli(id, system, messages, workdir, access, choice);
@@ -547,6 +619,10 @@ const server = http
       if (req.method === 'GET' && req.url === '/api/providers') {
         return send(res, 200, Object.fromEntries(
           Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, mode: modeOf(id), model: modeOf(id) === 'account' ? 'your account' : p.model(), configured: !!modeOf(id) }])
+            .concat(loadAccounts().map((a) => {
+              const ok = onPath(CLI[a.provider]());
+              return [a.id, { label: labelOf(a.id), base: a.provider, account: a.name, mode: ok ? 'account' : null, model: 'their account', configured: ok }];
+            }))
         ));
       }
       // Block DNS-rebinding: only answer requests addressed to this computer.
@@ -560,6 +636,7 @@ const server = http
         let logTail = '';
         try { logTail = fs.readFileSync(LOG_FILE, 'utf8').split('\n').slice(-30).join('\n'); } catch {}
         const ais = Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, modeOf(id) || 'not connected']));
+        for (const a of loadAccounts()) ais[a.id] = 'extra account';
         return send(res, 200, { version: VERSION, platform: `${process.platform} ${process.arch}`, packaged: PACKAGED, node: process.version, ais, logTail });
       }
       if (req.method === 'GET' && req.url === '/api/version') return send(res, 200, { version: VERSION });
@@ -588,15 +665,27 @@ const server = http
         if (process.env.OPEN_BROWSER !== '0') openBrowser(target);
         return send(res, 200, { opened: true, target });
       }
+      if (req.method === 'POST' && req.url === '/api/accounts/add') {
+        const { provider, name } = await readBody(req);
+        return send(res, 200, addAccount(provider, name));
+      }
+      if (req.method === 'POST' && req.url === '/api/accounts/remove') {
+        const { id } = await readBody(req);
+        removeAccount(id);
+        return send(res, 200, { removed: id });
+      }
       if (req.method === 'POST' && req.url === '/api/setup/action') {
-        const { id, action } = await readBody(req);
+        const { id: pid, action } = await readBody(req);
+        const who = participant(pid);
+        const id = who?.base;
         const step = SETUP[id]?.[action];
         if (!['install', 'login', 'logout'].includes(action) || typeof step !== 'function') return send(res, 400, { error: 'unknown action' });
+        if (who.account && action === 'install') return send(res, 400, { error: 'install the main app first' });
         if (action === 'install' && SETUP[id].installUrl) {
           openBrowser(SETUP[id].installUrl);
           return send(res, 200, { opened: true, command: SETUP[id].installUrl, hint: 'The download page opened in your browser. Install it, then click "Check again".' });
         }
-        const command = step();
+        const command = withEnv(who.env, step());
         if (action === 'install' && command.startsWith('npm ') && !onPath('npm')) {
           return send(res, 200, { opened: false, needNode: true, command });
         }
@@ -608,7 +697,7 @@ const server = http
         if ((model && !validModel(model)) || (effort && !validEffort(effort))) return send(res, 400, { error: 'bad model or thinking level' });
         const work = checkWorkdir(workdir);
         if (!['edit', 'run'].includes(access)) return send(res, 400, { error: 'bad access level' });
-        if (!PROVIDERS[provider]) return send(res, 400, { error: 'unknown provider' });
+        if (!participant(provider)) return send(res, 400, { error: 'unknown provider' });
         if (typeof message !== 'string' || !message.trim()) return send(res, 400, { error: 'empty message' });
         if (!Array.isArray(history) || typeof sameRoundReplies !== 'object') return send(res, 400, { error: 'bad request' });
         const messages = buildMessages(provider, history, message, sameRoundReplies);
@@ -616,7 +705,7 @@ const server = http
           const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work, access, { model, effort });
           return send(res, 200, { text });
         } catch (e) {
-          log('reply-error', provider, modeOf(provider) || 'none', JSON.stringify(e.message.slice(0, 300)));
+          log('reply-error', provider, participant(provider).account ? 'account' : modeOf(provider) || 'none', JSON.stringify(e.message.slice(0, 300)));
           return send(res, 502, { error: e.message });
         }
       }
@@ -660,4 +749,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED) start(Number(PORT));
 
-module.exports = { buildMessages, newer, isLocalHost, slug };
+module.exports = { buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt };

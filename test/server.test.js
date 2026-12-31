@@ -16,7 +16,7 @@ test.before(async () => {
   if (skip) return;
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-home-'));
   const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin${path.delimiter}/usr/local/bin`,
-    HOME: home, USERPROFILE: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_PROJECTS_DIR: path.join(home, 'projects') };
+    HOME: home, USERPROFILE: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_DATA_DIR: path.join(home, 'omni-data') };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY', 'MUSE_CLI_COMMAND']) delete env[k];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) {
@@ -147,4 +147,37 @@ test('the chosen model and thinking level are passed to each AI app', { skip }, 
   assert.match(fs.readFileSync(path.join(home, 'gemini.args'), 'utf8'), /-m gemini-3.5-flash/);
   assert.strictEqual((await post('/api/reply', { provider: 'claude', message: 'hi', model: 'opus; rm -rf /' })).status, 400);
   assert.strictEqual((await post('/api/reply', { provider: 'claude', message: 'hi', effort: 'HIGH!!' })).status, 400);
+});
+
+test('more than one account per AI: each has its own name and sign-in folder', { skip }, async () => {
+  const add = async (provider, name) => post('/api/accounts/add', { provider, name });
+  const a = await (await add('claude', 'Brother')).json();
+  assert.strictEqual(a.id, 'claude:brother');
+  assert.strictEqual((await (await add('claude', 'Brother')).json()).id, 'claude:brother-2', 'same name gets a new id');
+  assert.strictEqual((await add('antigravity', 'X')).status, 400, 'only Claude, ChatGPT and Gemini for now');
+  assert.strictEqual((await add('claude', '  ')).status, 400);
+  assert.strictEqual((await add('claude', '<b>')).status, 400);
+
+  const p = await (await fetch(`${base}/api/providers`)).json();
+  assert.deepStrictEqual([p['claude:brother'].label, p['claude:brother'].base, p['claude:brother'].configured], ['Claude (Brother)', 'claude', true]);
+
+  const s = await (await fetch(`${base}/api/setup`)).json();
+  const acct = s.accounts.find((x) => x.id === 'claude:brother');
+  assert.deepStrictEqual([acct.installed, acct.signedIn], [true, false], 'own sign-in, separate from the main account');
+  const dir = path.join(home, 'omni-data', 'accounts', 'claude-brother');
+  fs.writeFileSync(path.join(dir, 'signed-in'), '');
+  assert.strictEqual((await (await fetch(`${base}/api/setup`)).json()).accounts.find((x) => x.id === 'claude:brother').signedIn, true);
+
+  // The reply runs the same app with the account's own folder, and the others see its name.
+  const r = await (await post('/api/reply', { provider: 'claude:brother', message: 'hi', sameRoundReplies: { claude: 'A' } })).json();
+  assert.strictEqual(r.text, 'claude saw 1 other replies');
+  assert.match(fs.readFileSync(path.join(home, 'claude.args'), 'utf8'), new RegExp(`cfg=${dir}$`, 'm'));
+  await post('/api/reply', { provider: 'claude', message: 'hi', sameRoundReplies: { 'claude:brother': 'B' } });
+  assert.match(fs.readFileSync(path.join(home, 'claude.args'), 'utf8'), /cfg=$/m, 'main account uses the normal sign-in');
+
+  assert.strictEqual((await post('/api/reply', { provider: 'claude:nobody', message: 'hi' })).status, 400);
+  assert.strictEqual((await post('/api/accounts/remove', { id: 'claude:brother' })).status, 200);
+  assert.ok(!fs.existsSync(dir), 'removing an account deletes its sign-in folder');
+  assert.strictEqual((await post('/api/accounts/remove', { id: 'claude:brother' })).status, 400);
+  assert.strictEqual((await post('/api/accounts/remove', { id: 'claude:brother-2' })).status, 200);
 });

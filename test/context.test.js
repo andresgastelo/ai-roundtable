@@ -4,7 +4,12 @@ const assert = require('node:assert');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const { buildMessages, newer } = require('../server.js');
+const os = require('node:os');
+// A data folder with one extra account (Claude signed in as "Brother"), set before the server code loads.
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-data-'));
+fs.writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify([{ id: 'claude:brother', provider: 'claude', name: 'Brother' }]));
+process.env.OMNI_DATA_DIR = dataDir;
+const { buildMessages, newer, systemPrompt } = require('../server.js');
 
 const round = { user: 'Hi', replies: { claude: 'C1', chatgpt: 'G1', gemini: 'M1' }, order: ['claude', 'chatgpt', 'gemini'] };
 
@@ -52,4 +57,10 @@ test('the page script is valid JavaScript', () => {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   assert.ok(scripts.length > 0);
   for (const s of scripts) new vm.Script(s);
+});
+
+test('other AIs and the system prompt name extra accounts, e.g. Claude (Brother)', () => {
+  const msgs = buildMessages('claude', [], 'hi', { 'claude:brother': 'hello' });
+  assert.match(msgs[0].content, /\[Claude \(Brother\) said\]:\nhello/);
+  assert.match(systemPrompt('claude:brother', ['claude', 'claude:brother'], ''), /^You are Claude \(Brother\).*assistants: Claude\./);
 });

@@ -10,10 +10,12 @@
   };
 
   // "@claude @gemini what do you think?" -> ['claude', 'gemini']. Empty array = no mention (everyone).
-  function parseMentions(text) {
+  // extra: more names, e.g. { brother: 'claude:brother' } for a second account.
+  function parseMentions(text, extra = {}) {
     const ids = [];
-    for (const m of String(text).matchAll(/(^|\s)@([a-z]+)\b/gi)) {
-      const id = ALIASES[m[2].toLowerCase()];
+    for (const m of String(text).matchAll(/(^|\s)@([a-z0-9][\w-]*)/gi)) {
+      const word = m[2].toLowerCase().replace(/[-_]+$/, '');
+      const id = Object.prototype.hasOwnProperty.call(extra, word) ? extra[word] : ALIASES[word];
       if (id === '*') return [];
       if (id && !ids.includes(id)) ids.push(id);
     }

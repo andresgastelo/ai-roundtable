@@ -62,3 +62,11 @@ test('project folder names are safe', () => {
   assert.strictEqual(slugify('../../etc'), 'etc');
   assert.strictEqual(slugify('!!!'), 'project');
 });
+
+test('@mentions reach extra accounts by their name', () => {
+  const extra = { brother: 'claude:brother', 'claude-brother': 'claude:brother' };
+  assert.deepStrictEqual(parseMentions('@brother and @gemini, thoughts?', extra), ['claude:brother', 'gemini']);
+  assert.deepStrictEqual(parseMentions('@claude-brother hi', extra), ['claude:brother']);
+  assert.deepStrictEqual(parseMentions('@claude hi', extra), ['claude']);
+  assert.deepStrictEqual(parseMentions('email me@brother.com'), [], 'not a mention without a space before @');
+});

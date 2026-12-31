@@ -19,7 +19,7 @@ let reviews = 0;
 test.before(async () => {
   if (skip) return;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-e2e-'));
-  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_PROJECTS_DIR: path.join(home, 'projects') };
+  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_DATA_DIR: path.join(home, 'omni-data') };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY', 'MUSE_CLI_COMMAND']) delete env[k];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${PORT}/api/version`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
@@ -178,4 +178,30 @@ test('model picker: choose a model and thinking level per AI; it is sent and sho
   const c = calls.find((x) => x.provider === 'claude'), g = calls.find((x) => x.provider === 'chatgpt');
   assert.deepStrictEqual([c.model, c.effort, g.model], ['opus', 'high', 'gpt-6.3-astra']);
   assert.match(await page.locator('.msg.claude .meta').last().innerText(), /Opus · high/);
+});
+
+test('more accounts: add "Claude (Brother)", it joins the team and answers @brother', { skip }, async () => {
+  await page.click('#connect');
+  await page.waitForSelector('#acctAdd');
+  await page.selectOption('#acctAi', 'claude');
+  await page.fill('#acctName', 'Brother');
+  await page.click('#acctAdd');
+  await page.waitForSelector('.card.account');
+  assert.match(await page.locator('.card.account').innerText(), /Claude \(Brother\)[\s\S]*Needs sign-in/);
+  assert.match(await page.locator('.card.account .msgline').innerText(), /sign in with Brother’s account/);
+  await page.click('#closeSetup');
+  const member = page.locator('.member[data-id="claude:brother"]');
+  await member.waitFor();
+  assert.match(await member.innerText(), /Claude \(Brother\)/);
+  await say('@brother hello');
+  assert.deepStrictEqual(calls.map((c) => c.provider), ['claude:brother']);
+  assert.ok(calls[0].present.includes('claude:brother'));
+  assert.match(await page.locator('#log').innerText(), /Claude \(Brother\)/);
+  // Remove it again
+  await page.click('#connect');
+  await page.waitForSelector('.card.account');
+  await page.locator('.card.account button', { hasText: 'Remove' }).click();
+  await page.waitForFunction(() => !document.querySelector('.card.account'));
+  await page.click('#closeSetup');
+  await page.waitForFunction(() => !document.querySelector('.member[data-id="claude:brother"]'));
 });
