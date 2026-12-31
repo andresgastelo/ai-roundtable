@@ -68,12 +68,14 @@ function stopAll() {
     const root = path.join(work, 'root-' + label), desk = path.join(work, 'desk-' + label), data = path.join(work, 'data-' + label);
     fs.mkdirSync(desk, { recursive: true }); fs.mkdirSync(data, { recursive: true });
     fs.writeFileSync(path.join(data, 'projects.json'), '{"projects":[{"id":"keep-me"}],"tasks":[]}'); // stands for your saved data
+    if (IS_WIN) fs.writeFileSync(path.join(desk, 'omniAI.lnk'), 'old shortcut'); // an older hand-made shortcut
     const r = spawnSync(process.execPath, [path.join(REPO, 'install', 'install.js')], { encoding: 'utf8', timeout: 120000, env: { ...process.env, OMNI_INSTALL_ROOT: root, OMNI_INSTALL_ZIP: zips.old, OMNI_DESKTOP: desk, OMNI_NO_START: '1' } });
     if (r.status !== 0) fail(`installer failed: ${r.stdout}\n${r.stderr}`);
     if (fs.readFileSync(path.join(root, 'current.txt'), 'utf8').trim() !== oldV) fail('current.txt is wrong');
     if (!fs.existsSync(path.join(root, 'versions', oldV, 'server.js')) || !fs.existsSync(path.join(root, 'launch.js'))) fail('install folder is incomplete');
     const shortcut = IS_WIN ? path.join(desk, 'omniAI.cmd') : path.join(root, 'omniAI.sh');
     if (!fs.existsSync(shortcut)) fail('no shortcut at ' + shortcut);
+    if (IS_WIN && (fs.existsSync(path.join(desk, 'omniAI.lnk')) || !fs.readdirSync(path.join(root, 'old-shortcuts')).length)) fail('the older omniAI shortcut was not moved aside (two omniAI icons)');
     return { root, shortcut, data };
   }
   async function startFromShortcut(inst) {
@@ -88,7 +90,7 @@ function stopAll() {
 
   try {
     const a = await freshInstall('a');
-    console.log('✓ 1. fresh install: versions/, current.txt, launch.js and a desktop shortcut');
+    console.log('✓ 1. fresh install: versions/, current.txt, launch.js and a desktop shortcut' + (IS_WIN ? ' (older shortcut moved aside)' : ''));
     const port = await startFromShortcut(a);
     console.log('✓ 2. omniAI starts from the shortcut');
 

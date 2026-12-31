@@ -455,3 +455,17 @@ test('Projects shows the GitHub connection and a Sign in to GitHub button', { sk
   assert.match(msg, /window|terminal|gh auth login|page that opened/i);
   await page.click('#projClose');
 });
+
+test('one omniAI tab at a time: an older tab covers itself and can take over again', { skip }, async () => {
+  const ctx = await browser.newContext();
+  const p1 = await ctx.newPage(), p2 = await ctx.newPage();
+  try {
+    await p1.goto(`http://localhost:${PORT}/`);
+    await p2.goto(`http://localhost:${PORT}/`);
+    await p1.waitForSelector('#otherTab.show', { timeout: 5000 });
+    assert.strictEqual(await p2.isVisible('#otherTab'), false);
+    await p1.click('#otherTabUse'); // reloads and claims omniAI back
+    await p2.waitForSelector('#otherTab.show', { timeout: 5000 });
+    await p1.waitForSelector('#otherTab', { state: 'hidden', timeout: 5000 });
+  } finally { await ctx.close(); }
+});

@@ -89,17 +89,21 @@ test('omniAI notes (like a pause for a usage limit) reach every AI', () => {
 test('creative tools: the AIs get instructions only for tools that are on and installed', () => {
   const bin = path.join(__dirname, 'fixtures', 'bin');
   process.env.PATH = bin + path.delimiter + process.env.PATH;
+  // Point at the stand-ins directly, so a real Blender, Unreal or Meshy on this computer (or Windows, which
+  // won't run extension-less files from PATH) can't change the result.
   process.env.UNREAL_EDITOR_PATH = path.join(bin, 'blender'); // any existing file stands in for the editor
+  process.env.BLENDER_PATH = path.join(bin, 'blender');
+  process.env.MESHY_CLI = path.join(bin, 'meshy');
   const { toolGuide } = require('../server.js');
   const all = toolGuide({ meshy: true, blender: true, unreal: true, meshyCredits: 25 });
-  assert.match(all, /meshy make "[^"]+" -o assets\/models\/barrel\.glb --max-credits 25/);
-  assert.match(all, /blender --background --python/);
+  assert.match(all, /meshy"? make "[^"]+" -o assets\/models\/barrel\.glb --max-credits 25/);
+  assert.match(all, /blender"? --background --python/);
   assert.match(all, /-run=pythonscript -script=/);
   assert.match(all, /PythonScriptPlugin/);
   assert.doesNotMatch(toolGuide({ meshy: true }), /Blender|Unreal/);
   assert.match(toolGuide({ meshy: true, meshyCredits: 99999 }), /--max-credits 500/, 'credit cap has a ceiling');
   assert.strictEqual(toolGuide({}), '');
-  delete process.env.UNREAL_EDITOR_PATH;
+  delete process.env.UNREAL_EDITOR_PATH; delete process.env.BLENDER_PATH; delete process.env.MESHY_CLI;
 });
 
 test('AI app errors are cleaned up and explained', () => {

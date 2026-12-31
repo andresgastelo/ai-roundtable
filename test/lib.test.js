@@ -93,3 +93,14 @@ test('a discussion reply that adds nothing counts as a pass (so the discussion c
   for (const t of ['PASS', 'pass.', '**PASS**', 'Nothing new to add.', 'I have nothing further to add.']) assert.ok(isPass(t), t);
   for (const t of ['', 'I agree with Gemini, but the SQL is wrong: use JOIN.', 'Nothing to add on style, but the loop never ends.', 'Use a Map here, it is faster than an object for frequent deletes.']) assert.ok(!isPass(t), t);
 });
+
+test('aiStatus: one wording for Connect AIs, the start-up window and diagnostics', () => {
+  const { aiStatus } = require('../public/lib.js');
+  assert.strictEqual(aiStatus('claude', { installed: true, signedIn: false }).text, 'Needs sign-in');
+  assert.strictEqual(aiStatus('chatgpt', { installed: true, signedIn: true }).text, '✓ Connected');
+  assert.strictEqual(aiStatus('ollama', { installed: false, hasKey: false }).text, 'Not installed');
+  assert.strictEqual(aiStatus('ollama', { installed: true, signedIn: false }).text, 'Needs a model');
+  assert.strictEqual(aiStatus('gemini', { installed: false, retired: true, viaAntigravity: true }).text, '✓ Runs through Antigravity');
+  assert.strictEqual(aiStatus('antigravity', { installed: true, signedIn: null }).cls, 'warn', 'can\'t tell is never shown as connected');
+  assert.strictEqual(aiStatus('muse', undefined).text, 'Not installed');
+});

@@ -148,7 +148,19 @@
     return t.length <= 200 && /\b(nothing (new |more |else |further )?to add|no(thing)? (new|further|additional) (points?|input|comments?)|i have nothing (new|more|further))\b/i.test(t);
   }
 
-  const api = { isPass, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify, fileKind, canRead, KIND_NAMES };
+  // The one wording for an AI's state, used by Connect AIs, the start-up window and diagnostics (so they never disagree).
+  // a = one entry of /api/setup's ais. Returns { text, cls } (cls: 'ok' | 'warn' | '').
+  function aiStatus(id, a) {
+    if (!a) return { text: 'Not installed', cls: '' };
+    if (a.retired && a.viaAntigravity) return { text: '✓ Runs through Antigravity', cls: 'ok' };
+    if (a.retired) return { text: 'Moved to Antigravity', cls: 'warn' };
+    if (!a.installed && !a.hasKey) return { text: 'Not installed', cls: '' };
+    if (a.signedIn === true || (a.hasKey && !a.installed)) return { text: '✓ Connected', cls: 'ok' };
+    if (a.signedIn === false) return { text: id === 'ollama' ? 'Needs a model' : 'Needs sign-in', cls: 'warn' };
+    return { text: 'Installed (sign-in not checked yet)', cls: 'warn' };
+  }
+
+  const api = { aiStatus, isPass, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

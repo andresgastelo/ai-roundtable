@@ -102,6 +102,19 @@ function makeShortcuts() {
   if (IS_WIN) {
     const text = `@echo off\r\ntitle omniAI\r\necho Starting omniAI... Keep this window open while you use it; close it to quit.\r\n"${process.execPath}" "${launch}"\r\nif errorlevel 1 pause\r\n`;
     const places = [desktopDir(), process.env.OMNI_DESKTOP ? null : path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs')].filter(Boolean);
+    // An older "omniAI" shortcut (made by hand for the .exe or a git copy) would look the same as the new one
+    // but start an old version: move it aside (kept, not deleted) so only one omniAI is on the desktop.
+    for (const dir of places) {
+      for (const old of ['omniAI.lnk', 'omniAI.url', 'omniAI.exe.lnk']) {
+        const f = path.join(dir, old);
+        if (!fs.existsSync(f)) continue;
+        try {
+          const keep = path.join(ROOT, 'old-shortcuts'); fs.mkdirSync(keep, { recursive: true });
+          fs.renameSync(f, path.join(keep, `${path.basename(dir)}-${old}`));
+          say(`  ✓ Moved your older "${old}" shortcut to ${keep} (it started an old omniAI)`);
+        } catch {}
+      }
+    }
     for (const dir of places) { try { fs.writeFileSync(path.join(dir, 'omniAI.cmd'), text); made.push(path.join(dir, 'omniAI.cmd')); } catch {} }
   } else {
     const sh = path.join(ROOT, 'omniAI.sh');

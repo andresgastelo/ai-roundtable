@@ -112,6 +112,10 @@
   .workon { color:var(--warn); font-weight:600; }
   .banner { margin:0; padding:9px 22px; font-size:13.5px; display:none; align-items:center; gap:10px; }
   .banner.show { display:flex; }
+  #stale { background:rgba(255,184,77,.14); color:#ffe2b3; border-bottom:1px solid rgba(255,184,77,.3); }
+  #otherTab { position:fixed; inset:0; z-index:9999; background:rgba(8,10,16,.92); display:none; align-items:center; justify-content:center; }
+  #otherTab.show { display:flex; }
+  #otherTab .box { max-width:420px; text-align:center; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:24px; }
   #update { background:rgba(60,207,142,.12); color:#bff3d9; border-bottom:1px solid rgba(60,207,142,.25); }
   #update a { color:#fff; font-weight:600; }
   #update button { padding:3px 12px; }
@@ -296,6 +300,12 @@
     </div>
   </div>
   <div id="update" class="banner" role="status"></div>
+  <div id="stale" class="banner" role="alert"><span id="staleMsg"></span><button type="button" id="staleReload">Reload</button></div>
+  <div id="otherTab" role="dialog" aria-modal="true" aria-labelledby="otherTabTitle"><div class="box">
+    <h3 id="otherTabTitle">omniAI is open in another tab</h3>
+    <p class="small muted">To keep your chats safe, use one omniAI tab at a time. You can close this tab.</p>
+    <button type="button" class="primary" id="otherTabUse">Use this tab instead</button>
+  </div></div>
   <div id="taskBar" aria-label="Task"></div>
   <div id="teamBanner" class="banner" role="status"><span>🚀</span><div class="steps-line" id="teamSteps"></div></div>
   <div id="limitBanner" class="banner" role="status"><span id="limitText"></span><button id="limitBilling" type="button">💳 Get more usage</button></div>
@@ -1973,7 +1983,7 @@ $('closeSettings').onclick = () => {
 };
 $('diag').onclick = async () => {
   const d = await (await fetch('/api/diagnostics')).json();
-  const text = `omniAI diagnostics\nversion ${d.version} · ${d.platform} · packaged ${d.packaged} · node ${d.node}\n` +
+  const text = `omniAI diagnostics\nversion ${d.version} · ${d.platform} · packaged ${d.packaged} · node ${d.node}\ninstalled as: ${d.install || '?'} · ${d.lastUpdate || ''}\n` +
     Object.entries(d.ais).map(([k, v]) => `${k}: ${v}`).join('\n') + '\n\nrecent log:\n' + d.logTail;
   try { await navigator.clipboard.writeText(text); $('diag').textContent = '✓ Copied: paste it to whoever is helping you'; } catch { alert(text); }
 };
@@ -1995,13 +2005,7 @@ async function loadSetup() {
   $('nodeNote').style.display = 'none'; // Install sets up Node.js by itself when it is missing
   for (const id of BASE_ORDER) {
     const a = s.ais[id];
-    let badge, cls;
-    if (a.retired && a.viaAntigravity) { badge = '✓ Runs through Antigravity'; cls = 'ok'; }
-    else if (a.retired) { badge = 'Moved to Antigravity'; cls = 'warn'; }
-    else if (!a.installed && !a.hasKey) { badge = 'Not installed'; cls = ''; }
-    else if (a.signedIn === true || (a.hasKey && !a.installed)) { badge = '✓ Connected'; cls = 'ok'; }
-    else if (a.signedIn === false) { badge = id === 'ollama' ? 'Needs a model' : 'Needs sign-in'; cls = 'warn'; }
-    else { badge = 'Installed'; cls = 'warn'; }
+    const { text: badge, cls } = omni.aiStatus(id, a);
     const card = document.createElement('div');
     card.className = 'card';
     if (a.installed || a.hasKey) card.dataset.id = id;
@@ -2212,6 +2216,31 @@ function showUpdateProblem(text) {
   box.innerHTML = '<span>⚠️ </span><span class="small" id="updProblem"></span> <a target="_blank" class="small" href="https://github.com/andresgastelo/ai-roundtable#windows-recommended-the-nodejs-install">How to install omniAI with Smart App Control on</a>';
   $('updProblem').textContent = text;
 }
+
+// One omniAI tab at a time: two tabs would overwrite each other's chats. The newest tab wins; older tabs
+// cover themselves and offer "Use this tab instead".
+const TAB_ID = Math.random().toString(36).slice(2);
+try {
+  const ch = new BroadcastChannel('omniAI-tabs');
+  const claim = () => { ch.postMessage({ claim: TAB_ID }); $('otherTab').classList.remove('show'); };
+  ch.onmessage = (e) => { if (e.data?.claim && e.data.claim !== TAB_ID) $('otherTab').classList.add('show'); };
+  $('otherTabUse').onclick = () => location.reload();
+  claim();
+} catch {}
+// A tab that outlived its omniAI (updated, restarted or closed) says so instead of showing old information.
+let pageVersion = null;
+$('staleReload').onclick = () => location.reload();
+setInterval(async () => {
+  let msg = '';
+  try {
+    const v = (await (await fetch('/api/version', { signal: AbortSignal.timeout(4000) })).json()).version;
+    if (!pageVersion) pageVersion = v;
+    else if (v !== pageVersion) msg = `omniAI was updated to ${v}. Reload this page to use it (your chats stay).`;
+  } catch { msg = 'omniAI is not running. Start it with the omniAI shortcut on your desktop, then reload.'; }
+  $('staleMsg').textContent = msg;
+  $('stale').classList.toggle('show', !!msg);
+}, 15000);
+fetch('/api/version').then((r) => r.json()).then((v) => { pageVersion = pageVersion || v.version; }).catch(() => {});
 
 (async () => {
   loadVersion();

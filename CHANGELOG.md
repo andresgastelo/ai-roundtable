@@ -2,6 +2,15 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.10 — 2026-12-31
+Fixes from the first Smart App Control ON test on a real PC (v0.8.9 installed with no block screen, chats kept, ChatGPT, Gemini and Antigravity answered).
+- **AI status is the same everywhere.** The black start-up window and Copy diagnostics said Claude and Muse were "connected" while Connect AIs said "Needs sign-in". All three now use the same check and the same words: Connected, Needs sign-in, Not installed.
+- **One omniAI on the desktop.** The installer moves an older hand-made "omniAI" shortcut aside (kept in the omniAI folder, not deleted), so there aren't two look-alike icons that start different versions.
+- **Old tabs say so.** A tab left open from before an update or restart now shows "omniAI was updated to … Reload" or "omniAI is not running", instead of showing an old version.
+- **One omniAI tab at a time.** Two tabs could overwrite each other's chats. If omniAI opens in a new tab, older tabs cover themselves with "omniAI is open in another tab" and a "Use this tab instead" button.
+- **Copy diagnostics** also says how omniAI was installed and whether the last update had a problem.
+- Fixed: one automated test failed on PCs with Unreal Engine or without Blender (it used whatever was installed). Tests now use their own stand-ins.
+
 ## 0.8.9 — 2026-12-31
 **Windows: no more "Smart App Control blocked an app" screen. Use the one line, not the .exe.**
 - **The only Windows install we recommend is the line you paste into Command Prompt.** It runs only programs Windows trusts (Node.js, curl, tar), so Smart App Control lets it through. We no longer offer `omniAI-install.cmd` as a download: Smart App Control also blocks `.cmd` files downloaded with a browser.

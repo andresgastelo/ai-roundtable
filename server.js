@@ -1,6 +1,7 @@
 // omniAI: one chat where Claude, ChatGPT, Gemini and Muse share one conversation.
 // Zero dependencies. Requires Node 18+. Run: node server.js
 const http = require('http');
+const { aiStatus } = require('./public/lib.js');
 // Windows' own tar.exe reads zip files; a GNU tar earlier on PATH (Git Bash) does not.
 const WIN_TAR = (process.platform === 'win32' ? require('node:path').join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar');
 const fs = require('fs');
@@ -1675,9 +1676,13 @@ const server = http
         let logTail = '';
         try { logTail = fs.readFileSync(LOG_FILE, 'utf8').split('\n').slice(-30).join('\n'); } catch {}
         logTail = shareable(logTail); // people paste this in public bug reports: hide their folders, user name and anything key-like
-        const ais = Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, modeOf(id) || 'not connected']));
-        for (const a of loadAccounts()) ais[a.id] = 'extra account';
-        return send(res, 200, { version: VERSION, platform: `${process.platform} ${process.arch}`, packaged: PACKAGED, node: process.version, ais, logTail });
+        // Same words as Connect AIs (one source: lib.js aiStatus), plus how omniAI was installed.
+        const st = await setupStatus().catch(() => null);
+        const ais = Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, st ? aiStatus(id, st.ais[id]).text : modeOf(id) || 'not connected']));
+        for (const a of st?.accounts || []) ais[a.id] = a.signedIn === true ? '✓ Connected (extra account)' : a.signedIn === false ? 'Needs sign-in (extra account)' : 'extra account';
+        const how = PACKAGED ? `program (${path.basename(process.execPath)})` : INSTALL_ROOT ? 'Node.js install' : fs.existsSync(path.join(APP_DIR, '.git')) ? 'from source (git)' : 'from source';
+        const lastUpdate = lastUpdateError ? `last update problem: ${lastUpdateError.slice(0, 200)}` : 'last update: no problems';
+        return send(res, 200, { version: VERSION, platform: `${process.platform} ${process.arch}`, packaged: PACKAGED, install: how, lastUpdate, node: process.version, ais, logTail });
       }
       if (req.method === 'GET' && req.url === '/api/version') return send(res, 200, { version: VERSION });
       // Progress of a running AI turn: how long, and the last thing its app printed.
@@ -1996,11 +2001,11 @@ function start(port, triesLeft = 10) {
     const url = `http://localhost:${port}`;
     log('start', `v${VERSION}`, process.platform, `port ${port}`);
     console.log(`\n  omniAI ${VERSION} is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);
-    for (const [id, p] of Object.entries(PROVIDERS)) {
-      const m = modeOf(id);
-      console.log(`  ${p.label.padEnd(8)} ${m === 'account' ? 'connected (your account)' : m === 'api' ? 'connected (API key)' : 'not connected - see README'}`);
-    }
-    console.log('');
+    // Same words as Connect AIs (it asks each app whether you are signed in, which takes a few seconds).
+    setupStatus().then((st) => {
+      for (const [id, p] of Object.entries(PROVIDERS)) console.log(`  ${p.label.padEnd(12)} ${aiStatus(id, st.ais[id]).text.replace('✓ ', '')}`);
+      console.log('\n  To connect more AIs: Connect AIs in the app.\n');
+    }).catch(() => {});
     if (process.env.OPEN_BROWSER !== '0') openBrowser(url);
   });
 }
