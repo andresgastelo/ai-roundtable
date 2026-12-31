@@ -547,6 +547,31 @@ async function gitInfo(dir) {
     commits: logOut.code === 0 ? logOut.out.split('\n').filter(Boolean).map((l) => { const [id, author, when, subject] = l.split('\x1f'); return { id, author, when, subject }; }) : [],
   };
 }
+// Get a project from GitHub (or any git host) into the omniAI Projects folder, ready for Work mode.
+const GIT_URL = /^(https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+?(\.git)?\/?|git@[\w.-]+:[\w.-]+\/[\w.-]+?(\.git)?)$/;
+async function cloneProject(url) {
+  url = String(url || '').trim();
+  if (!GIT_URL.test(url)) throw new BadRequest('Paste the project address, like https://github.com/andresgastelo/ai-roundtable');
+  if (!onPath('git')) throw new BadRequest('Git is not installed. Get it free from https://git-scm.com, then try again.');
+  const name = slug(url.replace(/\/$/, '').split(/[/:]/).pop().replace(/\.git$/, ''));
+  const base = PROJECTS_DIR();
+  fs.mkdirSync(base, { recursive: true });
+  const same = path.join(base, name);
+  // Already downloaded: reuse it and bring it up to date.
+  if (isRepo(same) && (await git(same, ['remote', 'get-url', 'origin'])).out.trim().replace(/\.git$|\/$/g, '') === url.replace(/\.git$|\/$/g, '')) {
+    const pull = await git(same, ['pull', '--ff-only'], undefined, 300000);
+    return { workdir: same, existed: true, updated: pull.code === 0 };
+  }
+  let dir = same;
+  for (let n = 2; fs.existsSync(dir); n++) dir = path.join(base, `${name}-${n}`);
+  const r = await git(base, ['clone', url, dir], undefined, 600000);
+  if (r.code !== 0) throw new BadRequest(/not found|Repository not found|could not read Username|Authentication/i.test(r.out)
+    ? 'GitHub didn’t let omniAI download it. If the project is private, sign in to GitHub on this computer first (GitHub Desktop, or run "git clone" once in a terminal).'
+    : `Download failed: ${r.out.trim().split('\n').pop().slice(0, 200)}`);
+  log('project-cloned', name);
+  return { workdir: dir, existed: false };
+}
+
 // Git notes for the AIs in Work mode.
 function gitGuide(dir, runCmds) {
   if (!dir || !isRepo(dir)) return '';
@@ -682,7 +707,12 @@ const SETUP = {
     login: () => `${MUSE_CMD()} login`,
     loginHint: 'The window shows a link and a code: open the link, sign in with your Meta account and approve the code. Then close the window.',
     logout: () => `${MUSE_CMD()} logout`,
-    status: async () => null, // Muse Code's sign-in check is not verified yet
+    // `muse usage` says "not logged in: run `muse login` first" and exits 1 when signed out (checked with muse 1.5.5).
+    status: async () => {
+      const r = await check(MUSE_CMD(), ['usage']);
+      if (/not logged in|muse login/i.test(r.out)) return false;
+      return r.code === 0 ? true : null;
+    },
   },
 };
 
@@ -762,11 +792,69 @@ async function checkForUpdate() {
     if (!r.ok) return { current: VERSION, available: false, reason: r.status === 404 ? 'no public releases yet' : `HTTP ${r.status}` };
     const j = await r.json();
     const latest = String(j.tag_name || '').replace(/^v/, '');
-    return { current: VERSION, latest, available: newer(latest, VERSION), url: j.html_url };
+    const asset = (j.assets || []).find((a) => a.name === ASSET_NAME);
+    const zip = (j.assets || []).find((a) => a.name === ASSET_NAME.replace(/\.exe$/, '') + '.zip');
+    return { current: VERSION, latest, available: newer(latest, VERSION), url: j.html_url,
+      canInstall: PACKAGED && !!(asset || zip), packaged: PACKAGED, notes: String(j.body || '').slice(0, 2000),
+      download: asset ? { url: asset.browser_download_url, zip: false } : zip ? { url: zip.browser_download_url, zip: true } : null };
   } catch (e) {
     return { current: VERSION, available: false, reason: 'offline or blocked' };
   }
 }
+// --- One-click update: download the new program, swap it in, restart ---
+const ASSET_NAME = { 'win32-x64': 'omniAI-windows.exe', 'darwin-arm64': 'omniAI-mac-apple-silicon', 'darwin-x64': 'omniAI-mac-intel', 'linux-x64': 'omniAI-linux' }[`${process.platform}-${process.arch}`] || 'omniAI-linux';
+let updating = false;
+async function installUpdate() {
+  if (!PACKAGED) throw new BadRequest('You are running omniAI from its source code: update with "git pull" instead.');
+  if (updating) throw new BadRequest('An update is already running.');
+  const info = await checkForUpdate();
+  if (!info.available) throw new BadRequest(`You already have the latest version (${VERSION}).`);
+  if (!info.download) throw new BadRequest('This release has no download for your computer. Use the Download link instead.');
+  updating = true;
+  try {
+    const exe = process.execPath;
+    const dir = path.dirname(exe);
+    const tmp = path.join(dir, `.omniAI-update-${Date.now()}`);
+    fs.mkdirSync(tmp);
+    const r = await fetch(info.download.url, { headers: { 'user-agent': 'omniAI' }, signal: AbortSignal.timeout(15 * 60000) });
+    if (!r.ok) throw new Error(`download failed (HTTP ${r.status})`);
+    const file = path.join(tmp, info.download.zip ? 'update.zip' : ASSET_NAME);
+    fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+    let fresh = file;
+    if (info.download.zip) {
+      // Windows 10+ and macOS ship a tar that reads zip files; Linux has unzip.
+      const x = process.platform === 'linux' ? await check('unzip', ['-o', file, '-d', tmp]) : await check('tar', ['-xf', file, '-C', tmp]);
+      fresh = path.join(tmp, ASSET_NAME);
+      if (x.code !== 0 || !fs.existsSync(fresh)) throw new Error('could not unpack the update');
+    }
+    if (fs.statSync(fresh).size < 5e6) throw new Error('the download looks incomplete');
+    // A running program can't be overwritten on Windows, but it can be renamed out of the way.
+    const old = exe + '.old';
+    try { fs.rmSync(old, { force: true }); } catch {}
+    fs.renameSync(exe, old);
+    try { fs.renameSync(fresh, exe); } catch (e) { fs.renameSync(old, exe); throw e; }
+    if (!IS_WIN) fs.chmodSync(exe, 0o755);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    if (!IS_WIN) fs.rmSync(old, { force: true });
+    log('update-installed', VERSION, '->', info.latest);
+    return { installed: info.latest, exe };
+  } catch (e) {
+    updating = false;
+    log('update-failed', JSON.stringify(e.message));
+    throw e;
+  }
+}
+// Start the new program on the same port, then quit this one.
+function restartInto(exe, port) {
+  server.closeAllConnections?.();
+  server.close(() => {
+    spawn(exe, [], { detached: true, stdio: 'ignore', cwd: path.dirname(exe), env: { ...process.env, PORT: String(port), OPEN_BROWSER: '0' } }).unref();
+    setTimeout(() => process.exit(0), 300);
+  });
+}
+// Clean up after an update on Windows (the old program could only be renamed while it was running).
+if (PACKAGED) setTimeout(() => { try { fs.rmSync(process.execPath + '.old', { force: true }); } catch {} }, 5000);
+
 function newer(a, b) {
   const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
   for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
@@ -923,6 +1011,11 @@ const server = http
       if (req.method === 'GET' && req.url === '/api/update') return send(res, 200, await checkForUpdate());
       // Only omniAI's own page may POST (blocks other websites from driving this local server).
       if (req.method === 'POST' && req.headers['x-omniai'] !== '1') return send(res, 403, { error: 'forbidden' });
+      if (req.method === 'POST' && req.url === '/api/update/install') {
+        const done = await installUpdate();
+        send(res, 200, { ...done, restarting: true });
+        return setTimeout(() => restartInto(done.exe, server.address().port), 500);
+      }
       if (req.method === 'GET' && req.url === '/api/setup') return send(res, 200, await setupStatus());
       if (req.method === 'GET' && req.url === '/api/tools') return send(res, 200, await toolsStatus());
       if (req.method === 'GET' && req.url.startsWith('/api/models')) { if (req.url.includes('refresh')) modelCache.at = 0; return send(res, 200, await listModels()); }
@@ -938,8 +1031,24 @@ const server = http
         if (author && !participant(author)) return send(res, 400, { error: 'unknown AI' });
         return send(res, 200, await checkpoint(dir, message || 'omniAI checkpoint', author, push === true));
       }
+      if (req.method === 'POST' && req.url === '/api/project/try') {
+        // Run a changed copy of omniAI (its source code, with Node.js) next to this one, to try the AIs' work.
+        const { workdir } = await readBody(req);
+        const dir = checkWorkdir(workdir);
+        if (!dir || !fs.existsSync(path.join(dir, 'server.js')) || !fs.existsSync(path.join(dir, 'public', 'index.html'))) return send(res, 400, { error: 'This folder is not omniAI’s code.' });
+        if (!onPath('node')) return send(res, 400, { error: 'Trying a changed omniAI needs Node.js. Install any AI in Connect AIs once (it sets up Node.js), then try again.' });
+        const port = server.address().port + 100;
+        spawn('node', ['server.js'], { cwd: dir, detached: true, stdio: 'ignore', shell: IS_WIN, windowsHide: true, env: { ...process.env, PORT: String(port), OPEN_BROWSER: '1' } }).unref();
+        log('try-changed-omniai', port);
+        return send(res, 200, { port, url: `http://localhost:${port}` });
+      }
+      if (req.method === 'POST' && req.url === '/api/self') return send(res, 200, { repo: `https://github.com/${REPO}`, version: VERSION });
+      if (req.method === 'POST' && req.url === '/api/project/clone') {
+        const { url } = await readBody(req);
+        return send(res, 200, await cloneProject(url));
+      }
       if (req.method === 'POST' && req.url === '/api/project/git') {
-        const { workdir, action = 'info', url = '' } = await readBody(req);
+        const { workdir, action = 'info', url = '', commits = [], from = '' } = await readBody(req);
         const dir = checkWorkdir(workdir);
         if (!dir) return send(res, 400, { error: 'project folder needed' });
         if (action === 'init') {
@@ -947,7 +1056,7 @@ const server = http
           if (!isRepo(dir)) { await git(dir, ['init', '-q']); await git(dir, ['add', '-A']); await git(dir, ['commit', '-q', '-m', 'omniAI: start history']); }
         } else if (action === 'remote') {
           // Only plain GitHub-style addresses: https://host/owner/repo(.git) or git@host:owner/repo.git
-          if (!/^(https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+?(\.git)?|git@[\w.-]+:[\w.-]+\/[\w.-]+?(\.git)?)$/.test(String(url).trim())) return send(res, 400, { error: 'Paste the repository address, like https://github.com/you/my-game.git' });
+          if (!GIT_URL.test(String(url).trim())) return send(res, 400, { error: 'Paste the repository address, like https://github.com/you/my-game.git' });
           if (!isRepo(dir)) return send(res, 400, { error: 'Start the history first.' });
           const has = (await git(dir, ['remote', 'get-url', 'origin'])).code === 0;
           await git(dir, ['remote', has ? 'set-url' : 'add', 'origin', String(url).trim()]);
@@ -955,6 +1064,15 @@ const server = http
           if (!isRepo(dir)) return send(res, 400, { error: 'Start the history first.' });
           const r = await pushRepo(dir);
           return send(res, 200, { ...(await gitInfo(dir)), ...r });
+        } else if (action === 'diff') {
+          // What changed: given commits (shown one by one) or everything since `from`. Trimmed so it fits in a chat.
+          if (!isRepo(dir)) return send(res, 200, { diff: '' });
+          const ids = (Array.isArray(commits) ? commits : []).filter((c) => /^[0-9a-f]{4,40}$/i.test(c)).slice(0, 12);
+          const args = from && /^[0-9a-f]{4,40}$/i.test(from) ? ['diff', '--stat', '--patch', from, 'HEAD'] : ids.length ? ['show', '--stat', '--patch', '--format=commit %h by %an: %s', ...ids] : null;
+          if (!args) return send(res, 200, { diff: '' });
+          const d = await git(dir, args);
+          const max = 12000;
+          return send(res, 200, { diff: d.out.length > max ? d.out.slice(0, max) + `\n…(${d.out.length - max} more characters not shown)` : d.out });
         } else if (action !== 'info') return send(res, 400, { error: 'unknown action' });
         return send(res, 200, await gitInfo(dir));
       }

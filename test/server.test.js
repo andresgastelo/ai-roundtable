@@ -254,3 +254,27 @@ test('Gemini app refused for a personal account: clear message, and Gemini answe
   assert.strictEqual(s.ais.gemini.retired, true);
   fs.rmSync(path.join(home, 'gemini-retired'));
 });
+
+test('Muse Code: sign-in state from `muse usage`, and replies through `muse exec --prompt-file`', { skip }, async () => {
+  // A second omniAI with the Muse stand-in installed (the main test server has no Muse).
+  const port = PORT + 100;
+  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, USERPROFILE: home,
+    PORT: String(port), OPEN_BROWSER: '0', MUSE_CLI: 'muse-code', OMNI_DATA_DIR: path.join(home, 'omni-data-muse') };
+  delete env.MUSE_CLI_COMMAND; delete env.META_API_KEY;
+  const s2 = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
+  try {
+    const b = `http://localhost:${port}`;
+    for (let i = 0; i < 50; i++) { try { await fetch(`${b}/api/version`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+    let st = (await (await fetch(`${b}/api/setup`)).json()).ais.muse;
+    assert.deepStrictEqual([st.installed, st.signedIn, st.needsMuseCommand], [true, false, false]);
+    fs.writeFileSync(path.join(home, 'muse-signed-in'), '');
+    st = (await (await fetch(`${b}/api/setup`)).json()).ais.muse;
+    assert.strictEqual(st.signedIn, true);
+    const r = await (await fetch(`${b}/api/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' },
+      body: JSON.stringify({ provider: 'muse', message: 'hi', sameRoundReplies: { claude: 'A', chatgpt: 'B' }, model: 'muse-spark-2', effort: 'high' }) })).json();
+    assert.strictEqual(r.text, 'muse saw 2 other replies');
+    assert.match(fs.readFileSync(path.join(home, 'muse.args'), 'utf8'), /^exec --prompt-file \S+prompt\.txt --model muse-spark-2 --reasoning-effort high/);
+    const m = await (await fetch(`${b}/api/models`)).json();
+    assert.deepStrictEqual(m.muse.models.map((x) => x.id), ['muse-spark-2']);
+  } finally { s2.kill(); fs.rmSync(path.join(home, 'muse-signed-in'), { force: true }); }
+});

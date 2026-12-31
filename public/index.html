@@ -77,8 +77,10 @@
   .banner.show { display:flex; }
   #update { background:rgba(60,207,142,.12); color:#bff3d9; border-bottom:1px solid rgba(60,207,142,.25); }
   #update a { color:#fff; font-weight:600; }
+  #update button { padding:3px 12px; }
+  #ver { cursor:pointer; } #ver:hover { text-decoration:underline; }
   #workBanner { background:rgba(243,197,96,.10); color:#f7dea2; border-bottom:1px solid rgba(243,197,96,.25); }
-  #workBanner button { padding:3px 10px; }
+  #workBanner button { padding:3px 10px; white-space:nowrap; flex:none; }
   #workBanner #gitBtn { margin-left:auto; }
   .gitlog { margin:10px 0; max-height:300px; overflow:auto; border:1px solid var(--line); border-radius:var(--radius); }
   .gitrow { display:grid; grid-template-columns:70px 150px 1fr auto; gap:10px; padding:7px 12px; border-bottom:1px solid var(--line); font-size:13px; align-items:baseline; }
@@ -192,12 +194,13 @@
 </head>
 <body>
 <aside aria-label="Chats">
-  <div class="brand"><div class="logo">◎</div><div><h1>omniAI</h1><div class="ver" id="ver"></div></div></div>
+  <div class="brand"><div class="logo">◎</div><div><h1>omniAI</h1><div class="ver" id="ver" title="Check for updates"></div></div></div>
   <button id="newChat" class="primary" type="button">＋ New chat</button>
   <div class="sidehead">Your chats</div>
   <div id="chats"></div>
   <div class="sidefoot">
     <button id="connect" class="ghost" type="button">🔌 Connect AIs</button>
+    <button id="improve" class="ghost" type="button" title="Let your AI team change omniAI itself">🧬 Improve omniAI</button>
     <button id="settingsBtn" class="ghost" type="button">⚙️ Settings</button>
     <button id="export" class="ghost" type="button" title="Download this chat as a Markdown file">⬇️ Export chat</button>
   </div>
@@ -230,7 +233,7 @@
   <div id="update" class="banner" role="status"></div>
   <div id="teamBanner" class="banner" role="status"><span>🚀</span><div class="steps-line" id="teamSteps"></div></div>
   <div id="limitBanner" class="banner" role="status"><span id="limitText"></span><button id="limitBilling" type="button">💳 Get more usage</button></div>
-  <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="gitBtn" type="button">🌿 History</button><button id="workOff" type="button">Turn off</button></div>
+  <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="gitBtn" type="button">🌿 History</button><button id="tryBtn" type="button" style="display:none">▶ Try changed omniAI</button><button id="loopBtn" type="button">🔁 Keep improving</button><button id="workOff" type="button">Turn off</button></div>
   <div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
   <div class="composer">
     <form id="f">
@@ -331,6 +334,8 @@
     <label for="workdir">🛠 Work mode folder</label>
     <div class="help">When Work mode is on, the AIs can read and <b>edit files</b> in this folder only. Use the full path, like <code>C:\Users\you\Projects\myapp</code> or <code>/Users/you/projects/myapp</code>. Use a folder that's backed up or in git, so you can undo changes.</div>
     <input id="workdir" placeholder="Full path to your project folder">
+    <button type="button" id="cloneBtn" style="margin-top:8px">⬇ Get a project from GitHub</button>
+    <div class="help" id="cloneMsg"></div>
   </div>
   <div class="field">
     <label for="workAccess">🛠 In Work mode the AIs may</label>
@@ -384,6 +389,7 @@ const COMBINE = "(Combine step, requested by the user: write the single best fin
 const ROLES = [
   { v: 'reply', icon: '💬', t: 'Replies', tip: 'Replies to your messages' },
   { v: 'listen', icon: '👂', t: 'Listening', tip: 'Listens only: sees everything, stays quiet' },
+  { v: 'review', icon: '🔍', t: 'Reviews', tip: 'Reviews: after the others answer or change files, gives feedback on their work' },
   { v: 'off', icon: '✕', t: 'Off', tip: 'Off: not in this conversation' },
 ];
 const EXAMPLES = ['Compare your answers: best way to learn Spanish fast?', 'Plan a 3-day trip to Cusco', 'Review this idea for an app and find the weak spots', '@claude @gemini explain quantum computing simply'];
@@ -425,6 +431,7 @@ function modelText(id) {
 const connected = () => ORDER.filter((id) => providers[id]?.configured);
 const present = () => connected().filter((id) => roleOf(id) !== 'off');
 const repliers = () => connected().filter((id) => roleOf(id) === 'reply');
+const reviewers = () => connected().filter((id) => roleOf(id) === 'review');
 const label = (id) => providers[id]?.label || id;
 const baseOf = (id) => providers[id]?.base || String(id).split(':')[0];
 const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -531,6 +538,7 @@ function divider(r, t) { const d = document.createElement('div'); d.className = 
 
 function header(r, round) {
   if (round.kind === 'discuss' || round.user === DISCUSS) return divider(r, '↻ The AIs reply to each other');
+  if (round.kind === 'review') return divider(r, '🔍 Reviewers give feedback');
   if (round.kind === 'combine') return divider(r, '★ Combining the answers');
   if (round.team) {
     if (round.team.goal) {
@@ -573,7 +581,7 @@ function renderWelcome() {
     <p>Ask once. Your AI team answers, sees each other's replies, and can discuss until you get the best answer.</p>
     <div class="steps">
       <div class="step"><div class="n">1</div><b>Connect your AIs</b><p>Sign in with the accounts you already pay for. No API keys.</p></div>
-      <div class="step"><div class="n">2</div><b>Choose who replies</b><p>At the top: 💬 replies, 👂 listens quietly, ✕ off.</p></div>
+      <div class="step"><div class="n">2</div><b>Choose who replies</b><p>At the top: 💬 replies, 🔍 reviews the others, 👂 listens quietly, ✕ off.</p></div>
       <div class="step"><div class="n">3</div><b>Ask, or build together</b><p>Chat, or press 🚀 Build as a team to have them make a game or app together.</p></div>
     </div>
     <div class="examples"></div>`;
@@ -882,6 +890,21 @@ async function sendMessage(msg) {
   if (ids.length > 1) {
     for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) await playRound(DISCUSS, ids, 'discuss');
   }
+  const revs = reviewers().filter((id) => !ids.includes(id));
+  if (revs.length && !stopRequested) await reviewRound(revs, ids, chatRoundsSince(ids));
+}
+// Rounds of this turn (to find the commits the builders made).
+function chatRoundsSince() { const h = current()?.history || []; let i = h.length - 1; while (i > 0 && h[i].kind === 'discuss') i--; return h.slice(i); }
+// Reviewers comment on what the others said, and in Work mode on the code they changed (the git diff).
+async function reviewRound(revs, authors, rounds) {
+  const wd = rounds[0]?.workdir || '';
+  const commits = rounds.flatMap((r) => Object.values(r.commits || {}));
+  let diff = '';
+  if (wd && commits.length) { try { diff = (await post('/api/project/git', { workdir: wd, action: 'diff', commits })).diff; } catch {} }
+  const msg = `(Review step, requested by the user: you are a reviewer this turn. Give feedback on the latest work by ${authors.map(label).join(', ')}` +
+    `${diff ? ', including their code changes below' : ''}: what is good, bugs or risks, and the 1 to 3 most important improvements, most important first. ` +
+    `Be specific and short, address them by name, and do not redo their work.)` + (diff ? `\n\nCODE CHANGES (git):\n\`\`\`diff\n${diff}\n\`\`\`` : '');
+  return playRound(msg, revs, 'review', { workdir: '' });
 }
 
 // ---------- model picker ----------
@@ -961,7 +984,7 @@ $('teamBtn').onclick = () => {
   $('teamExisting').disabled = !settings.workdir;
   $('teamLead').innerHTML = team.map((id) => `<option value="${id}">${label(id)}</option>`).join('');
   if (team.includes(settings.combiner)) $('teamLead').value = settings.combiner;
-  $('teamWho').textContent = `Team: ${team.map(label).join(', ')}` +
+  $('teamWho').textContent = `Team: ${team.map(label).join(', ')}` + (reviewers().length ? ` · 🔍 Reviewing: ${reviewers().map(label).join(', ')}` : '') +
     (present().filter((id) => !team.includes(id)).length ? ` · Also following along: ${present().filter((id) => !team.includes(id)).map(label).join(', ')}` : '');
   const tools = usableTools();
   $('teamEngineField').style.display = tools.includes('unreal') ? '' : 'none';
@@ -998,6 +1021,7 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
     try { const c = await post('/api/project/checkpoint', { workdir, message: msg }); if (c.saved) divider(r, `✓ Checkpoint saved (${c.id})`); } catch {}
   };
   const lastRound = () => $('log').lastElementChild;
+  const lastRoundObj = () => current()?.history.at(-1);
 
   // 1. Plan
   teamProgress('Plan', label(lead));
@@ -1019,30 +1043,46 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   await save(lastRound(), `omniAI: plan by ${label(lead)}`);
 
   // 2. Build
+  const built = [planRound];
   for (let i = 0; i < tasks.length && !stopRequested; i++) {
     const t = tasks[i];
     teamProgress('Build', `${i + 1}/${tasks.length} ${label(t.who)}`);
-    await playRound(
+    built.push(await playRound(
       `TEAM PROJECT · BUILD STEP ${i + 1} of ${tasks.length}. Goal: "${goal}". The plan is in TEAM.md and in the conversation above. ` +
       `YOUR TASK: ${t.task}\nFirst read TEAM.md and the existing files so your work fits what your teammates already built. Then do your task by working in the project folder. ` +
       `Add one line under "Progress" in TEAM.md saying what you did. Reply with a short note for your teammates: what you built and anything they need to know.`,
-      [t.who], 'team-build', { ...base, team: { label: `🔨 Build ${i + 1}/${tasks.length} · ${label(t.who)}: ${t.task}` } });
+      [t.who], 'team-build', { ...base, team: { label: `🔨 Build ${i + 1}/${tasks.length} · ${label(t.who)}: ${t.task}` } }));
     await save(lastRound(), `omniAI: ${label(t.who)}: ${t.task.slice(0, 120)}`);
   }
 
   // 3–4. Review and fix
   for (let n = 0; n < reviews && !stopRequested; n++) {
-    const reviewer = team.find((id) => id !== lead) || lead;
-    teamProgress('Review', label(reviewer));
-    const rv = await playRound(
-      `TEAM PROJECT · REVIEW. Goal: "${goal}". Check the project folder against the goal and the plan in TEAM.md: read the files, look for bugs, missing pieces and anything that won't run. ` +
-      `Do not edit files. Reply with a numbered list of concrete problems for the team to fix, most important first. If it is ready, reply with exactly "LGTM" on the first line.`,
-      [reviewer], 'team-review', { ...base, team: { label: `🔍 Review · ${label(reviewer)}` } });
-    if (/^\s*LGTM/i.test(rv.replies[reviewer] || '') || stopRequested) break;
+    // AIs set to 🔍 Reviews (e.g. ChatGPT or Muse giving feedback) review the code changes; otherwise a teammate reviews the folder.
+    const outside = reviewers().filter((id) => !team.includes(id));
+    const reviewer = outside[0] || team.find((id) => id !== lead) || lead;
+    teamProgress('Review', outside.length ? outside.map(label).join(', ') : label(reviewer));
+    const ask = `Reply with a numbered list of concrete problems for the team to fix, most important first. If it is ready, reply with exactly "LGTM" on the first line.`;
+    let rv;
+    if (outside.length) {
+      const commits = built.flatMap((r) => Object.values(r?.commits || {}));
+      let diff = '';
+      if (commits.length) { try { diff = (await post('/api/project/git', { workdir, action: 'diff', commits })).diff; } catch {} }
+      rv = await playRound(
+        `TEAM PROJECT · REVIEW. Goal: "${goal}". You are a reviewer: you can't open the files, so review the team's reports above${diff ? ' and the code changes below' : ''} against the goal. Look for bugs, missing pieces and anything that won't run. ${ask}` +
+        (diff ? `\n\nCODE CHANGES (git):\n\`\`\`diff\n${diff}\n\`\`\`` : ''),
+        outside, 'team-review', { workdir: '', team: { label: `🔍 Review · ${outside.map(label).join(', ')}` } });
+    } else {
+      rv = await playRound(
+        `TEAM PROJECT · REVIEW. Goal: "${goal}". Check the project folder against the goal and the plan in TEAM.md: read the files, look for bugs, missing pieces and anything that won't run. Do not edit files. ${ask}`,
+        [reviewer], 'team-review', { ...base, team: { label: `🔍 Review · ${label(reviewer)}` } });
+    }
+    const verdicts = Object.values(rv.replies).filter(Boolean);
+    if ((verdicts.length && verdicts.every((t) => /^\s*LGTM/i.test(t))) || stopRequested) break;
     teamProgress('Fix', label(lead));
     await playRound(
       `TEAM PROJECT · FIX. The review above lists problems. Fix them in the project folder, note the fixes in TEAM.md, then reply with what you fixed.`,
       [lead], 'team-fix', { ...base, team: { label: `🔧 Fixing · ${label(lead)}` } });
+    built.push(lastRoundObj());
     await save(lastRound(), `omniAI: fixes after review ${n + 1}`);
   }
   if (stopRequested) return teamProgress('');
@@ -1072,7 +1112,10 @@ function paintWork() {
   $('workLabel').textContent = on ? '🛠 Work mode: ON' : '🛠 Work mode';
   $('workBanner').classList.toggle('show', on);
   $('workText').textContent = on ? `Work mode is on: the AIs can edit files${settings.access === 'run' ? ' and run commands' : ''} in ${settings.workdir}` : '';
-  $('input').placeholder = on ? 'Describe the task for your AI team…' : 'Ask your AI team anything…';
+  const self = on && settings.improving && settings.workdir === settings.improving;
+  $('tryBtn').style.display = self ? '' : 'none';
+  if (self) $('workText').textContent = `🧬 Improving omniAI: your AIs can edit omniAI’s code and run commands in ${settings.workdir}`;
+  $('input').placeholder = self ? 'What should your AIs change in omniAI?' : on ? 'Describe the task for your AI team…' : 'Ask your AI team anything…';
 }
 $('work').onchange = () => {
   if ($('work').checked && !settings.workdir) {
@@ -1123,6 +1166,108 @@ $('settingsBtn').onclick = () => {
   $('combiner').innerHTML = '<option value="">The first AI that replies</option>' + connected().map((id) => `<option value="${id}">${label(id)}</option>`).join('');
   $('combiner').value = settings.combiner;
   $('settings').showModal();
+};
+// ---------- 🧬 Improve omniAI: the AI team works on omniAI's own code ----------
+const IMPROVE_NOTE = (dir) => `🧬 You are now working on omniAI's own code, in ${dir}. ` +
+  'Ask your AIs for any change ("add a dark/light theme switch", "make the welcome screen friendlier"). They edit the code, run its tests, and each change is saved under their name. ' +
+  'To try it: click ▶ Try changed omniAI. To share it: 🌿 History → Push. To turn it into an update for everyone: ask "@claude publish a new version" ' +
+  '(the AI raises the version, writes the CHANGELOG, pushes, and starts the Publish release workflow with the GitHub app), then click the version number at the top left → ⬆ Update now.';
+async function tryChanged() { try { const t = await post('/api/project/try', { workdir: settings.workdir }); $('workText').textContent = `▶ The changed omniAI opened at ${t.url} (close its window when done).`; } catch (e) { alert(e.message); } }
+$('tryBtn').onclick = () => tryChanged();
+
+// ---------- 🔁 Keep improving: the AIs find, build, review and fix improvements on their own, cycle after cycle ----------
+$('loopBtn').onclick = () => {
+  if (busy) return;
+  const team = teamBuilders();
+  if (!team.length) return alert('Keep improving needs at least one AI that can edit files (Claude, ChatGPT, Gemini or Antigravity) set to 💬 Replies.');
+  const n = prompt(`How many improvement cycles should your AI team run on its own?\n\nEach cycle: pick the most valuable improvement → build it and run the tests → reviewers give feedback → fix. ` +
+    `Builders: ${team.map(label).join(', ')}${reviewers().length ? `. Reviewers: ${reviewers().map(label).join(', ')}` : ''}.\nYou can press Stop at any time. Usage limits pause it and it continues by itself.`, '3');
+  const cycles = Math.min(Math.max(parseInt(n, 10) || 0, 0), 50);
+  if (cycles) runTurn(() => keepImproving(cycles));
+};
+async function keepImproving(cycles) {
+  const workdir = settings.workdir, base = { workdir, access: 'run' };
+  const team = teamBuilders();
+  const focus = $('input').value.trim(); $('input').value = ''; autosize();
+  for (let c = 1; c <= cycles && !stopRequested; c++) {
+    const builder = team[(c - 1) % team.length];
+    const tag = `Cycle ${c}/${cycles}`;
+    // 1. Pick: what would make the biggest difference now?
+    teamProgress('Plan', `${tag} · ${label(builder)} picks`);
+    const pick = await playRound(
+      `IMPROVEMENT ${tag.toUpperCase()}. You are improving this project together, on your own initiative, cycle after cycle${focus ? `. The user's focus: "${focus}"` : ''}. ` +
+      `Look at the project (README, TEAM.md or HANDOFF.md, WORKLOG.md, the code and \`git log --oneline -20\`) and the feedback earlier in this chat. ` +
+      `Pick the ONE improvement that would help the user most right now and is small enough to finish and test in one step (a bug, a rough edge, missing polish, a feature users would love). ` +
+      `Don't build yet. Reply with: the improvement, why it matters, and how you'll check it works.`,
+      [builder], 'team-plan', { ...base, team: { label: `🔁 ${tag} · ${label(builder)} picks the next improvement` } });
+    if (stopRequested) break;
+    // 2. Build and test
+    teamProgress('Build', `${tag} · ${label(builder)}`);
+    const built = await playRound(
+      `IMPROVEMENT ${tag.toUpperCase()} · BUILD. Make the improvement you just picked. Keep the change focused, follow the project's rules (AGENTS.md if there is one), ` +
+      `run the project's tests (for example \`npm test\`) and fix anything you broke. Add a line to WORKLOG.md (or TEAM.md) saying what changed. Reply with what you changed and the test result.`,
+      [builder], 'team-build', { ...base, team: { label: `🔨 ${tag} · ${label(builder)} builds it` } });
+    if (stopRequested) break;
+    // 3. Feedback from the reviewers (or a teammate), on the actual code changes
+    const outside = reviewers().filter((id) => !team.includes(id));
+    const reviewersNow = outside.length ? outside : team.filter((id) => id !== builder).slice(0, 1);
+    if (!reviewersNow.length) continue;
+    teamProgress('Review', `${tag} · ${reviewersNow.map(label).join(', ')}`);
+    const commits = [pick, built].flatMap((r) => Object.values(r?.commits || {}));
+    let diff = '';
+    if (commits.length) { try { diff = (await post('/api/project/git', { workdir, action: 'diff', commits })).diff; } catch {} }
+    const rv = await playRound(
+      `IMPROVEMENT ${tag.toUpperCase()} · FEEDBACK. Review ${label(builder)}'s improvement${diff ? ' (code changes below)' : ''}: does it work, is it the right call, what could break, what's missing? ` +
+      `Reply with a short numbered list of fixes, most important first, then one idea for the next cycle. If it's good as is, start your reply with "LGTM".` +
+      (diff ? `\n\nCODE CHANGES (git):\n\`\`\`diff\n${diff}\n\`\`\`` : ''),
+      reviewersNow, 'team-review', { workdir: '', team: { label: `🔍 ${tag} · feedback from ${reviewersNow.map(label).join(', ')}` } });
+    if (stopRequested) break;
+    const verdicts = Object.values(rv.replies).filter(Boolean);
+    if (verdicts.length && verdicts.every((t) => /^\s*LGTM/i.test(t))) continue;
+    // 4. Fix
+    teamProgress('Fix', `${tag} · ${label(builder)}`);
+    await playRound(
+      `IMPROVEMENT ${tag.toUpperCase()} · FIX. Apply the reviewers' feedback above that you agree with (say briefly why you skip any), run the tests again, and reply with what you fixed.`,
+      [builder], 'team-fix', { ...base, team: { label: `🔧 ${tag} · ${label(builder)} applies the feedback` } });
+  }
+  teamProgress('');
+  if (!stopRequested) divider($('log').lastElementChild, `✓ ${cycles} improvement cycle${cycles > 1 ? 's' : ''} done. Try it, then push and publish when you're happy (🌿 History).`);
+}
+$('improve').onclick = async () => {
+  if (busy) return;
+  if (!confirm('Download omniAI’s own code and let your AI team change it?\n\nThe AIs will edit files and run commands only in that folder. Nothing changes in the omniAI you are using until you publish and update.')) return;
+  try {
+    const self = await post('/api/self', {});
+    const r = await post('/api/project/clone', { url: self.repo });
+    settings.workdir = r.workdir; settings.access = 'run'; settings.git = true; settings.improving = r.workdir;
+    if (!/omniAI's own code/.test(settings.instructions)) settings.instructions = (settings.instructions ? settings.instructions + '\n' : '') +
+      "When working on omniAI's own code: read AGENTS.md and HANDOFF.md first, follow their rules, run `npm test` before you finish, and keep the WORKLOG.md up to date.";
+    store('omniai-settings', settings);
+    $('work').checked = true; paintWork();
+    currentId = null; saveChats(); renderChats(); renderChat();
+    const note = document.createElement('div');
+    note.className = 'projcard';
+    note.innerHTML = '<span></span><button type="button" class="primary">▶ Try changed omniAI</button><button type="button">🌿 History</button>';
+    note.querySelector('span').textContent = IMPROVE_NOTE(r.workdir);
+    const [tryBtn, hist] = note.querySelectorAll('button');
+    tryBtn.onclick = tryChanged;
+    hist.onclick = openHistory;
+    $('log').innerHTML = ''; $('log').appendChild(note);
+    $('input').placeholder = 'What should your AIs change in omniAI?';
+    $('input').focus();
+  } catch (e) { alert(e.message); }
+};
+
+$('cloneBtn').onclick = async () => {
+  const url = prompt('Paste the GitHub address of the project, for example:\nhttps://github.com/andresgastelo/ai-roundtable');
+  if (!url) return;
+  $('cloneMsg').textContent = 'Downloading the project…';
+  try {
+    const r = await post('/api/project/clone', { url: url.trim() });
+    $('workdir').value = r.workdir;
+    $('workAccess').value = 'run';
+    $('cloneMsg').textContent = `${r.existed ? 'Already here (brought up to date)' : 'Downloaded'}: ${r.workdir}. Click Save, then turn on Work mode. The AIs’ changes are saved as commits under their names; push them from 🌿 History.`;
+  } catch (e) { $('cloneMsg').textContent = e.message; }
 };
 $('closeSettings').onclick = () => {
   settings.instructions = $('instructions').value.slice(0, 4000);
@@ -1292,19 +1437,35 @@ $('connect').onclick = () => { $('setup').showModal(); loadSetup(); };
 $('refresh').onclick = loadSetup;
 $('closeSetup').onclick = async () => { $('setup').close(); await loadProviders(); if (!current()?.history.length) renderChat(); };
 
-async function loadVersion() {
+async function loadVersion(manual = false) {
   try {
     const v = await (await fetch('/api/version')).json();
     $('ver').textContent = 'version ' + v.version;
     const u = await (await fetch('/api/update')).json();
-    if (u.available) {
-      $('update').classList.add('show');
-      $('update').innerHTML = '🎉 A new version of omniAI (v<span></span>) is available. <a target="_blank">Download it</a> and replace this program with the new one.';
-      $('update').querySelector('span').textContent = u.latest;
-      $('update').querySelector('a').href = u.url;
-    }
+    if (!u.available) { if (manual) alert(u.reason ? `Couldn’t check for updates (${u.reason}).` : `You have the latest version (${v.version}).`); return; }
+    const box = $('update');
+    box.classList.add('show');
+    box.innerHTML = '<span>🎉 omniAI <b></b> is ready.</span><button type="button" class="primary" id="updNow">⬆ Update now</button><a target="_blank" class="small">or download it</a><span class="small muted" id="updMsg"></span>';
+    box.querySelector('b').textContent = 'v' + u.latest;
+    box.querySelector('a').href = u.url;
+    if (!u.canInstall) { $('updNow').remove(); $('updMsg').textContent = u.packaged ? '' : '(running from source: use git pull)'; return; }
+    $('updNow').onclick = async () => {
+      if (busy && !confirm('The AIs are still working. Updating restarts omniAI and stops them. Update anyway?')) return;
+      $('updNow').disabled = true;
+      $('updMsg').textContent = 'Downloading the new version… (about a minute)';
+      try {
+        await post('/api/update/install', {});
+        $('updMsg').textContent = 'Installed. Restarting omniAI…';
+        for (let i = 0; i < 120; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          try { const n = await (await fetch('/api/version', { cache: 'no-store' })).json(); if (n.version === u.latest) return location.reload(); } catch {}
+        }
+        $('updMsg').textContent = 'omniAI was updated. If this page doesn’t come back, open omniAI again.';
+      } catch (e) { $('updNow').disabled = false; $('updMsg').textContent = 'Update failed: ' + e.message; }
+    };
   } catch {}
 }
+$('ver').onclick = () => loadVersion(true);
 
 (async () => {
   loadVersion();

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Stand-in for Meta's Muse Code: `muse usage` reports sign-in, `muse exec --prompt-file f` answers.
+if [ "$1" = "usage" ]; then if [ -f "$HOME/muse-signed-in" ]; then echo "Plan: Muse Code"; exit 0; fi; echo 'muse usage: not logged in: run `muse login` first'; exit 1; fi
+if [ "$1" = "exec" ] && [ "$2" = "--list-models" ]; then echo "muse-spark-2  Muse Spark 2"; exit 0; fi
+echo "$*" > "$HOME/muse.args"
+f=""; prev=""; for a in "$@"; do [ "$prev" = "--prompt-file" ] && f=$a; prev=$a; done
+echo "muse saw $(grep -c 'said\]' "$f") other replies"

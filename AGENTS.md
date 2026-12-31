@@ -44,3 +44,12 @@ These rules apply to every AI, whichever tool you are running in.
 
 ## Never put in these files
 API keys, passwords, tokens, or other secrets.
+
+
+## Publishing a new version (when the user asks, e.g. from omniAI's "🧬 Improve omniAI")
+1. Run `npm test`; everything must pass.
+2. Raise `version` in package.json (for example 0.5.0 → 0.5.1) and add a `## <version> — <date>` section at the top of CHANGELOG.md in plain words.
+3. Commit, then `git push` (omniAI saves each AI's changes as commits; the push uses the user's own GitHub sign-in).
+4. Start the release: `gh workflow run publish.yml --repo andresgastelo/ai-roundtable --ref main` (needs the GitHub CLI signed in: `gh auth login`). It tests, builds and publishes.
+5. Tell the user: when the workflow finishes (`gh run list --workflow publish.yml --limit 1`), click the version number at the top left of omniAI, then ⬆ Update now.
+Never publish without the user asking. Never put keys or passwords in the repo.

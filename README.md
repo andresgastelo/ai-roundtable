@@ -46,7 +46,7 @@ Each AI whose app is installed and signed in appears checked at the top of the p
 ```
 MUSE_CLI_COMMAND=muse -p
 ```
-`muse -p` is a guess based on how the other apps work. Check `muse --help` for the option that "prints a reply and exits" and use that. omniAI sends the conversation on standard input and reads the reply from the output. Muse Code may need a Muse Code plan from Meta.
+omniAI runs it with `muse exec --prompt-file …` (checked against Muse Code 1.5.5), so no setting is needed; `MUSE_CLI_COMMAND` still overrides it. Muse Code may need a Muse Code plan from Meta.
 
 Good to know:
 - Replies take a little longer than with API keys, because each message starts the app fresh.
@@ -77,6 +77,10 @@ If an AI has an API key, omniAI uses the key. To force a choice, set `CLAUDE_MOD
 - **More accounts:** Connect AIs > More accounts adds someone else's Claude, ChatGPT or Gemini (a family member, a coworker, another company). Each keeps its own sign-in in `~/.omniAI/accounts` and shows up as its own AI, e.g. "Claude (Brother)". Antigravity and Muse support one account for now.
 - **🎨 Creative tools:** with Work mode set to "edit files and run commands", the AIs can use Meshy (`meshy make` with your Meshy account, capped by "credits per model" in Settings), Blender (background Python) and Unreal Engine 5 (editor Python via `UnrealEditor-Cmd -run=pythonscript`). omniAI finds Blender and Unreal in their usual install folders; otherwise set `BLENDER_PATH` or `UNREAL_EDITOR_PATH` in `.env`.
 - **⏸ Usage limits:** omniAI pauses, resumes by itself when the limit resets (read from the AI's message, or every 15 minutes), and tells every AI. Settings can switch to "hand its part to another AI". "Get more usage" opens the company's own billing page; turning on paid extra usage there lets the AI keep going. omniAI never handles payment details.
+- **🔍 Reviews:** set an AI to Reviews and it gives feedback after the others, including on their code changes (git diff), without touching files.
+- **🌿 Git collaboration:** in Work mode every AI's changes are committed under its own name; 🌿 History shows the log, links GitHub and pushes (with your own GitHub sign-in). Settings > ⬇ Get a project from GitHub downloads a project to work on.
+- **🧬 Improve omniAI** and **🔁 Keep improving:** the AI team works on omniAI's own code (or any project) and keeps improving it in cycles of pick → build and test → feedback → fix. See AGENTS.md "Publishing a new version".
+- **⬆ Update now:** click the version number to check; one click installs a new version and restarts.
 - **Saved chats** in the sidebar, **export** to Markdown, **team instructions** in Settings (for example, "answer in Spanish").
 
 ## How it works

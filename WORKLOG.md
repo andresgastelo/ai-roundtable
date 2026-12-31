@@ -121,3 +121,9 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - 48/48 tests: unit, server with stand-in CLIs (including Meshy and Blender stand-ins, limit errors and extra accounts), 14 browser tests.
   - The private Node install ran on a clean Linux home and installed the real Meshy CLI.
 - Open: see HANDOFF "Next steps" item 0 (real-machine checks).
+
+## 2026-12-31 — v0.5.0: first real Windows run, Gemini Neon, git collaboration, self-improvement, one-click update (Claude, cloud session)
+- Asked (after testing on Windows): fix Gemini, add Gemini Neon (in both pickers), fix Claude/Muse linking, git collaboration among the AIs, talk to Antigravity and let it improve omniAI with ChatGPT and Muse giving feedback, an in-app update button, update the app through the app with its AIs, and AIs that proactively keep improving it.
+- Did: see HANDOFF v0.5.0 and CHANGELOG 0.5.0. Repo made public by the person (via Muse); v0.4.0 published by the person's workflow run.
+- Verified: 56/56 tests; Muse Code 1.5.5 commands checked on the real binary here; screenshots of Connect, pause, and the Improve banner.
+- Open: Windows checks listed in HANDOFF item 0.

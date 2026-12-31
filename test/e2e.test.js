@@ -241,3 +241,45 @@ test('usage limit: "hand its part to another AI" lets a free AI take over at onc
   await page.selectOption('#onLimit', 'wait');
   await page.click('#closeSettings');
 });
+
+test('🔍 Reviews: a reviewer gives feedback after the others, without file access', { skip }, async () => {
+  await role('claude', 'reply'); await role('chatgpt', 'review'); await role('gemini', 'off'); await role('antigravity', 'off');
+  await page.selectOption('#rounds', '0');
+  await say('Write a tagline for my app');
+  assert.deepStrictEqual(calls.map((c) => c.provider), ['claude', 'chatgpt']);
+  assert.match(calls[1].message, /^\(Review step, requested by the user: you are a reviewer this turn\. Give feedback on the latest work by Claude/);
+  assert.strictEqual(calls[1].workdir, '', 'reviewers never edit files');
+  assert.match(await page.locator('#log').innerText(), /Reviewers give feedback/);
+  await role('chatgpt', 'reply'); await role('gemini', 'reply');
+});
+
+test('⬆ Update now: downloads, waits for the restart and reloads', { skip }, async () => {
+  let installed = false;
+  await page.route('**/api/update', (r) => r.fulfill({ json: { available: true, latest: '9.9.9', url: 'https://example.com', canInstall: true, packaged: true } }));
+  await page.route('**/api/update/install', (r) => { installed = true; r.fulfill({ json: { installed: '9.9.9', restarting: true } }); });
+  await page.route('**/api/version', (r) => r.fulfill({ json: { version: installed ? '9.9.9' : '0.4.0' } }));
+  await page.click('#ver');
+  await page.waitForSelector('#updNow');
+  assert.match(await page.locator('#update').innerText(), /omniAI v9\.9\.9 is ready/);
+  const reload = page.waitForEvent('load');
+  await page.click('#updNow');
+  await reload;
+  assert.ok(installed);
+  await page.unroute('**/api/update'); await page.unroute('**/api/update/install'); await page.unroute('**/api/version');
+  await page.waitForSelector('.member .seg');
+});
+
+test('🔁 Keep improving: cycles of pick → build → feedback → fix, by themselves', { skip }, async () => {
+  // Work mode is on from the team-project test; ChatGPT reviews.
+  await role('chatgpt', 'review'); await role('gemini', 'off'); await role('antigravity', 'reply');
+  if (!(await page.isChecked('#work'))) await page.click('#work');
+  await page.evaluate(() => { window.prompt = () => '2'; });
+  calls.length = 0;
+  await page.click('#loopBtn');
+  await page.waitForTimeout(200); await idle();
+  const steps = calls.map((c) => `${c.provider}:${c.message.split('·')[1]?.trim().split('.')[0] || 'pick'}`);
+  assert.deepStrictEqual(steps, ['claude:pick', 'claude:BUILD', 'chatgpt:FEEDBACK', 'claude:FIX', 'antigravity:pick', 'antigravity:BUILD', 'chatgpt:FEEDBACK', 'antigravity:FIX']);
+  assert.ok(calls.filter((c) => /FEEDBACK/.test(c.message)).every((c) => c.workdir === ''), 'reviewers only give feedback');
+  assert.match(await page.locator('#log').innerText(), /2 improvement cycles done/);
+  await role('chatgpt', 'reply'); await role('gemini', 'reply');
+});

@@ -2,6 +2,16 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.5.0 — 2026-12-31
+- **⬆ Update now:** when a new version is out, one click downloads it, swaps it in and restarts omniAI. Click the version number (top left) to check any time. (Updating from 0.4.0 still needs one manual download.)
+- **🧬 Improve omniAI:** your AI team works on omniAI's own code: it downloads the code, the AIs change it and run its tests, ▶ Try changed omniAI opens their version next to yours, and asking an AI to "publish a new version" turns it into an update.
+- **🔁 Keep improving:** the AIs improve a project on their own, cycle after cycle: pick the most useful improvement, build and test it, get feedback from the reviewers, fix. Works for any project, not only omniAI. Publishing still waits for you.
+- **🔍 Reviews role:** set an AI (for example ChatGPT or Muse) to Reviews and it gives feedback after the others answer, including on their code changes, without touching files.
+- **🌿 Git collaboration:** each AI's changes are saved as a commit under its own name; 🌿 History shows who changed what, links the project to GitHub and pushes; ⬇ Get a project from GitHub downloads one to work on.
+- **Gemini Neon:** Google stopped the Gemini app for personal accounts, so Gemini now answers through Antigravity, and Gemini Neon is in both the Gemini and Antigravity model pickers. The error is explained in plain words.
+- **Muse Code** works out of the box with its real headless mode (`muse exec`), shows whether it's signed in, and lists its models.
+- **Fixed on Windows:** the Install and Sign in windows for Claude and Muse didn't run their commands. Error messages from the AI apps are cleaned up.
+
 ## 0.4.0 — 2026-12-31
 - **🚀 Build as a team:** give one goal ("make a game"). The lead AI plans it and assigns tasks, each AI builds its part in a shared project folder, another AI reviews, and the team fixes what it finds. Each step is saved as a git checkpoint.
 - **Model and thinking level per AI:** for example Opus or Sonnet for Claude, a GPT model for ChatGPT, or Gemini Flash, each with low to max thinking. The lists come from each app.

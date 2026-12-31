@@ -1,6 +1,6 @@
 # omniAI — handoff
 
-_Last updated: 2026-12-31 (v0.4.0) by Claude (Claude Code, cloud session)_
+_Last updated: 2026-12-31 (v0.5.0) by Claude (Claude Code, cloud session)_
 
 **The person does not want to use API keys.** Account mode (the official CLIs signed in with their own subscriptions) is the main path. API mode stays only as a fallback.
 
@@ -41,8 +41,16 @@ omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answ
   - **Install without Node.js:** `npmInstall()` uses winget on Windows, or downloads Node 22 into `~/.omniAI/node` on Mac/Linux (tested on a clean Linux home: Node + Meshy CLI installed). Claude uses `claude.ai/install.sh|ps1`.
   - 48 tests (unit, server, 14 browser tests).
 
+- **v0.5.0 (after the person's first real Windows run):**
+  - Real run results (Windows, the person's accounts): ChatGPT (GPT-6.2-Sol) and Antigravity replied and talked to each other. Gemini CLI refused: "This client is no longer supported for Gemini Code Assist for individuals… migrate to Antigravity". Claude and Muse "Install" did nothing (the Windows one-line `cmd /k` broke commands containing quotes and `|`).
+  - Fixes: Windows terminal now runs a temporary .cmd file; `explainFailure()` cleans CLI noise and explains the Gemini retirement; Gemini falls back to `agy` automatically, and `agy:<model>` ids (Gemini Neon, from `agy models` or the `AGY_KNOWN` list) appear in the Gemini picker. Muse runs `muse exec --prompt-file` and `muse usage` gives sign-in state (both checked against the real Muse Code 1.5.5 binary, not signed in).
+  - Git: `checkpoint(dir, msg, author, push)` commits as "<AI label> (omniAI)"; `gitGuide()` tells AIs the folder is shared history; `/api/project/git` (info, init, remote, push, diff), `/api/project/clone`.
+  - 🔍 Reviews role (`reviewRound`, team review by outside reviewers with the git diff), 🔁 Keep improving (`keepImproving`), 🧬 Improve omniAI (clones this repo, `/api/project/try` runs it with node on port+100).
+  - ⬆ Update now: `installUpdate()` downloads the raw program from the release (publish.yml now attaches raw binaries besides the zips; zip fallback via tar/unzip), renames the running exe to .old, swaps, and `restartInto()` restarts on the same port; the page reloads when /api/version reports the new version. **Not yet run on a real Windows/Mac** (first possible from 0.5.0 to a later version).
+  - 56 tests.
+
 ## Next steps
-0. Real-machine checks for v0.4.0: a second Claude/Codex/Gemini account signing in separately; Meshy sign-in and one `meshy make`; Blender and Unreal detection on Windows; winget Node install; a real usage-limit message from each CLI (update `limitInfo` if the wording differs); the billing links.
+0. Real-machine checks for v0.5.0: Claude and Muse Install on Windows now; Gemini via Antigravity (and Neon in the picker); Muse replies; a git push from 🌿 History; 🧬 Improve omniAI → Try; then publish 0.5.1 and test ⬆ Update now. Earlier v0.4.0 checks: a second Claude/Codex/Gemini account signing in separately; Meshy sign-in and one `meshy make`; Blender and Unreal detection on Windows; winget Node install; a real usage-limit message from each CLI (update `limitInfo` if the wording differs); the billing links.
 1. The person (home after 5 p.m. on 2026-12-31) downloads the program for their computer, signs in to the CLIs (Claude Code, Codex, Gemini CLI, and Muse Code if they have it) on their computer and runs omniAI (see README, Option A). Fix whatever breaks on the first real run.
 2. Check that the real output from Codex, Gemini and Muse Code is clean, with no extra log text in the reply. Confirm Muse Code's one-shot flag and update README/.env.example.
 3. Try Antigravity with the real `agy` and Work mode with the real Claude Code, Codex and Gemini on a test project.

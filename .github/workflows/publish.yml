@@ -46,6 +46,7 @@ jobs:
         run: |
           V="${{ steps.v.outputs.version }}"
           NOTES=$(awk "/^## $V/{f=1;next} /^## /{f=0} f" CHANGELOG.md)
-          gh release create "v$V" dist/*.zip --title "omniAI $V" --notes "$NOTES
+          # The plain programs are also attached: the in-app "Update now" button downloads them.
+          gh release create "v$V" dist/*.zip dist/omniAI-windows.exe dist/omniAI-mac-apple-silicon dist/omniAI-mac-intel dist/omniAI-linux --title "omniAI $V" --notes "$NOTES
 
-          **Download the zip for your computer:** Windows, Mac with Apple chip (M1 or newer), older Intel Mac, or Linux. Unzip it and read START-HERE.txt."
+          **Download the zip for your computer:** Windows, Mac with Apple chip (M1 or newer), older Intel Mac, or Linux. Unzip it and read START-HERE.txt. Already have omniAI? Click **Update now** inside the app instead."
