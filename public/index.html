@@ -1916,8 +1916,8 @@ async function loadSetup() {
     else if (id === 'gemini') msg.textContent = 'Personal Google accounts: Google now offers Gemini (including Gemini Neon) through Antigravity, below. Work or school Google Cloud accounts can still use this.';
     else if (a.needsMuseCommand) msg.innerHTML = 'Installed. One more step: add <code>MUSE_CLI_COMMAND=…</code> to omniAI’s settings file (see START-HERE).';
     else if (id === 'ollama') msg.textContent = a.signedIn === true ? 'Free: runs on this computer, no account and no usage limits. Pick the model with the model button under Ollama. It can chat and review, but not edit project files.' : 'Free: runs AI models on this computer. No account, no usage limits, no payment. Needs a fairly recent PC (8 GB of memory or more).';
-    else if (id === 'claude' && a.signedIn !== true) msg.textContent = 'Claude’s app needs a paid Claude plan (Pro or Max) to sign in. For free AIs use Antigravity (free with a Google account) or Ollama below.';
-    else if (id === 'antigravity') msg.textContent = 'Free with a personal Google account (with daily limits), including Gemini models.' + (a.signedIn == null && a.installed ? ' omniAI can’t check its sign-in yet: if it replies with an error, click Sign in.' : '');
+    else if (id === 'claude' && a.signedIn !== true) msg.textContent = 'Claude’s app needs a paid Claude plan (Pro or Max) to sign in. Ollama (below) is free and runs on this computer.';
+    else if (id === 'antigravity') msg.textContent = 'Uses your own Google account and its Antigravity plan (sign in once in the Antigravity app), including the Gemini models such as Gemini Neon.' + (a.signedIn == null && a.installed ? ' omniAI can’t check its sign-in yet: if it replies with an error, click Sign in.' : '');
     else if (id === 'muse' && a.installed && a.signedIn == null) msg.textContent = `omniAI can’t check ${a.label}’s sign-in yet. If it replies with an error, click Sign in.`;
     $('cards').appendChild(card);
   }
