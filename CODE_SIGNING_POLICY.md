@@ -1,0 +1,21 @@
+# Code signing policy
+
+omniAI's Windows program (`omniAI-windows.exe`) is to be signed so that Windows (Smart App Control, SmartScreen) can verify where it comes from.
+
+**Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).** _(Applies once SignPath Foundation has approved this project; until then releases are unsigned.)_
+
+## What is signed
+- Only release builds of `omniAI-windows.exe`, built by the **Publish release** GitHub Actions workflow (`.github/workflows/publish.yml`) from the source code in this repository (`andresgastelo/ai-roundtable`, branch `main`).
+- Nothing built on a personal computer is ever signed. Nothing from other projects is signed under this project.
+- Every signed release first passes all automated tests and the Windows update safety check (`test/update-check.js`).
+
+## Roles
+- **Committers and reviewers:** changes reach `main` through this repository; the project's AI assistants (Claude, ChatGPT, Gemini, Antigravity) prepare changes, and the owner reviews them.
+- **Approver:** [@andresgastelo](https://github.com/andresgastelo) (project owner). Each signing request must be approved by the owner in SignPath.
+- All team members with access use multi-factor authentication on GitHub and SignPath.
+
+## Privacy
+omniAI runs on your own computer. It sends your messages only to the AI services you connect (with your own accounts) and checks GitHub for new versions. It has no servers of its own and collects no data about you. See the README for details.
+
+## License
+omniAI is free software under the [GNU General Public License v3.0](LICENSE).

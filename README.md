@@ -111,3 +111,7 @@ If an AI has an API key, omniAI uses the key. To force a choice, set `CLAUDE_MOD
 ## Subscriptions vs. API keys
 
 A ChatGPT Plus, Gemini, or Claude Pro subscription does **not** include API access. That's why Option A goes through each company's official app instead: those apps accept your normal account sign-in. API keys (Option B) are billed separately, pay-as-you-go.
+
+## License
+
+omniAI is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License v3.0](LICENSE). It comes with no warranty. Code signing: see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).

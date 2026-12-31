@@ -1,6 +1,7 @@
 {
   "name": "omniai",
-  "version": "0.8.3",
+  "version": "0.8.4",
+  "license": "GPL-3.0-only",
   "description": "One group chat with Claude, ChatGPT, Gemini and Muse, using your own accounts",
   "private": true,
   "main": "server.js",

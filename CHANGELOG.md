@@ -2,6 +2,10 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.4 — 2026-12-31
+- **omniAI is now open source under the GNU GPL v3.0** (LICENSE). This makes it eligible for free code signing from SignPath Foundation.
+- **Code signing prepared:** CODE_SIGNING_POLICY.md, and the Publish release workflow signs the Windows program with SignPath as soon as the project is approved and connected (until then, releases stay unsigned as before). A signed program is checked (valid signature) and must pass the Windows update safety check before it is published.
+
 ## 0.8.3 — 2026-12-31
 **Updates can no longer break omniAI** (found live: Windows Smart App Control blocked the 0.8.2 program after updating, leaving no working app).
 - **A new version must start before it replaces yours.** omniAI downloads it, runs it once to check it starts, and only then switches. If Windows (Smart App Control or an antivirus) blocks it, nothing changes: your version keeps running and omniAI explains what happened and what to do.

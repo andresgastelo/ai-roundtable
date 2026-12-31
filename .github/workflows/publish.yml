@@ -10,7 +10,7 @@ name: Publish release
 #   3. On a real Windows machine: the new program starts, an update that cannot start is refused
 #      (the old version keeps running), a good update switches over on the same port with a backup,
 #      and an update that never comes up is rolled back by itself (test/update-check.js).
-#   4. Only then is the release published.
+#   4. Only then is the release published (with the Windows program signed, once SignPath signing is set up).
 on:
   workflow_dispatch:
 
@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      exe-artifact-id: ${{ steps.exe.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,9 +52,35 @@ jobs:
             dist/omniAI-mac-apple-silicon
             dist/omniAI-mac-intel
             dist/omniAI-linux
+      - uses: actions/upload-artifact@v4
+        id: exe
+        with: { name: windows-exe, path: dist/omniAI-windows.exe }
+
+  # Code signing with SignPath (free for open source; certificate by SignPath Foundation).
+  # Runs only once the project is approved and these are set in the repo settings:
+  #   Variables: SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG   Secret: SIGNPATH_API_TOKEN
+  # Until then it is skipped and the release is unsigned, as before. See CODE_SIGNING_POLICY.md.
+  sign:
+    needs: build
+    if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ needs.build.outputs.exe-artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-exe-signed, path: signed/omniAI-windows.exe }
 
   windows-update-check:
-    needs: build
+    needs: [build, sign]
+    # Runs after signing, or right after the build when signing is not set up yet (skipped).
+    if: ${{ always() && needs.build.result == 'success' && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +90,16 @@ jobs:
         with: { bun-version: 1.5.0 }
       - uses: actions/download-artifact@v4
         with: { name: programs, path: dist }
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.sign.result == 'success' }}
+        with: { name: windows-exe-signed, path: dist }
+      - name: Check the signature (when signed)
+        if: ${{ needs.sign.result == 'success' }}
+        shell: pwsh
+        run: |
+          $s = Get-AuthenticodeSignature dist/omniAI-windows.exe
+          Write-Output "Signature: $($s.Status) by $($s.SignerCertificate.Subject)"
+          if ($s.Status -ne 'Valid') { throw "omniAI-windows.exe is not validly signed" }
       - name: Build an older copy and one that never starts (to update from and to)
         shell: bash
         run: |
@@ -73,12 +110,16 @@ jobs:
         run: node test/update-check.js upd/old/omniAI-windows.exe dist/omniAI-windows.exe omniAI-windows.exe upd/dead/omniAI-windows.exe
 
   release:
-    needs: [build, windows-update-check]
+    needs: [build, sign, windows-update-check]
+    if: ${{ always() && needs.build.result == 'success' && needs.windows-update-check.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: programs, path: dist }
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.sign.result == 'success' }}
+        with: { name: windows-exe-signed, path: dist }
       - name: Zip each program with the start guide
         run: |
           chmod +x dist/omniAI-mac-apple-silicon dist/omniAI-mac-intel dist/omniAI-linux
