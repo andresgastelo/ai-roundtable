@@ -63,3 +63,17 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Open:
   - Terminal windows opening on real Windows and Mac is untested.
   - Muse sign-in status is unknown.
+
+## 2026-12-31 — Claude — top-50 engineering skills applied; versioning and updates
+- Asked: "make sure this app updates; look for the top 50 app development, app engineering, solutions architect skills, and apply them to yourself".
+- Did:
+  - ENGINEERING_STANDARDS.md: 50 skills, each with how it applies to omniAI and its status. AGENTS.md now requires every AI to apply them, with a quality gate (tests, semver, changelog).
+  - Implemented the gaps: package.json (v0.2.0), the version in the UI and at /api/version, an update check at /api/update, CHANGELOG.md and ARCHITECTURE.md.
+  - Hardening: request size limit, JSON validation (400), timeouts on API calls, a Host-header check against DNS rebinding, the omniAI.log troubleshooting log, and a history cap (MAX_HISTORY_ROUNDS=30).
+  - Accessibility: aria-live on the chat log, labels on inputs.
+  - Tests: 11 tests (test/), run in CI before the build; the Bun version is pinned in CI.
+- Verified: `npm test` 11/11. One test failed at first because fetch() ignores a custom Host header; the test now uses http.get. The rebuilt Linux program was checked.
+- Open:
+  - Updates need a public release source (see HANDOFF).
+  - Windows and Mac are still untested.
+  - E2E browser tests are not in the repo yet; no formatter; programs unsigned.

@@ -1,0 +1,14 @@
+{
+  "name": "omniai",
+  "version": "0.2.0",
+  "description": "One group chat with Claude, ChatGPT, Gemini and Muse, using your own accounts",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "build": "bun build.js"
+  },
+  "engines": { "node": ">=18" },
+  "repository": "github:andresgastelo/ai-roundtable"
+}

@@ -18,7 +18,17 @@ if (fs.existsSync(envPath)) {
   }
 }
 
+const VERSION = require('./package.json').version;
 const PORT = process.env.PORT || 3000;
+// Troubleshooting log next to the program. Never write keys or message text here.
+const LOG_FILE = path.join(APP_DIR, 'omniAI.log');
+function log(...parts) {
+  const line = `${new Date().toISOString()} ${parts.join(' ')}\n`;
+  try { fs.appendFileSync(LOG_FILE, line); } catch {}
+}
+const MAX_HISTORY_ROUNDS = Number(process.env.MAX_HISTORY_ROUNDS || 30);
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const REPO = 'andresgastelo/ai-roundtable';
 const MAX_TOKENS = Number(process.env.MAX_TOKENS || 1024);
 
 const PROVIDERS = {
@@ -66,6 +76,8 @@ const fmtOthers = (replies, me) =>
 // Build a strictly alternating user/assistant message list for one provider.
 // Other AIs' replies are folded into the next user turn so every model sees everything.
 function buildMessages(me, history, message, sameRoundReplies) {
+  // Long chats: send only the most recent rounds so requests stay within each AI's limits.
+  if (history.length > MAX_HISTORY_ROUNDS) history = history.slice(-MAX_HISTORY_ROUNDS);
   const msgs = [];
   let carry = '';
   for (const round of history) {
@@ -287,6 +299,27 @@ function openTerminal(command) {
   return false;
 }
 
+// --- Updates: compare this version with the latest published release ---
+async function checkForUpdate() {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+      signal: AbortSignal.timeout(8000),
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'omniAI' },
+    });
+    if (!r.ok) return { current: VERSION, available: false, reason: r.status === 404 ? 'no public releases yet' : `HTTP ${r.status}` };
+    const j = await r.json();
+    const latest = String(j.tag_name || '').replace(/^v/, '');
+    return { current: VERSION, latest, available: newer(latest, VERSION), url: j.html_url };
+  } catch (e) {
+    return { current: VERSION, available: false, reason: 'offline or blocked' };
+  }
+}
+function newer(a, b) {
+  const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
+  return false;
+}
+
 async function callProvider(id, system, messages) {
   const p = PROVIDERS[id];
   const mode = modeOf(id);
@@ -297,6 +330,7 @@ async function callProvider(id, system, messages) {
   if (id === 'claude') {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
+      signal: AbortSignal.timeout(180000),
       headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({ model: p.model(), max_tokens: MAX_TOKENS, system, messages }),
     });
@@ -310,6 +344,7 @@ async function callProvider(id, system, messages) {
     const base = id === 'muse' ? 'https://api.meta.ai/v1' : 'https://api.openai.com/v1';
     const r = await fetch(`${base}/chat/completions`, {
       method: 'POST',
+      signal: AbortSignal.timeout(180000),
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({ model: p.model(), messages: [{ role: 'system', content: system }, ...messages] }),
     });
@@ -322,6 +357,7 @@ async function callProvider(id, system, messages) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model())}:generateContent`;
     const r = await fetch(url, {
       method: 'POST',
+      signal: AbortSignal.timeout(180000),
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
@@ -334,13 +370,26 @@ async function callProvider(id, system, messages) {
   }
 }
 
+class BadRequest extends Error {}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let d = '';
-    req.on('data', (c) => (d += c));
-    req.on('end', () => { try { resolve(JSON.parse(d || '{}')); } catch (e) { reject(e); } });
+    req.on('data', (c) => {
+      d += c;
+      if (d.length > MAX_BODY_BYTES) { reject(new BadRequest('request too large')); req.destroy(); }
+    });
+    req.on('end', () => {
+      try {
+        const body = JSON.parse(d || '{}');
+        if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
+        resolve(body);
+      } catch { reject(new BadRequest('invalid JSON')); }
+    });
   });
 }
+
+const isLocalHost = (host = '') => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
 
 const send = (res, code, obj) => {
   res.writeHead(code, { 'content-type': 'application/json' });
@@ -355,6 +404,10 @@ const server = http
           Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, mode: modeOf(id), model: modeOf(id) === 'account' ? 'your account' : p.model(), configured: !!modeOf(id) }])
         ));
       }
+      // Block DNS-rebinding: only answer requests addressed to this computer.
+      if (!isLocalHost(req.headers.host)) return send(res, 403, { error: 'forbidden host' });
+      if (req.method === 'GET' && req.url === '/api/version') return send(res, 200, { version: VERSION });
+      if (req.method === 'GET' && req.url === '/api/update') return send(res, 200, await checkForUpdate());
       // Only omniAI's own page may POST (blocks other websites from driving this local server).
       if (req.method === 'POST' && req.headers['x-omniai'] !== '1') return send(res, 403, { error: 'forbidden' });
       if (req.method === 'GET' && req.url === '/api/setup') return send(res, 200, await setupStatus());
@@ -372,12 +425,14 @@ const server = http
       if (req.method === 'POST' && req.url === '/api/reply') {
         const { provider, history = [], message, sameRoundReplies = {} } = await readBody(req);
         if (!PROVIDERS[provider]) return send(res, 400, { error: 'unknown provider' });
-        if (!message) return send(res, 400, { error: 'empty message' });
+        if (typeof message !== 'string' || !message.trim()) return send(res, 400, { error: 'empty message' });
+        if (!Array.isArray(history) || typeof sameRoundReplies !== 'object') return send(res, 400, { error: 'bad request' });
         const messages = buildMessages(provider, history, message, sameRoundReplies);
         try {
           const text = await callProvider(provider, systemPrompt(provider), messages);
           return send(res, 200, { text });
         } catch (e) {
+          log('reply-error', provider, modeOf(provider) || 'none', JSON.stringify(e.message.slice(0, 300)));
           return send(res, 502, { error: e.message });
         }
       }
@@ -388,6 +443,8 @@ const server = http
       }
       send(res, 404, { error: 'not found' });
     } catch (e) {
+      if (e instanceof BadRequest) return send(res, 400, { error: e.message });
+      log('server-error', JSON.stringify(String(e && e.stack || e).slice(0, 500)));
       send(res, 500, { error: e.message });
     }
   })
@@ -406,7 +463,8 @@ function start(port, triesLeft = 10) {
   });
   server.listen(port, '127.0.0.1', () => {
     const url = `http://localhost:${port}`;
-    console.log(`\n  omniAI is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);
+    log('start', `v${VERSION}`, process.platform, `port ${port}`);
+    console.log(`\n  omniAI ${VERSION} is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);
     for (const [id, p] of Object.entries(PROVIDERS)) {
       const m = modeOf(id);
       console.log(`  ${p.label.padEnd(8)} ${m === 'account' ? 'connected (your account)' : m === 'api' ? 'connected (API key)' : 'not connected - see README'}`);
@@ -418,4 +476,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED) start(Number(PORT));
 
-module.exports = { buildMessages };
+module.exports = { buildMessages, newer, isLocalHost };

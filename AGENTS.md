@@ -7,12 +7,17 @@ These rules apply to every AI, whichever tool you are running in.
 ## When you start
 1. Read `HANDOFF.md` (the current state and the next steps).
 2. Read the last few entries of `WORKLOG.md`.
-3. Then do the work.
+3. Read `ENGINEERING_STANDARDS.md` and apply those 50 skills to everything you build. Update its status table when you change something.
+4. Then do the work.
 
 ## While you work
 - Log as you go, not only at the end. After each meaningful step, such as a change, a decision, a test or a blocker, add or update your entry in `WORKLOG.md`.
 - Commit and push small, frequent commits, so nothing lives only on one machine or inside one AI's chat.
 - Write for a reader who has never seen your chat. Spell out file names, commands and reasons. Never write "as discussed".
+
+## Quality gate before every push
+- `npm test` passes. Add a test for every new feature and every bug you fix.
+- For a change users will notice: bump `version` in package.json (semantic versioning) and add a line to `CHANGELOG.md`.
 
 ## Before you stop (or every ~30 minutes on long work)
 1. Rewrite `HANDOFF.md` so it is true right now (template below).

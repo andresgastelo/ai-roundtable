@@ -22,6 +22,9 @@ omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answ
 - **Any combination of AIs:** the checkboxes choose which AIs are in the chat, and the choice is saved in localStorage (`omniai-enabled`).
 - **Security:** the server listens only on 127.0.0.1, and every POST must carry the header `x-omniai: 1`, so other websites can't drive it.
 
+- **Version 0.2.0.** `npm test` runs 11 automated tests (unit plus a real server with stand-in CLIs, in `test/fixtures/bin`); CI runs them before building. ENGINEERING_STANDARDS.md has the 50 skills, the status of each, and a "still below standard" list.
+- **Updates:** the app shows its version and calls `/api/update`, which checks `https://api.github.com/repos/andresgastelo/ai-roundtable/releases/latest`. **This can't work yet:** the repo is private (GitHub answers 404 without a login), and this Claude session may not create Releases. Options for the person: (a) make the repo public and publish a Release with the zips; (b) create a separate public downloads-only repo and point `REPO` in server.js at it. Waiting on the person's decision.
+
 ## Next steps
 1. The person (home after 5 p.m. on 2026-12-31) downloads the program for their computer, signs in to the CLIs (Claude Code, Codex, Gemini CLI, and Muse Code if they have it) on their computer and runs omniAI (see README, Option A). Fix whatever breaks on the first real run.
 2. Check that the real output from Codex, Gemini and Muse Code is clean, with no extra log text in the reply. Confirm Muse Code's one-shot flag and update README/.env.example.

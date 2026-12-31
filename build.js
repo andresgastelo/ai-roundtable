@@ -5,6 +5,7 @@ const { execFileSync } = require('child_process');
 fs.mkdirSync('dist', { recursive: true });
 const html = fs.readFileSync('public/index.html', 'utf8');
 fs.writeFileSync('dist/entry.js', `globalThis.OMNI_HTML = ${JSON.stringify(html)};\nrequire('../server.js');\n`);
+// Tested with Bun 1.5.0 (pinned in .github/workflows/build.yml).
 const targets = [
   ['bun-windows-x64', 'omniAI-windows.exe'],
   ['bun-darwin-arm64', 'omniAI-mac-apple-silicon'],

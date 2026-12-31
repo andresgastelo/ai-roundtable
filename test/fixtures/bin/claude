@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stand-in for Claude Code used by the tests.
+if [ "$1" = "auth" ]; then echo '{"loggedIn": true}'; exit 0; fi
+in=$(cat); echo "claude saw $(printf '%s' "$in" | grep -c 'said\]') other replies"

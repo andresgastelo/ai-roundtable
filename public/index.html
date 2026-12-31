@@ -49,7 +49,7 @@
 </head>
 <body>
 <header>
-  <h1>omniAI</h1>
+  <h1>omniAI <span id="ver" class="hint" style="font-weight:400"></span></h1>
   <div id="chips" style="display:flex;gap:8px" title="Tick the AIs you want in this chat: any one, two, three or all four"></div>
   <button id="connect" type="button">Connect AIs</button>
   <label class="hint">Mode
@@ -79,9 +79,10 @@
     <button id="closeSetup" type="button" style="background:#2d6cdf;border:none">Done</button>
   </div>
 </dialog>
-<div id="log"></div>
+<div id="update" role="status" style="display:none; padding:8px 18px; background:#16432f; color:#d7f7e4; font-size:14px"></div>
+<div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
 <form id="f">
-  <textarea id="input" placeholder="Message all AIs… (Enter to send, Shift+Enter for new line)"></textarea>
+  <textarea id="input" aria-label="Message to all AIs" placeholder="Message all AIs… (Enter to send, Shift+Enter for new line)"></textarea>
   <button id="send">Send</button>
 </form>
 
@@ -257,7 +258,22 @@ $('connect').onclick = () => { $('setup').showModal(); loadSetup(); };
 $('refresh').onclick = loadSetup;
 $('closeSetup').onclick = async () => { $('setup').close(); await loadProviders(); };
 
+async function loadVersion() {
+  try {
+    const v = await (await fetch('/api/version')).json();
+    $('ver').textContent = 'v' + v.version;
+    const u = await (await fetch('/api/update')).json();
+    if (u.available) {
+      $('update').style.display = 'block';
+      $('update').innerHTML = 'A new version of omniAI (v<span></span>) is available. <a target="_blank" style="color:#fff">Download it</a>, then replace this program with the new one.';
+      $('update').querySelector('span').textContent = u.latest;
+      $('update').querySelector('a').href = u.url;
+    }
+  } catch {}
+}
+
 (async () => {
+  loadVersion();
   await loadProviders();
   history.forEach(renderRound);
   if (!ORDER.some((id) => providers[id].configured)) $('connect').click();
