@@ -161,7 +161,7 @@ jobs:
           mkdir "%OMNI_DESKTOP%"
           curl -fsSLo "%TEMP%\omniai-install.js" https://raw.githubusercontent.com/andresgastelo/ai-roundtable/main/install/install.js && node "%TEMP%\omniai-install.js"
           if errorlevel 1 exit /b 1
-          findstr /x "0.8.8" "%OMNI_INSTALL_ROOT%\current.txt" || (echo wrong version & exit /b 1)
+          powershell -NoProfile -Command "if ((Get-Content $env:OMNI_INSTALL_ROOT\current.txt).Trim() -ne '0.8.8') { Write-Output 'wrong version'; exit 1 }"
       - name: The installed omniAI starts and answers
         shell: pwsh
         run: |
