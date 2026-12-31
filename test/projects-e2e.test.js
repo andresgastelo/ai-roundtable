@@ -54,6 +54,7 @@ test('Plan → Implement (ChatGPT only) → Review (others, read-only) → appro
   await page.waitForTimeout(300);
   await page.locator('#tbPhases button', { hasText: 'Implement' }).click();
   await page.waitForFunction(() => /Only the implementer works/.test(document.querySelector('#tbHelp').textContent));
+  assert.match(await page.locator('#tbCand').innerText(), /made at 3 Review/);
   // Claude set to 🔍 Reviews (found live: reviewers then failed with "Only the implementer works during Implement").
   await page.click('.member[data-id=claude] .seg button[title^="Reviews"]');
   await say('Please EDIT:hello.txt:hello there');
@@ -66,11 +67,26 @@ test('Plan → Implement (ChatGPT only) → Review (others, read-only) → appro
   // Review: one clean candidate; the others review it.
   await page.locator('#tbPhases button', { hasText: 'Review' }).click();
   await page.waitForFunction(() => /[0-9a-f]{7}/.test(document.querySelector('#tbCand').textContent));
+  // Push before any review: the button says so and asks first (v0.8.14).
+  assert.match(await page.locator('#tbShip').innerText(), /no reviews yet/);
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); });
+  await page.click('#tbShip');
+  assert.match(asked, /No AI has reviewed this candidate yet/);
+  await page.waitForSelector('#shipDlg[open]');
+  await page.click('#shipCancel');
+  // Gemini also reviews, so there are two: they review blind (at the same time, without seeing each other).
+  await page.click('.member[data-id=gemini] .seg button[title^="Reviews"]');
   await say('Please review this change');
+  assert.match(await page.locator('#log').innerText(), /🔒 Blind reviews: .* each reviewed alone/);
+  // Each saw only the earlier ChatGPT reply; one-after-another they would have seen 1, 2, 3.
+  const seen = (await page.locator('.round').last().locator('.msg .body').allInnerTexts()).map((x) => x.match(/saw (\d+) other/)?.[1]).filter(Boolean);
+  assert.ok(seen.length >= 2 && new Set(seen).size === 1, 'no reviewer saw another review: ' + JSON.stringify(seen));
   const reviewers = await page.locator('.round').last().locator('.msg .name').allInnerTexts();
   assert.ok(!reviewers.includes('ChatGPT') && reviewers.includes('Claude'), JSON.stringify(reviewers));
   await page.waitForFunction(() => /Reviews of this candidate: [1-9]/.test(document.querySelector('#tbHelp').textContent));
   // Ship: approve exactly this version, then push.
+  assert.match(await page.locator('#tbShip').innerText(), /\(\d reviews?\)/);
   await page.click('#tbShip');
   await page.waitForSelector('#shipDlg[open]');
   assert.match(await page.locator('#shipGrid').innerText(), /Task branch\s+omniai\/add-a-hello-file/);

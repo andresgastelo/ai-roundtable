@@ -2,6 +2,12 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.14 — 2026-12-31
+**Reviews you can trust** (from Muse's test report).
+- **Independent ("blind") reviews.** In a project task's Review step, the reviewers now review at the same time, without seeing each other's review, so nobody just repeats the first one. If discussion rounds are on, they then see each other's reviews and discuss. The chat says "🔒 Blind reviews: … each reviewed alone".
+- **Push waits for reviews.** Before anyone has reviewed the candidate, the button says "🚀 Push / Open PR (no reviews yet)" and asks before opening. Afterwards it shows how many reviews there are.
+- **The task header tells the truth about tests.** Muse saw "Tests passed (a645de6)" next to a different candidate (a713b6b). Review packs the work into one new clean commit, so its number changes. Now: if the tested files are exactly the candidate's files, the result counts for the candidate ("✓ Tests passed on this candidate"; hover shows the commit it ran on). If the files differ, it says "Tests ran on an earlier version: run again". During Implement the candidate field says "made at 3 Review" instead of a dash. Tests run while files were unsaved are never carried over.
+
 ## 0.8.13 — 2026-12-31
 - **Your AI team moved to a panel on the right,** so the chat has the full width. Each AI shows its model and its role buttons (💬 replies, 👂 listens, 🔍 reviews, ✕ off) on their own row. Drag up and down to change who speaks first (or Alt+↑/↓).
 - **Put it away, bring it back:** "Hide ⟩" puts the panel away; a "👥 Your AI team" tab on the right edge brings it back. omniAI remembers your choice. On small screens it starts hidden and opens over the chat.

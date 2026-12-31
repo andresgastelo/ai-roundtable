@@ -260,10 +260,14 @@ async function squashForReview(id, who) {
   if (await isDirty(t)) await checkpoint(id, 'end of implement', who);
   const diff = await git(t.worktree, ['diff', '--quiet', t.baseSha, 'HEAD']);
   if (diff.code === 0) throw new TaskError('There are no changes to review yet.');
+  // Tests that ran on exactly these files still count for the candidate (same files, new clean commit).
+  const treeOf = (rev) => gitOk(t.worktree, ['rev-parse', `${rev}^{tree}`]).catch(() => '');
+  const testedTree = t.tests?.sha && !t.tests.dirty ? await treeOf(t.tests.sha) : '';
   await gitOk(t.worktree, ['reset', '-q', '--soft', t.baseSha]);
   await gitOk(t.worktree, ['commit', '-q', '--no-verify', '-m', t.title], { who });
   const sha = await head(t);
-  return update(id, (x) => { x.candidateSha = sha; x.checkpoints = [{ sha, label: 'candidate for review', by: who.name, at: Date.now() }]; x.phase = 'review'; invalidate(x, 'new candidate'); });
+  const sameFiles = !!testedTree && testedTree === (await treeOf(sha));
+  return update(id, (x) => { if (x.tests && sameFiles) x.tests = { ...x.tests, sha, testedSha: x.tests.sha }; x.candidateSha = sha; x.checkpoints = [{ sha, label: 'candidate for review', by: who.name, at: Date.now() }]; x.phase = 'review'; invalidate(x, 'new candidate'); });
 }
 async function setPhase(id, phase, who = OMNI) {
   if (!PHASES.includes(phase)) throw new TaskError('Unknown phase.');
@@ -320,7 +324,8 @@ async function runTests(id, { timeoutMs = 20 * 60000, turnId = '' } = {}) {
   fs.writeFileSync(logFile, full);
   const tail = (r.out + '\n' + r.err).trim().split('\n').slice(-40).join('\n').slice(-3000);
   const sha = await head(t).catch(() => '');
-  return update(id, (x) => { x.testRuns = n; x.tests = { cmd: x.testCmd, code: r.code, passed: r.code === 0, at: Date.now(), sha, dirty: false, log: path.basename(logFile), tail, seconds: Math.round((Date.now() - t0) / 1000) }; });
+  const dirty = await isDirty(t).catch(() => false);
+  return update(id, (x) => { x.testRuns = n; x.tests = { cmd: x.testCmd, code: r.code, passed: r.code === 0, at: Date.now(), sha, dirty, log: path.basename(logFile), tail, seconds: Math.round((Date.now() - t0) / 1000) }; });
 }
 function readLog(id, name) {
   const t = getTask(id);

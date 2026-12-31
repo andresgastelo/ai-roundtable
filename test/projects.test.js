@@ -104,6 +104,10 @@ test('Review: checkpoints squash into one candidate; reviewers are read-only and
   const st = await ok('/api/task/set', { id: task.id, phase: 'review' });
   assert.strictEqual(st.task.phase, 'review');
   const cand = st.task.candidateSha;
+  // The last test run was on exactly these files, so it now counts for the new candidate commit (v0.8.14).
+  assert.strictEqual(st.task.tests.sha, cand, 'tests carried over to the candidate');
+  assert.ok(st.task.tests.testedSha && st.task.tests.testedSha !== cand);
+  assert.strictEqual(g(task.worktree, 'rev-parse', `${st.task.tests.testedSha}^{tree}`), g(task.worktree, 'rev-parse', `${cand}^{tree}`));
   assert.strictEqual(g(task.worktree, 'rev-list', '--count', `${task.baseSha}..HEAD`), '1', 'one clean commit');
   assert.strictEqual(g(task.worktree, 'log', '-1', '--format=%an|%s'), 'ChatGPT (omniAI)|Add a greeting');
   const r = await ok('/api/task/turn', { taskId: task.id, provider: 'claude', message: 'Please review' });

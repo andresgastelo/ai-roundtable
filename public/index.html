@@ -1104,7 +1104,8 @@ async function playRound(message, ids, kind, extra = {}) {
   const wd = extra.workdir !== undefined ? extra.workdir : workdir();
   const access = extra.access || settings.access || 'edit';
   // Work mode: the AIs edit the same folder, so they always take turns (never two at once).
-  const mode = kind === 'combine' || wd ? 'roundrobin' : $('mode').value;
+  // Blind reviews (task Review step): every reviewer works alone at the same time, so nobody copies the first review.
+  const mode = extra.blind ? 'parallel' : kind === 'combine' || wd ? 'roundrobin' : $('mode').value;
   const { workdir: _w, access: _a, files = [], ...rest } = extra;
   const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids.slice(), ...(wd ? { workdir: wd, access } : {}), ...rest };
   if (kind === 'user' && settings.userName) round.by = settings.userName;
@@ -1251,7 +1252,12 @@ async function sendMessage(msg, files = []) {
   }
   if (!ids.length) return alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one in Your AI team (right), or @mention one.');
   const listening = present().filter((id) => !ids.includes(id));
-  await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}) });
+  const blind = taskOf() && taskState?.task.phase === 'review' && ids.length > 1;
+  const first = await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}), ...(blind ? { blind: true } : {}) });
+  if (blind && !stopRequested) {
+    const n = `🔒 Blind reviews: ${ids.map(label).join(', ')} each reviewed alone, without seeing the others.` + (Number($('rounds').value) > 0 ? ' Now they see each other\'s reviews and discuss.' : '');
+    (first.notes ||= []).push(n); divider($('log').lastElementChild, n); saveChats();
+  }
   if (ids.length > 1 && taskState?.task.phase !== 'implement') {
     // Each round takes the speaking order as it is when the round starts (drag during a round = applies next round).
     for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) {
@@ -1622,13 +1628,17 @@ function paintTaskBar() {
   $('tbProj').textContent = p.name;
   $('tbBase').textContent = `${t.base}@${short(t.baseSha)}`;
   $('tbBranch').textContent = t.branch;
-  $('tbCand').textContent = short(t.candidateSha);
+  $('tbCand').textContent = t.candidateSha ? short(t.candidateSha) : t.phase === 'plan' || t.phase === 'implement' ? 'made at 3 Review' : '—';
+  $('tbCand').title = 'The candidate is one clean commit of all the implementer\'s work. Reviews and Push are tied to it.';
   $('tbFiles').textContent = `📄 ${files.length} changed file${files.length === 1 ? '' : 's'}${dirty ? ' (unsaved)' : ''}`;
   $('tbFiles').title = stat || 'No changes yet';
   $('tbFiles').onclick = showTaskDiff;
   const tests = t.tests;
-  $('tbTests').textContent = !tests ? 'Tests: not run' : tests.passed ? `✓ Tests passed (${short(tests.sha)})` : `✗ Tests failed (exit ${tests.code})`;
-  $('tbTests').className = 'pill' + (!tests ? '' : tests.passed ? ' ok' : ' bad');
+  // Say which version the tests ran on, and whether that is the candidate being reviewed.
+  const testedOther = tests && t.candidateSha && tests.sha !== t.candidateSha;
+  $('tbTests').textContent = !tests ? 'Tests: not run' : testedOther ? `Tests ran on an earlier version (${short(tests.sha)}): run again` : tests.passed ? `✓ Tests passed${t.candidateSha ? ' on this candidate' : ''} (${short(tests.sha)})` : `✗ Tests failed (exit ${tests.code})`;
+  $('tbTests').title = tests?.testedSha ? `Run on ${short(tests.testedSha)}, which has exactly the same files as the candidate ${short(tests.sha)}.` : '';
+  $('tbTests').className = 'pill' + (!tests || testedOther ? '' : tests.passed ? ' ok' : ' bad');
   if (tests?.log) { $('tbLog').style.display = ''; $('tbLog').onclick = async (e) => { e.preventDefault(); const r = await (await fetch(`/api/task?id=${t.id}&log=${tests.log}`)).json(); openDiff('Test log', r.log || r.error, ''); }; }
   $('tbRunTests').onclick = () => {
     // No test command yet: ask for one right here instead of a pop-up.
@@ -1664,7 +1674,11 @@ function paintTaskBar() {
   rs.onchange = () => { if (rs.value && confirm('Go back to this checkpoint? Changes made after it are removed from the task (they stay in git history for a while).')) taskAction('/api/task/restore', { sha: rs.value }); else rs.value = ''; };
   $('tbSave').onclick = () => taskAction('/api/task/checkpoint', {}, $('tbSave'));
   $('tbShip').style.display = t.phase === 'review' || t.phase === 'ship' ? '' : 'none';
-  $('tbShip').onclick = openShip;
+  // Push waits for reviews: with none yet, the button says so and asks before opening.
+  const nRev = taskState.reviewsForCandidate || 0;
+  $('tbShip').textContent = nRev ? `🚀 Push / Open PR (${nRev} review${nRev === 1 ? '' : 's'})` : '🚀 Push / Open PR (no reviews yet)';
+  $('tbShip').classList.toggle('primary', nRev > 0);
+  $('tbShip').onclick = () => { if (!nRev && !confirm('No AI has reviewed this candidate yet.\n\nAsk your reviewers first (send a message in Review). Open Push anyway?')) return; openShip(); };
   $('tbHelp').textContent = PHASE_HELP[t.phase] + (t.phase === 'implement' ? ` Implementer: ${t.implementer ? label(t.implementer) : 'not chosen'}.` : '') +
     (t.phase === 'review' ? ` Reviews of this candidate: ${taskState.reviewsForCandidate}.` : '') + (t.pr ? ` · Pull request: ${t.pr.url}` : '') + (t.approval ? ` · ✓ Approved ${short(t.approval.sha)}` : '');
   const pp = t.pendingPatch;
