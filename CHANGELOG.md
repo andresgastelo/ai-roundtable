@@ -2,6 +2,11 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.13 — 2026-12-31
+- **Your AI team moved to a panel on the right,** so the chat has the full width. Each AI shows its model and its role buttons (💬 replies, 👂 listens, 🔍 reviews, ✕ off) on their own row. Drag up and down to change who speaks first (or Alt+↑/↓).
+- **Put it away, bring it back:** "Hide ⟩" puts the panel away; a "👥 Your AI team" tab on the right edge brings it back. omniAI remembers your choice. On small screens it starts hidden and opens over the chat.
+- **Fixed: reviewers failed during Implement in a project task.** With an AI set to 🔍 Reviews, omniAI ran a review right after the implementer's turn, and the reviewers got "Only the implementer works during Implement". In a task, reviewing is step 3: omniAI now says "<AI> will review when you move the task to 3 Review" instead of failing.
+
 ## 0.8.12 — 2026-12-31
 - **New team icons.** The two-letter badges (Ge, AG, Cl, Mu…) are replaced by omniAI's own icons, each in its AI's familiar colours: ChatGPT a conversation, Gemini the twins sign, Antigravity a lift-off from orbit, Claude a pen nib, Muse a spiral of inspiration, Ollama a computer (it runs on yours). Extra accounts show their first letter on the icon. These are original designs, not the companies' logos.
 

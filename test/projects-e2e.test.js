@@ -54,9 +54,14 @@ test('Plan → Implement (ChatGPT only) → Review (others, read-only) → appro
   await page.waitForTimeout(300);
   await page.locator('#tbPhases button', { hasText: 'Implement' }).click();
   await page.waitForFunction(() => /Only the implementer works/.test(document.querySelector('#tbHelp').textContent));
+  // Claude set to 🔍 Reviews (found live: reviewers then failed with "Only the implementer works during Implement").
+  await page.click('.member[data-id=claude] .seg button[title^="Reviews"]');
   await say('Please EDIT:hello.txt:hello there');
   const names = await page.locator('.round').last().locator('.msg .name').allInnerTexts();
   assert.deepStrictEqual(names, ['ChatGPT']);
+  const log = await page.locator('#log').innerText();
+  assert.doesNotMatch(log, /Only the implementer \(/, 'reviewers do not fail during Implement');
+  assert.match(log, /Claude will review when you move the task to 3 Review/);
   await page.waitForFunction(() => /1 changed file/.test(document.querySelector('#tbFiles').textContent));
   // Review: one clean candidate; the others review it.
   await page.locator('#tbPhases button', { hasText: 'Review' }).click();

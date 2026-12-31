@@ -54,6 +54,27 @@
   .col { flex:1; display:flex; flex-direction:column; min-width:0; background:radial-gradient(1200px 600px at 70% -10%, rgba(124,108,255,.10), transparent 60%), var(--bg); }
   .topbar { padding:14px 22px 12px; border-bottom:1px solid var(--line); display:flex; flex-direction:column; gap:12px; }
   .teamrow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  /* Your AI team: a panel on the right, so the chat keeps its width. Hidden (👥 button) by choice or on narrow screens. */
+  .teampanel { width:290px; flex:none; background:var(--bg2); border-left:1px solid var(--line); display:flex; flex-direction:column; gap:10px; padding:16px 12px; overflow-y:auto; }
+  .teampanel .tphead { display:flex; align-items:center; justify-content:space-between; font-weight:700; font-size:14px; }
+  .teampanel .tphint { line-height:1.4; }
+  .teamlist { display:flex; flex-direction:column; gap:8px; }
+  .teampanel .member { padding:8px 8px 8px 10px; flex-wrap:wrap; }
+  .teampanel .member > div:nth-child(2) { flex:1; min-width:0; }
+  .teampanel .member .st { display:block; font-size:11.5px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .teampanel .member .avatar { width:32px; height:32px; border-radius:10px; }
+  .teampanel .member .seg { flex-basis:100%; display:flex; justify-content:space-between; margin-top:6px; }
+  .teampanel .member .seg button { flex:1; }
+  .teampanel .member.drop-before { box-shadow:0 -3px 0 var(--accent2); } .teampanel .member.drop-after { box-shadow:0 3px 0 var(--accent2); }
+  body.team-hidden .teampanel { display:none; }
+  #teamShow { display:none; position:fixed; right:0; top:50%; transform:translateY(-50%); z-index:40; writing-mode:vertical-rl; padding:14px 8px;
+    border-radius:12px 0 0 12px; border:1px solid var(--line); border-right:none; background:var(--panel2); color:var(--text); font-weight:600; font-size:13px;
+    box-shadow:-4px 0 16px rgba(0,0,0,.35); cursor:pointer; }
+  #teamShow:hover { background:var(--accent); color:#fff; }
+  body.team-hidden #teamShow { display:block; }
+  @media (max-width: 1100px) {
+    .teampanel { position:fixed; right:0; top:0; bottom:0; z-index:50; box-shadow:-8px 0 24px rgba(0,0,0,.4); }
+  }
   .teamlabel { font-size:12px; color:var(--muted); margin-right:4px; }
   .member { display:flex; align-items:center; gap:8px; padding:4px 4px 4px 6px; background:var(--panel); border:1px solid var(--line); border-radius:14px; transition:opacity .2s, border-color .2s; }
   .member.listen { border-style:dashed; }
@@ -271,7 +292,6 @@
 
 <div class="col">
   <div class="topbar">
-    <div class="teamrow"><span class="teamlabel">Your AI team</span><div id="team" style="display:contents"></div></div>
     <div class="optrow">
       <label title="Take turns: each AI reads the answers before it. All at once: faster, they answer independently.">How they answer
         <select id="mode">
@@ -299,7 +319,6 @@
       <label title="On the last round, the last AI in the speaking order sums up the discussion into one answer">
         <input type="checkbox" id="consolidate"> ★ Last one sums up
       </label>
-      <span class="small muted" id="orderHint" title="Drag the AIs at the top (or select one and press Alt+← / Alt+→) to change who speaks first. Saved for this chat.">↔ Drag the AIs to change who speaks first</span>
       <label title="Let the AIs read and edit files in your project folder (set it in Settings)">
         <span class="switch"><input type="checkbox" id="work" aria-label="Work mode"><span></span></span>
         <span id="workLabel">🛠 Work mode</span>
@@ -331,6 +350,13 @@
     <div class="who-replies" id="whoReplies"></div>
   </div>
 </div>
+
+<button type="button" id="teamShow" title="Show your AI team (who replies, listens, reviews, and in what order)">⟨ 👥 Your AI team</button>
+<aside id="teamPanel" class="teampanel" aria-label="Your AI team">
+  <div class="tphead"><span>Your AI team</span><button type="button" id="teamHide" class="ghost small" title="Put the team panel away (the 👥 tab on the right brings it back)">Hide ⟩</button></div>
+  <div class="small muted tphint">Drag to change who speaks first. Each AI: 💬 replies · 👂 listens · 🔍 reviews · ✕ off.</div>
+  <div id="team" class="teamlist"></div>
+</aside>
 
 <div class="usagetip" id="usageTip" role="tooltip"></div>
 <dialog id="setup">
@@ -515,7 +541,7 @@
   <div class="tips">
     <b>Tips</b><br>
     • Type <code>@claude</code>, <code>@chatgpt</code>, <code>@gemini</code>, <code>@antigravity</code> or <code>@muse</code> to ask only those AIs. Everyone else keeps listening.<br>
-    • Use 👂 at the top to keep an AI in the conversation without it replying.
+    • Use 👂 in Your AI team to keep an AI in the conversation without it replying.
   </div>
   <div class="dlgfoot">
     <button id="diag" type="button">📋 Copy diagnostics</button>
@@ -526,7 +552,7 @@
 <script src="/lib.js"></script>
 <script>
 const BASE_ORDER = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse', 'ollama'];
-// Who speaks first, by default. Each chat (room) keeps its own order; drag the AIs at the top to change it.
+// Who speaks first, by default. Each chat (room) keeps its own order; drag the AIs in the team panel to change it.
 const DEFAULT_SPEAKING = ['chatgpt', 'gemini', 'antigravity', 'claude', 'muse', 'ollama'];
 let ORDER = BASE_ORDER.slice(); // main AIs, each followed by its extra accounts (e.g. claude:brother)
 const SHORT = { claude: 'Cl', chatgpt: 'GPT', gemini: 'Ge', antigravity: 'AG', muse: 'Mu', ollama: 'Ol' };
@@ -647,19 +673,20 @@ function renderTeam() {
       const pos = present().indexOf(id);
       if (pos >= 0) { const n = document.createElement('span'); n.className = 'pos'; n.textContent = pos + 1; n.title = `Speaks ${['first', 'second', 'third'][pos] || '#' + (pos + 1)}`; m.querySelector('.avatar').appendChild(n); }
       m.draggable = true; m.tabIndex = 0;
-      m.setAttribute('aria-label', `${p.label}, speaks ${pos >= 0 ? 'number ' + (pos + 1) : 'not at all'}. Alt+Left or Alt+Right moves it.`);
+      m.setAttribute('aria-label', `${p.label}, speaks ${pos >= 0 ? 'number ' + (pos + 1) : 'not at all'}. Alt+Up or Alt+Down moves it.`);
       m.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/omni-member', id); e.dataTransfer.effectAllowed = 'move'; m.classList.add('dragging'); });
       m.addEventListener('dragend', () => { m.classList.remove('dragging'); document.querySelectorAll('.drop-before,.drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after')); });
-      const side = (e) => { const b = m.getBoundingClientRect(); return e.clientX > b.left + b.width / 2; };
+      const side = (e) => { const b = m.getBoundingClientRect(); return e.clientY > b.top + b.height / 2; }; // the team list is vertical
       m.addEventListener('dragover', (e) => { if (![...e.dataTransfer.types].includes('text/omni-member')) return; e.preventDefault(); const a = side(e); m.classList.toggle('drop-after', a); m.classList.toggle('drop-before', !a); });
       m.addEventListener('dragleave', () => m.classList.remove('drop-before', 'drop-after'));
       m.addEventListener('drop', (e) => { const from = e.dataTransfer.getData('text/omni-member'); if (!from) return; e.preventDefault(); if (from !== id) moveMember(from, id, side(e)); });
       m.addEventListener('keydown', (e) => {
-        if (!e.altKey || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target !== m) return;
+        if (!e.altKey || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) || e.target !== m) return;
         e.preventDefault();
-        const i = ORDER.indexOf(id), j = i + (e.key === 'ArrowLeft' ? -1 : 1);
+        const later = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+        const i = ORDER.indexOf(id), j = i + (later ? 1 : -1);
         if (j < 0 || j >= ORDER.length) return;
-        moveMember(id, ORDER[j], e.key === 'ArrowRight');
+        moveMember(id, ORDER[j], later);
         document.querySelector(`.member[data-id="${CSS.escape(id)}"]`)?.focus();
       });
     }
@@ -808,7 +835,7 @@ function renderWelcome() {
     <p>Ask once. Your AI team answers, sees each other's replies, and can discuss until you get the best answer.</p>
     <div class="steps">
       <div class="step"><div class="n">1</div><b>Connect your AIs</b><p>Sign in with the accounts you already pay for. No API keys.</p></div>
-      <div class="step"><div class="n">2</div><b>Choose who replies</b><p>At the top: 💬 replies, 🔍 reviews the others, 👂 listens quietly, ✕ off.</p></div>
+      <div class="step"><div class="n">2</div><b>Choose who replies</b><p>In Your AI team (right): 💬 replies, 🔍 reviews the others, 👂 listens quietly, ✕ off.</p></div>
       <div class="step"><div class="n">3</div><b>Ask, or build together</b><p>Chat, or press 🚀 Build as a team to have them make a game or app together.</p></div>
     </div>
     <div class="examples"></div>`;
@@ -1191,7 +1218,7 @@ async function sendMessage(msg, files = []) {
   signInSkip.clear();
   const mentioned = omni.parseMentions(msg, mentionNames()).filter((id) => connected().includes(id));
   const offMentioned = mentioned.filter((id) => roleOf(id) === 'off');
-  if (offMentioned.length) alert(`${offMentioned.map(label).join(', ')} ${offMentioned.length > 1 ? 'are' : 'is'} Off. Set ${offMentioned.length > 1 ? 'them' : 'it'} to 💬 or 👂 at the top to include ${offMentioned.length > 1 ? 'them' : 'it'}.`);
+  if (offMentioned.length) alert(`${offMentioned.map(label).join(', ')} ${offMentioned.length > 1 ? 'are' : 'is'} Off. Set ${offMentioned.length > 1 ? 'them' : 'it'} to 💬 or 👂 in Your AI team (right) to include ${offMentioned.length > 1 ? 'them' : 'it'}.`);
   let ids = ordered(mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers());
   // Projects mode: Implement has one driver (the implementer); Review is everyone else, in speaking order.
   if (taskOf() && taskState) {
@@ -1222,7 +1249,7 @@ async function sendMessage(msg, files = []) {
       }
     }
   }
-  if (!ids.length) return alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one at the top, or @mention one.');
+  if (!ids.length) return alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one in Your AI team (right), or @mention one.');
   const listening = present().filter((id) => !ids.includes(id));
   await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}) });
   if (ids.length > 1 && taskState?.task.phase !== 'implement') {
@@ -1242,6 +1269,16 @@ async function sendMessage(msg, files = []) {
     }
   }
   const revs = reviewers().filter((id) => !ids.includes(id));
+  // In a project task, reviewing is the task's own Review step (tied to the exact candidate commit). During Implement
+  // the server lets only the implementer work, so the 🔍 reviewers wait and are pointed to step 3 instead of failing.
+  if (taskOf() && taskState) {
+    if (revs.length && taskState.task.phase === 'implement' && !stopRequested) {
+      const n = `🔍 ${revs.map(label).join(', ')} will review when you move the task to 3 Review (it makes one clean commit for them to check).`;
+      const last = current()?.history?.at(-1); if (last) { (last.notes ||= []).push(n); saveChats(); }
+      divider($('log').lastElementChild, n);
+    }
+    return;
+  }
   if (revs.length && !stopRequested) await reviewRound(revs, ids, chatRoundsSince(ids));
 }
 // Rounds of this turn (to find the commits the builders made).
@@ -2235,6 +2272,16 @@ function showUpdateProblem(text) {
   box.classList.add('show');
   box.innerHTML = '<span>⚠️ </span><span class="small" id="updProblem"></span> <a target="_blank" class="small" href="https://github.com/andresgastelo/ai-roundtable#windows-recommended-the-nodejs-install">How to install omniAI with Smart App Control on</a>';
   $('updProblem').textContent = text;
+}
+
+// Your AI team panel (right side): remembered open/closed; starts closed on narrow screens.
+{
+  const saved = localStorage.getItem('omniTeamPanel');
+  const hidden = saved ? saved === 'hidden' : window.innerWidth <= 1100;
+  document.body.classList.toggle('team-hidden', hidden);
+  const set = (h) => { document.body.classList.toggle('team-hidden', h); localStorage.setItem('omniTeamPanel', h ? 'hidden' : 'shown'); };
+  $('teamHide').onclick = () => set(true);
+  $('teamShow').onclick = () => set(false);
 }
 
 // One omniAI tab at a time: two tabs would overwrite each other's chats. The newest tab wins; older tabs

@@ -469,3 +469,23 @@ test('one omniAI tab at a time: an older tab covers itself and can take over aga
     await p1.waitForSelector('#otherTab', { state: 'hidden', timeout: 5000 });
   } finally { await ctx.close(); }
 });
+
+test('Your AI team panel: on the right, can be put away and brought back, remembered', { skip }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 760 } });
+  const p = await ctx.newPage();
+  try {
+    await p.goto(`http://localhost:${PORT}/`);
+    await p.waitForSelector('#teamPanel .member');
+    const panel = await p.locator('#teamPanel').boundingBox();
+    assert.ok(panel.x > 900, 'the team panel is on the right');
+    assert.strictEqual(await p.isVisible('#teamShow'), false);
+    await p.click('#teamHide');
+    assert.strictEqual(await p.isVisible('#teamPanel'), false);
+    assert.strictEqual(await p.isVisible('#teamShow'), true);
+    await p.reload();
+    assert.strictEqual(await p.isVisible('#teamPanel'), false, 'remembered after reload');
+    await p.click('#teamShow');
+    assert.strictEqual(await p.isVisible('#teamPanel'), true);
+    assert.strictEqual(await p.isVisible('#teamShow'), false);
+  } finally { await ctx.close(); }
+});
