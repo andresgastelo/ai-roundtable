@@ -265,3 +265,6 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Did: test/cli-compat.js (reads --help; fails with the missing option names; checked it fails on a fake app); publish.yml runs it with the newest apps on ubuntu (build) and windows-latest (windows-install-check). Windows Claude install: PowerShell installer || npm package fallback.
 - Not verifiable here: Claude Code sign-in/replies on the owner's PC (no plan).
 - One full-suite run failed 1 test once while a live omniAI test server of mine was still running locally; 4 reruns 110/110. Treated as a local clash, watching for it.
+
+## 2026-12-31 — v0.8.12: team icons (Claude, cloud session)
+- Owner: replace the "Ge AG Cl Mu" badges with mock-up logos that look similar to the real ones. Did original icons instead (each AI's colour family + an original symbol), because close look-alikes of OpenAI/Google/Anthropic/Meta marks in a public app are a trademark risk; explained to the owner. `ICONS`, `iconSvg`, `avatarHtml` in index.html; gradients `--g-<id>`; extra-account letter badge `.acct`. Screenshots (team row, Connect AIs) sent to the owner.

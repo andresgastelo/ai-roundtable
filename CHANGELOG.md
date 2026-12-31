@@ -2,6 +2,9 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.12 — 2026-12-31
+- **New team icons.** The two-letter badges (Ge, AG, Cl, Mu…) are replaced by omniAI's own icons, each in its AI's familiar colours: ChatGPT a conversation, Gemini the twins sign, Antigravity a lift-off from orbit, Claude a pen nib, Muse a spiral of inspiration, Ollama a computer (it runs on yours). Extra accounts show their first letter on the icon. These are original designs, not the companies' logos.
+
 ## 0.8.11 — 2026-12-31
 **Codex (ChatGPT) and Claude Code: kept working as their apps change.**
 - **Checked against the newest apps before every release.** Each release now installs the newest Claude Code and Codex on Linux and Windows and checks that every option omniAI gives them still exists, along with their sign-in commands. If OpenAI or Anthropic changes one, the release stops and says which option, instead of your AI going quiet. Checked today: Claude Code 2.1.358 and Codex 0.180.0, all options present.
