@@ -4,7 +4,12 @@ omniAI's Windows program (`omniAI-windows.exe`) is to be signed so that Windows 
 
 **Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).** _(Applies once SignPath Foundation has approved this project; until then releases are unsigned and the recommended Windows install is the Node.js install, see README.)_
 
-**Maintainers, turning signing on:** add the repository secrets `SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID` (Settings → Secrets and variables → Actions). The next "Publish release" run signs `omniAI-windows.exe`. Project slug `omniAI` and policy `release-signing` are assumed; set the repository variables `SIGNPATH_PROJECT_SLUG` / `SIGNPATH_POLICY_SLUG` if SignPath gives other names.
+**Maintainers, turning signing on (after SignPath approves):**
+1. The owner adds the repository secrets `SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID` (Settings → Secrets and variables → Actions). Nothing changes yet.
+2. A maintainer sets `"signing": true` in `.github/signing.json` and publishes. That release's `omniAI-windows.exe` is signed and its signature is checked on Windows before it is published. If the switch is on but the secrets are missing, the release stops: it never quietly ships unsigned.
+3. After the signed program passes a Smart App Control ON test on a real Windows 11 PC (fresh install and update), set `"signedExeIsPrimary": true`: release notes then recommend the .exe first, with the Node.js install as the other way.
+
+Project slug `omniAI` and policy `release-signing` are assumed; set the repository variables `SIGNPATH_PROJECT_SLUG` / `SIGNPATH_POLICY_SLUG` if SignPath gives other names.
 
 ## What is signed
 - Only release builds of `omniAI-windows.exe`, built by the **Publish release** GitHub Actions workflow (`.github/workflows/publish.yml`) from the source code in this repository (`andresgastelo/ai-roundtable`, branch `main`).

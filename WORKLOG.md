@@ -231,3 +231,9 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - README / START-HERE.txt / FEATURES / CODE_SIGNING_POLICY / ENGINEERING_STANDARDS / HANDOFF updated.
 - Verified: npm test 98/98; `node test/install-check.js` 5/5 on Linux (fresh install + shortcut start, broken update refused, good update same port with data and old version kept, never-starting update rolled back). Windows run: in the publish workflow.
 - **Not verifiable in CI:** Smart App Control (GitHub's Windows runners don't run it). Needs the person's Windows 11 PC with SAC on: fresh Node.js install, update, chats still there.
+
+## 2026-12-31 — v0.8.7: code signing on/off switch (Claude, cloud session)
+- Owner's standing order: ship small versions continuously; Node.js install stays the official Windows path until signing lands; SignPath wired behind secrets + a switch, disabled; on approval the owner adds the token, Claude flips the switch, the next release is signed, Smart App Control ON test (fresh + update), then the signed exe becomes the primary download.
+- Workflows: all green before starting (last failures were 26a04ec, fixed in 8c41a7f).
+- Did: `.github/signing.json` (`signing: false`, `signedExeIsPrimary: false`); `scripts/release-config.js` reads the switch and whether the two secrets exist (switch on + secrets missing stops the release); `scripts/release-notes.js` writes the notes (Node.js first + exe labelled, or signed exe first once `signedExeIsPrimary`); publish.yml uses both (`--notes-file`). CODE_SIGNING_POLICY.md has the 3 steps.
+- Verified: `test/release-config.test.js` (6 tests: off even with secrets, on + secrets, on without secrets fails, switch file valid, both note orders, real CHANGELOG section); full suite below in the commit/report.

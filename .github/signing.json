@@ -1,0 +1,5 @@
+{
+  "signing": false,
+  "signedExeIsPrimary": false,
+  "_help": "signing: true = every release signs omniAI-windows.exe with SignPath (needs the secrets SIGNPATH_API_TOKEN and SIGNPATH_ORGANIZATION_ID; the release stops if they are missing). signedExeIsPrimary: true = release notes recommend the signed .exe first (only after it passed a Smart App Control ON test on a real PC). See CODE_SIGNING_POLICY.md."
+}

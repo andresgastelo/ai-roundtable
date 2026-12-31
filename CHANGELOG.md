@@ -2,6 +2,11 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.7 — 2026-12-31
+- **Code signing has an on/off switch, and it is off.** Signing now starts only when a maintainer flips the switch in `.github/signing.json` after SignPath approves the project, even if the secrets are already in GitHub. If the switch is on but the secrets are missing, the release stops instead of quietly publishing an unsigned program.
+- **A second switch decides which Windows download is recommended.** The signed .exe becomes the first choice only after it passes a Smart App Control ON test on a real PC. Until then the Node.js install stays first, and the .exe is labelled "Smart App Control may block it".
+- Release notes are now written by a tested script (`scripts/release-notes.js`) instead of shell text.
+
 ## 0.8.6 — 2026-12-31
 **New official way to install on Windows: the Node.js install. It works with Smart App Control on.**
 - **One line in Command Prompt** (or double-click `omniAI-install.cmd` from the release): installs Node.js if you don't have it (official and signed, via winget), downloads omniAI, makes an **omniAI** shortcut on your desktop and in the Start menu, starts omniAI and opens your browser. It only runs programs Windows already trusts, so you never have to turn Smart App Control off. See README / START-HERE.txt.
