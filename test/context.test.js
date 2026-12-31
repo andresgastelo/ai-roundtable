@@ -135,3 +135,12 @@ test('--version prints the version and quits (the updater uses it to prove a new
   const out = require('node:child_process').execFileSync(process.execPath, [require('node:path').join(__dirname, '..', 'server.js'), '--version'], { encoding: 'utf8', timeout: 20000, env: { ...process.env, OPEN_BROWSER: '0' } });
   assert.strictEqual(out.trim(), require('../package.json').version);
 });
+
+test('diagnostics are safe to paste in a public bug report', () => {
+  const { shareable } = require('../server.js');
+  const os = require('node:os');
+  const t = shareable(`start ${os.homedir()}/projects/x token=abcdef123456 ghp_${'a'.repeat(36)} sk-ant-${'b'.repeat(20)}`);
+  assert.ok(!t.includes(os.homedir()));
+  assert.match(t, /~\/projects\/x/);
+  assert.doesNotMatch(t, /abcdef123456|ghp_a|sk-ant-b/);
+});

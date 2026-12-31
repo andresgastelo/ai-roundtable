@@ -304,6 +304,17 @@ function modeOf(id) {
 // --- Creative tools the AIs can use in Work mode: Meshy (3D assets), Blender, Unreal Engine ---
 // Each is found on this computer; the AIs run them from the project folder like any other command.
 // Overrides: MESHY_CLI, BLENDER_PATH, UNREAL_EDITOR_PATH (full path to UnrealEditor-Cmd / UnrealEditor).
+// Text that is safe to paste in a public bug report: no home folder, no user name, nothing that looks like a key or token.
+function shareable(text) {
+  let t = String(text || '');
+  const home = os.homedir();
+  const user = (() => { try { return os.userInfo().username; } catch { return ''; } })();
+  for (const h of [home, home.replace(/\\/g, '/')]) if (h && h.length > 3) t = t.split(h).join('~');
+  if (user && user.length > 2) t = t.replace(new RegExp(user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '<user>');
+  return t
+    .replace(/\b(sk-(?:ant-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[abpr]-[A-Za-z0-9-]{10,})\b/g, '<hidden>')
+    .replace(/((?:api[_-]?key|token|secret|password|authorization)["'\s:=]+)[^\s"',]{6,}/gi, '$1<hidden>');
+}
 function removeQuietly(p) {
   try { fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   catch { setTimeout(() => { try { fs.rmSync(p, { recursive: true, force: true }); } catch {} }, 30000).unref(); }
@@ -1606,6 +1617,7 @@ const server = http
       if (req.method === 'GET' && req.url === '/api/diagnostics') {
         let logTail = '';
         try { logTail = fs.readFileSync(LOG_FILE, 'utf8').split('\n').slice(-30).join('\n'); } catch {}
+        logTail = shareable(logTail); // people paste this in public bug reports: hide their folders, user name and anything key-like
         const ais = Object.fromEntries(Object.keys(PROVIDERS).map((id) => [id, modeOf(id) || 'not connected']));
         for (const a of loadAccounts()) ais[a.id] = 'extra account';
         return send(res, 200, { version: VERSION, platform: `${process.platform} ${process.arch}`, packaged: PACKAGED, node: process.version, ais, logTail });
@@ -1920,4 +1932,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED) start(Number(PORT));
 
-module.exports = { buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide };
+module.exports = { shareable, buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide };

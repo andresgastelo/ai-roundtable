@@ -2,7 +2,31 @@
 
 ![omniAI](docs/screenshot.png)
 
-One group chat with Claude, ChatGPT, Gemini, Antigravity and Muse. You type once and all of them answer. Every AI sees everything you type and everything the others say, and they can reply to each other. No API keys needed: it uses your own accounts.
+**Your AI team in one chat.** Ask once and ChatGPT, Claude, Gemini, Antigravity, Muse and free local models (Ollama) all answer. They see each other's replies, discuss, correct each other, and can even build software together with your approval. **No API keys:** omniAI uses the AI accounts you already pay for, through each company's official app. Free and open source (GPL-3.0).
+
+[⬇ Download](https://github.com/andresgastelo/ai-roundtable/releases/latest) · [What it can do](FEATURES.md) · [Contribute](CONTRIBUTING.md) · [Discussions](https://github.com/andresgastelo/ai-roundtable/discussions)
+
+### Who it's for
+- **Professionals and businesses:** get a second, third and fourth opinion at once on a contract, a plan, a spreadsheet or code, and one combined answer at the end.
+- **Students:** compare explanations, check answers, and attach your PDFs, slides and documents.
+- **Builders and teams:** give a task to the team. One AI writes the change in its own copy of your GitHub project, the others review it, tests run, and only your click opens the pull request.
+- **Creators:** the AIs can drive Meshy, Blender and Unreal Engine to make 3D assets and games.
+
+### Highlights
+- Any mix of AIs, in the speaking order you drag; discussion rounds that stop when everyone agrees; a sum-up at the end.
+- Files: pictures, PDFs, Word, Excel and PowerPoint go to the AIs that can read them.
+- 🤖 Agents (research and make files), 🛠 Work mode (edit your folder), 📁 Projects (GitHub branches, reviews, pull requests).
+- Pauses when an AI hits its usage limit and continues by itself; ■ Stop really stops.
+- Runs on your computer. No omniAI servers, no tracking.
+
+### Help make it better
+omniAI is built by its users, and AI assistants are welcome contributors too. [Report a bug](https://github.com/andresgastelo/ai-roundtable/issues/new?template=bug_report.yml), [suggest a feature](https://github.com/andresgastelo/ai-roundtable/issues/new?template=feature_request.yml), share what you made in [Discussions](https://github.com/andresgastelo/ai-roundtable/discussions), or send a pull request ([how](CONTRIBUTING.md)). ⭐ Star the repo if it helps you: it helps others find it.
+
+### Roadmap
+- Browse GitHub issues and pull requests from the chat and turn them into tasks; merge and clean up from omniAI.
+- Signed Windows program (free signing through SignPath, pending approval) and signed Mac app.
+- More AIs and local models; translations of the interface.
+- Ideas welcome: [open a feature request](https://github.com/andresgastelo/ai-roundtable/issues/new?template=feature_request.yml).
 
 ## Download and run (no coding needed)
 

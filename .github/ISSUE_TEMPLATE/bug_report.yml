@@ -1,0 +1,34 @@
+name: 🐞 Bug report
+description: Something in omniAI doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks! Please don't include passwords, API keys or private messages."
+  - type: input
+    id: version
+    attributes: { label: omniAI version, description: "Top left of the app, e.g. 0.8.4", placeholder: "0.8.4" }
+    validations: { required: true }
+  - type: dropdown
+    id: os
+    attributes:
+      label: Computer
+      options: [Windows 11, Windows 10, Mac (Apple chip), Mac (Intel), Linux, Other]
+    validations: { required: true }
+  - type: dropdown
+    id: how
+    attributes:
+      label: How you run omniAI
+      options: [The downloaded program, From source with Node.js]
+  - type: checkboxes
+    id: ais
+    attributes:
+      label: AIs involved
+      options: [{ label: ChatGPT }, { label: Claude }, { label: Gemini }, { label: Antigravity }, { label: Muse }, { label: Ollama }]
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "Steps to make it happen, what you expected, and what you saw (exact error text helps)." }
+    validations: { required: true }
+  - type: textarea
+    id: diag
+    attributes: { label: Diagnostics, description: "Optional: ⚙️ Settings → Copy diagnostics, then paste here. Screenshots welcome.", render: text }

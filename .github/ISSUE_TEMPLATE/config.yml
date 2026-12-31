@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Questions and ideas (Discussions)
+    url: https://github.com/andresgastelo/ai-roundtable/discussions
+    about: Ask how to do something, share what you built, or discuss ideas.
+  - name: 🔒 Security problem
+    url: https://github.com/andresgastelo/ai-roundtable/security/advisories/new
+    about: Report privately. Please don't open a public issue.

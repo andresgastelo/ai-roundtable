@@ -2,6 +2,10 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.5 — 2026-12-31
+- **Open to the community:** CONTRIBUTING.md (how to help, run from source, rules, using AI to contribute), Code of Conduct (Contributor Covenant 2.1), SECURITY.md (private reports), bug report and feature request forms, a pull request checklist, and a new README front page (who it's for, highlights, roadmap).
+- **Copy diagnostics is safe to paste in public bug reports:** your home folder, user name and anything that looks like a key or token are hidden.
+
 ## 0.8.4 — 2026-12-31
 - **omniAI is now open source under the GNU GPL v3.0** (LICENSE). This makes it eligible for free code signing from SignPath Foundation.
 - **Code signing prepared:** CODE_SIGNING_POLICY.md, and the Publish release workflow signs the Windows program with SignPath as soon as the project is approved and connected (until then, releases stay unsigned as before). A signed program is checked (valid signature) and must pass the Windows update safety check before it is published.
