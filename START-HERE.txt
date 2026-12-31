@@ -1,0 +1,23 @@
+omniAI - one chat with Claude, ChatGPT, Gemini and Muse
+
+1. Install the AI apps you want, and sign in to each once (uses your own accounts, no API keys):
+   - Install Node.js from https://nodejs.org (needed for the installs below)
+   - In a terminal (Mac: Terminal app. Windows: PowerShell), run:
+       npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
+   - Sign in, one time each:
+       claude        (sign in, then type /exit)
+       codex login   (choose "Sign in with ChatGPT")
+       gemini        (choose "Sign in with Google", then type /quit)
+   - Muse (optional): see "Muse" in the README on GitHub.
+
+2. Start omniAI:
+   - Windows: double-click omniAI-windows.exe
+       If "Windows protected your PC" appears: click "More info", then "Run anyway".
+   - Mac: right-click (or Control-click) the omniAI file, choose "Open", then "Open" again.
+       (Needed once, because the app is not from the App Store.)
+       If it still won't open: System Settings > Privacy & Security > "Open Anyway".
+
+3. Your browser opens omniAI automatically. A black window also opens and shows which AIs are
+   connected. Keep it open while you chat; close it to quit.
+
+Optional settings go in a file named .env in the same folder as omniAI (see .env.example on GitHub).

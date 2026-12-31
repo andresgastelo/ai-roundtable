@@ -1,0 +1,29 @@
+name: Build omniAI programs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun build.js
+      - name: Zip each program with the start guide
+        run: |
+          cd dist
+          cp ../.env.example env.example.txt
+          for f in omniAI-windows.exe omniAI-mac-apple-silicon omniAI-mac-intel omniAI-linux; do
+            zip -9 "${f%.exe}.zip" "$f" ../START-HERE.txt env.example.txt -j
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: omniAI-windows, path: dist/omniAI-windows.zip }
+      - uses: actions/upload-artifact@v4
+        with: { name: omniAI-mac-apple-silicon, path: dist/omniAI-mac-apple-silicon.zip }
+      - uses: actions/upload-artifact@v4
+        with: { name: omniAI-mac-intel, path: dist/omniAI-mac-intel.zip }
+      - uses: actions/upload-artifact@v4
+        with: { name: omniAI-linux, path: dist/omniAI-linux.zip }

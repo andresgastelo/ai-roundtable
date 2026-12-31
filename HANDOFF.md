@@ -16,8 +16,10 @@ omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answ
 - **API mode:** code for the Anthropic, OpenAI, Gemini and Meta Model APIs exists but has **never been run with real keys**.
 - **Muse:** via Meta's Muse Code CLI (Meta developer account sign-in). Its one-shot flags could not be verified (docs were blocked on the build network), so the command is set by the user in `.env` as `MUSE_CLI_COMMAND` (prompt on stdin, reply on stdout). Plumbing was tested with a stand-in. API key also possible. The default model `muse-spark-1.1` is from Meta's docs; other sources list newer IDs. Confirm it in the Meta dashboard.
 
+- **Packaged programs:** `bun build.js` builds single-file programs for Windows, macOS (Apple chip and Intel) and Linux into `dist/`. The page is built in, `.env` is read from next to the program, the browser opens on start, and a free port is picked. The Linux build was tested (browser test plus a real Claude reply); the Windows and Mac builds have **not** been run on real machines. `.github/workflows/build.yml` rebuilds them on every push to main as downloadable Actions artifacts (this session may not create GitHub Releases). The programs are unsigned, so Windows SmartScreen and macOS Gatekeeper will warn (see START-HERE.txt).
+
 ## Next steps
-1. The person signs in to the CLIs (Claude Code, Codex, Gemini CLI, and Muse Code if they have it) on their computer and runs omniAI (see README, Option A). Fix whatever breaks on the first real run.
+1. The person (home after 5 p.m. on 2026-12-31) downloads the program for their computer, signs in to the CLIs (Claude Code, Codex, Gemini CLI, and Muse Code if they have it) on their computer and runs omniAI (see README, Option A). Fix whatever breaks on the first real run.
 2. Check that the real output from Codex, Gemini and Muse Code is clean, with no extra log text in the reply. Confirm Muse Code's one-shot flag and update README/.env.example.
 3. Check that discussion rounds stay useful (they don't just agree or repeat); tune the `DISCUSS` text if needed.
 4. Optional: decide whether to rename the GitHub repo from `ai-roundtable` to `omniAI` (asked, not yet answered).

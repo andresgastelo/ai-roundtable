@@ -37,3 +37,13 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Open:
   - Muse Code's real one-shot flag is unverified; its docs were blocked on this network.
   - No real signed-in run of Codex, Gemini or Muse yet.
+
+## 2026-12-31 — Claude — package as a program to download
+- Asked: "make this into an executable for me to run on my computer"; they can test after 5 p.m.
+- Did:
+  - Added build.js (Bun --compile) building Windows, Mac (Apple chip and Intel) and Linux programs.
+  - server.js: the page is built in when packaged, .env is read next to the program, the browser opens automatically, a free port is picked, the console shows each AI's connection status, and common CLI folders are added to PATH.
+  - Added START-HERE.txt and a GitHub Actions workflow that rebuilds and uploads the zips on every push.
+  - Creating a GitHub Release was refused for this session type, so the zips were also sent to the person directly in the chat.
+- Verified: the Linux program, run from its own folder with .env beside it, passed the browser test with stand-in AIs and returned a real Claude reply.
+- Open: the Windows and Mac programs are untested on real machines, and unsigned (expect security warnings). The first Actions run needs checking.

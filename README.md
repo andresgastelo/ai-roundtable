@@ -2,6 +2,14 @@
 
 One group chat with Claude, ChatGPT, Gemini and Muse (Meta). You type once and all of them answer. Every AI sees everything you type and everything the others say, and they can reply to each other. No API keys needed: it uses your own accounts.
 
+## Download and run (no coding needed)
+
+Ready-made programs for Windows, Mac and Linux are built automatically on every update.
+On GitHub, open **Actions**, then the latest green **Build omniAI programs** run, and under **Artifacts** download the one for your computer.
+Unzip it and follow `START-HERE.txt`.
+
+To build them yourself: install [Bun](https://bun.sh), then run `bun build.js` (output in `dist/`).
+
 ## Setup
 
 You can connect each AI in one of two ways. You can mix them.
