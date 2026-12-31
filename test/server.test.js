@@ -216,9 +216,9 @@ test('a usage-limit error comes back as "paused, try again at" instead of a plai
 test('Gemini Neon chosen in the Gemini picker runs through Antigravity', { skip }, async () => {
   const r = await (await post('/api/reply', { provider: 'gemini', message: 'hi', model: 'agy:gemini-4-neon-xhigh', sameRoundReplies: { claude: 'A' } })).json();
   assert.strictEqual(r.text, 'agy saw 1 other replies');
-  assert.strictEqual(fs.readFileSync(path.join(home, 'agy.args'), 'utf8').trim(), 'model=gemini-4-neon-xhigh');
+  assert.strictEqual(fs.readFileSync(path.join(home, 'agy.args'), 'utf8').trim().split('|').pop(), 'model=gemini-4-neon-xhigh');
   await post('/api/reply', { provider: 'antigravity', message: 'hi', model: 'gemini-4-neon-low' });
-  assert.strictEqual(fs.readFileSync(path.join(home, 'agy.args'), 'utf8').trim(), 'model=gemini-4-neon-low');
+  assert.strictEqual(fs.readFileSync(path.join(home, 'agy.args'), 'utf8').trim().split('|').pop(), 'model=gemini-4-neon-low');
 });
 
 test('git collaboration: each AI commits under its own name; history, link and push are reported', { skip }, async () => {
@@ -388,4 +388,47 @@ test('agentic chat: the AI works in the chat\'s own folder with its tools; Word/
   r = await post('/api/reply', { provider: 'claude', message: 'summarize', files: [{ name: 'report.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: docx.toString('base64') }] });
   assert.strictEqual(r.status, 200);
   assert.match(fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8'), /\[Attached file: report\.docx \(its text, read out by omniAI\)\]\n```\nQuarterly revenue & costs\nLine two/);
+});
+
+test('■ Stop during a reply ends the AI app at once (and its helpers); progress shows meanwhile', { skip }, async () => {
+  const turnId = 'tstop' + Date.now();
+  const t0 = Date.now();
+  const pending = post('/api/reply', { provider: 'claude', message: 'SLOW please', turnId });
+  await new Promise((r) => setTimeout(r, 600));
+  const prog = await (await fetch(`${base}/api/turn?id=${turnId}`)).json();
+  assert.match(prog.tail, /reading files/);
+  const childPid = Number(fs.readFileSync(path.join(home, 'slow-child.pid'), 'utf8'));
+  assert.deepStrictEqual(await (await post('/api/turn/stop', { turnId })).json(), { stopped: true });
+  const res = await pending;
+  assert.strictEqual(res.status, 409);
+  assert.strictEqual((await res.json()).stopped, true);
+  assert.ok(Date.now() - t0 < 5000);
+  await new Promise((r) => setTimeout(r, 300));
+  const ended = (() => { try { process.kill(childPid, 0); } catch { return true; } try { return /^State:\s+Z/m.test(fs.readFileSync(`/proc/${childPid}/status`, 'utf8')); } catch { return true; } })();
+  assert.ok(ended, 'helper process ended');
+  assert.deepStrictEqual(await (await fetch(`${base}/api/turn?id=${turnId}`)).json(), { id: turnId, done: true });
+});
+
+test('🧪 Test workspace access: implementer must create a file; reviewers get read-only flags; capability badges', { skip }, async () => {
+  const setup = await (await fetch(`${base}/api/setup`)).json();
+  assert.strictEqual(setup.ais.claude.caps.badge, 'Native Tools');
+  assert.strictEqual(setup.ais.antigravity.caps.review, 'fallback');
+  // The Claude stand-in doesn't create files, so the check must say it failed (not pretend).
+  const r = await (await post('/api/workspace/test', { provider: 'claude' })).json();
+  assert.strictEqual(r.implement, 'fail');
+  assert.match(r.notes.join(' '), /did not create the file/);
+  // A reviewer turn: Claude gets only Read, Grep and Glob in the folder.
+  const dir = fs.mkdtempSync(path.join(home, 'proj-'));
+  await post('/api/reply', { provider: 'claude', message: 'review', workdir: dir, access: 'read' });
+  const args = fs.readFileSync(path.join(home, 'claude.args'), 'utf8');
+  assert.ok(args.startsWith(dir + '|'));
+  assert.match(args, /--tools Read,Grep,Glob/);
+  assert.doesNotMatch(args, /acceptEdits/);
+  assert.match(fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8'), /REVIEW MODE \(read only\)/);
+  // Codex reviewer: read-only sandbox in the folder.
+  await post('/api/reply', { provider: 'chatgpt', message: 'review', workdir: dir, access: 'read' });
+  assert.match(fs.readFileSync(path.join(home, 'codex.args'), 'utf8'), /-s read-only .*-C /);
+  // Antigravity has no read-only mode: as a reviewer it does NOT get the folder.
+  await post('/api/reply', { provider: 'antigravity', message: 'review', workdir: dir, access: 'read' });
+  assert.ok(!fs.readFileSync(path.join(home, 'agy.args'), 'utf8').startsWith(dir + '|'));
 });

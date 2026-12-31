@@ -60,6 +60,7 @@
   .member .pos { position:absolute; right:-5px; bottom:-5px; min-width:15px; height:15px; border-radius:8px; background:var(--bg); border:1px solid var(--line); color:var(--text); font-size:9.5px; line-height:13px; text-align:center; font-weight:700; }
   .member.off .pos, .member.disconnected .pos { display:none; }
   .msg.waiting .tools { opacity:1; }
+  .body .progress { font-size:12px; color:var(--muted); margin-top:6px; font-family:ui-monospace, Menlo, Consolas, monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .member.off, .member.disconnected { opacity:.5; }
   .member .nm { font-size:13px; font-weight:600; line-height:1.1; }
   .member .st { display:none; }
@@ -746,14 +747,43 @@ function renderChats() {
 }
 
 // ---------- talking to the AIs ----------
-async function ask(id, message, prior, sameRoundReplies, roundWorkdir = '', access = 'edit', files = []) {
-  const res = await fetch('/api/reply', {
+// Running AI turns (for ■ Stop and live progress).
+const activeTurns = new Set();
+const newTurnId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+function watchTurn(turnId, b) {
+  if (!b) return () => {};
+  const body = b.querySelector('.body');
+  let alive = true;
+  const tick = async () => {
+    if (!alive) return;
+    try {
+      const t = await (await fetch('/api/turn?id=' + turnId)).json();
+      if (!alive || t.done || !body.querySelector('.dots')) return;
+      let p = body.querySelector('.progress');
+      if (!p) { p = document.createElement('div'); p.className = 'progress'; body.appendChild(p); }
+      const last = String(t.tail || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
+      p.textContent = `Working · ${t.seconds}s` + (last ? ` · ${last.slice(0, 140)}` : '');
+    } catch {}
+    if (alive) setTimeout(tick, 1500);
+  };
+  setTimeout(tick, 1500);
+  return () => { alive = false; };
+}
+async function ask(id, message, prior, sameRoundReplies, roundWorkdir = '', access = 'edit', files = [], b = null) {
+  const turnId = newTurnId();
+  activeTurns.add(turnId);
+  const unwatch = watchTurn(turnId, b);
+  let res;
+  try {
+  res = await fetch('/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
+    body: JSON.stringify({ provider: id, turnId, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
   });
+  } finally { activeTurns.delete(turnId); unwatch(); }
   const j = await res.json();
   if (res.status === 429 && j.limit) throw Object.assign(new Error(j.error), { limit: true, retryAt: j.retryAt });
+  if (j.stopped) throw Object.assign(new Error('Stopped by you.'), { stopped: true });
   if (!res.ok) throw new Error(j.error || res.statusText);
   return j.text;
 }
@@ -923,7 +953,7 @@ async function playRound(message, ids, kind, extra = {}) {
     setBody(b, null);
     const t0 = performance.now();
     try {
-      const got = await askThroughLimits(id, b, round, r, (who) => ask(who, message, prior, sameRound, round.workdir || '', round.access || 'edit', files));
+      const got = await askThroughLimits(id, b, round, r, (who) => ask(who, message, prior, sameRound, round.workdir || '', round.access || 'edit', files, b));
       if (got.who !== id) { if (!round.order.includes(got.who)) round.order.push(got.who); b = got.b; id = got.who; }
       round.replies[id] = got.text;
       delete round.errors[id];
@@ -1389,6 +1419,7 @@ function paintAgentic() {
 $('agentic').addEventListener('change', () => { const v = $('agentic').value; if (current()) { current().agentic = v; saveChats(); } settings.agentic = v; store('omniai-settings', settings); paintAgentic(); });
 $('chatFiles').onclick = async () => { if (!current()) return; try { const r = await post('/api/chatfiles', { chatId: current().id, open: true }); if (!r.files.length) alert('The AIs haven\'t made any files in this chat yet. Folder: ' + r.dir); } catch (e) { alert(e.message); } };
 $('consolidate').addEventListener('change', () => { const v = $('consolidate').checked; if (current()) { current().consolidate = v; saveChats(); } settings.consolidate = v; store('omniai-settings', settings); });
+$('stop').addEventListener('click', () => { for (const t of activeTurns) post('/api/turn/stop', { turnId: t }).catch(() => {}); });
 $('stop').onclick = () => { stopRequested = true; $('stop').disabled = true; };
 $('newChat').onclick = () => { if (busy) return; currentId = null; saveChats(); renderChats(); renderChat(); $('input').focus(); };
 $('export').onclick = () => {
@@ -1584,6 +1615,25 @@ async function loadSetup() {
     else {
       btn(a.signedIn === true ? 'Sign in again' : 'Sign in', 'login', a.signedIn !== true);
       if (a.canSignOut && a.signedIn !== false) btn('Sign out', 'logout');
+    }
+    if ((a.signedIn === true || (id === 'antigravity' && a.installed)) && a.caps && id !== 'ollama') {
+      const cap = document.createElement('span');
+      cap.className = 'badge capbadge' + (a.caps.badge === 'Native Tools' ? ' ok' : '');
+      cap.textContent = a.caps.badge === 'Native Tools' ? '🛠 Native Tools' : '📝 Chat-Diff Fallback';
+      cap.title = a.caps.why + (a.caps.review !== 'native' ? ' Reviews: from the diff.' : ' Reviews: read-only access.');
+      card.querySelector('.badge').after(cap);
+      const t = document.createElement('button'); t.type = 'button'; t.textContent = '🧪 Test workspace access';
+      t.title = 'Runs it for real in a scratch folder: it must be able to edit as the implementer, and must not be able to write as a reviewer. Uses a little of its usage.';
+      t.onclick = async () => {
+        t.disabled = true; msg.textContent = `Testing ${a.label} in a scratch folder… (can take a minute)`;
+        try {
+          const r = await post('/api/workspace/test', { provider: id });
+          const word = { pass: '✓ works', fail: '✗ failed', error: '✗ error', diff: 'uses Chat-Diff Fallback', fallback: 'reviews from the diff' };
+          msg.textContent = `Implementer: ${word[r.implement] || r.implement}. Reviewer read-only: ${r.review === 'pass' ? '✓ could not write (good)' : word[r.review] || r.review}.` + (r.notes.length ? ' ' + r.notes.join(' ') : '');
+        } catch (e) { msg.textContent = e.message; }
+        t.disabled = false;
+      };
+      actions.appendChild(t);
     }
     if (a.retired) msg.textContent = 'Google stopped the Gemini app for personal Google accounts. Connect Antigravity below instead: it has the Gemini models, including Gemini Neon (choose it with the model button under Antigravity). Then set Gemini to ✕ Off.';
     else if (id === 'gemini') msg.textContent = 'Personal Google accounts: Google now offers Gemini (including Gemini Neon) through Antigravity, below. Work or school Google Cloud accounts can still use this.';

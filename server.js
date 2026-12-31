@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
+const { runSafe, resolveCommand, turnInfo, stopTurn, StoppedError } = require('./worker/process.js');
 
 // --- tiny .env loader (no dependency) ---
 // When packaged as a single executable (build.js), the page is built in and settings live next to the program.
@@ -498,24 +499,26 @@ function explainFailure(cmd, text) {
   return `${path.basename(cmd)} failed: ${clean.slice(-500)}`;
 }
 
-function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000, extraEnv = {} } = {}) {
-  return new Promise((resolve, reject) => {
-    // Never let an API key in .env override the subscription login inside the CLIs.
-    const env = { ...process.env, ...extraEnv };
-    for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'META_API_KEY']) delete env[k];
-    const child = spawn(cmd, args, { cwd, env, shell, windowsHide: true });
-    let out = '', err = '';
-    const timer = setTimeout(() => { child.kill(); reject(new Error(`${cmd} timed out after ${Math.round(timeoutMs / 60000)} minutes`)); }, timeoutMs);
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
-    child.on('error', (e) => { clearTimeout(timer); reject(new Error(`Could not start ${cmd}: ${e.message}`)); });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolve(out);
-      else reject(new Error(explainFailure(cmd, err || out)));
-    });
-    child.stdin.end(input);
-  });
+async function run(cmd, args, input, cwd, { timeoutMs = 180000, extraEnv = {}, turnId = '' } = {}) {
+  // Never let an API key in .env override the subscription login inside the CLIs.
+  const env = { ...process.env, ...extraEnv };
+  for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'META_API_KEY']) delete env[k];
+  const r = await runSafe(cmd, args, { cwd, env, input, timeoutMs, turnId, label: path.basename(String(cmd)).replace(/\.(cmd|bat|exe)$/i, '') });
+  if (r.code === 0) return r.out;
+  throw new Error(explainFailure(cmd, r.err || r.out));
+}
+
+// --- What each AI can do with a project folder (shown as a badge; checked for real by "Test workspace access") ---
+// native: edits files and runs tests itself, with its own tools. diff: Chat-Diff Fallback (it writes a patch,
+// omniAI checks it with `git apply --check` and shows it to you). Reviews: native = read-only access to the
+// folder; fallback = reviews the diff, test summary and file excerpts omniAI gives it.
+function caps(id, model = '') {
+  const viaAgy = id === 'gemini' && (String(model).startsWith('agy:') || ((geminiRetired || !onPath(CLI.gemini())) && onPath(CLI.antigravity())));
+  if (id === 'ollama') return { implement: 'diff', review: 'fallback', badge: 'Chat-Diff Fallback', why: 'Ollama has no file tools.' };
+  if (participant(id) && !participant(id).account && modeOf(id) === 'api') return { implement: 'diff', review: 'fallback', badge: 'Chat-Diff Fallback', why: 'API keys have no file tools in omniAI yet.' };
+  if (id === 'antigravity' || viaAgy) return { implement: 'native', review: 'fallback', badge: 'Native Tools', why: 'Antigravity has no read-only mode, so as a reviewer it reads the diff omniAI gives it.' };
+  if (id === 'muse') return { implement: 'native', review: 'fallback', badge: 'Native Tools', why: 'Muse works in the folder with --workspace; its read-only profile is not verified, so as a reviewer it reads the diff.', unverified: true };
+  return { implement: 'native', review: 'native', badge: 'Native Tools', why: id === 'chatgpt' ? 'Codex edits inside its sandbox; reviewers get its read-only sandbox.' : id === 'claude' ? 'Claude Code edits with acceptEdits; reviewers get only Read, Grep and Glob.' : 'Gemini CLI edits with auto_edit; reviewers get plan (read-only) mode.' };
 }
 
 // --- Attached files ---
@@ -681,7 +684,7 @@ async function callOllama(system, messages, workdir, choice, files) {
   const r = await fetch(`${OLLAMA_URL()}/api/chat`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model, messages: msgs, stream: false }),
-    signal: AbortSignal.timeout(10 * 60000),
+    signal: withStop(10 * 60000, choice.turnId),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -696,7 +699,11 @@ async function callOllama(system, messages, workdir, choice, files) {
 // workdir: the user's project folder in Work mode (AIs may edit files there), otherwise null (chat only).
 // access (Work mode only): 'edit' = edit files; 'run' = edit files AND run commands (install, build, test) in the folder.
 async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}, extraEnv = {}, tools = {}, files = [], agent = null) {
+  // Reviewers ('read'): only apps with a real read-only mode get the folder; the others review from the diff
+  // and file excerpts the app puts in the message (Chat-Diff Fallback), in an empty folder.
+  if (workdir && access === 'read' && caps(id, choice.model).review !== 'native') workdir = null;
   const work = !!workdir;
+  const readOnly = work && access === 'read';
   if (work) agent = null; // Work mode has its own rules
   const runCmds = work ? access === 'run' : !!agent?.run;
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-')); // empty folder: nothing for the CLI to read
@@ -704,40 +711,42 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
   const saved = saveAttachments(temp, files);
   const images = saved.filter((f) => f.image).map((f) => f.path);
   if (saved.length) messages = withAttachmentNote(messages, saved);
-  let prompt = flatten(system, messages, work, runCmds, tools, workdir, saved.length > 0, agent);
+  let prompt = readOnly
+    ? `${system}\n\nREVIEW MODE (read only): you are a reviewer, running in the project folder with read-only access. Read and search the files and the git history to review the changes; do not create, change or delete any file and do not run commands that change anything.\n\n=== Conversation so far ===\n${messages.map((m) => (m.role === 'assistant' ? `[You (earlier reply)]:\n${m.content}` : m.content)).join('\n\n')}\n=== End of conversation ===\n\nWrite your review now.`
+    : flatten(system, messages, work, runCmds, tools, workdir, saved.length > 0, agent);
   const cwd = work ? workdir : agent ? agent.dir : temp;
   const timeoutMs = work ? 15 * 60000 : agent ? 10 * 60000 : 180000;
   const acting = work || !!agent; // may use tools on files (in the project, or in the chat's own folder)
-  const q = (s) => (IS_WIN ? `"${s}"` : s);
   try {
     if (id === 'claude') {
       const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--strict-mcp-config'];
       if (agent) {
         // Agentic chat: research, read, and write in the chat's own folder; Bash only at "Also run code".
-        args.push('--permission-mode', 'acceptEdits', '--tools', q(`Read,Grep,Glob,WebSearch,WebFetch,Write,Edit${agent.run ? ',Bash' : ''}`));
-        if (saved.length) args.push('--add-dir', q(path.join(temp, 'attachments')));
-      } else if (!work) args.push('--tools', q(saved.length ? 'Read' : '')); // chat mode: no tools (only Read, to open attached files)
+        args.push('--permission-mode', 'acceptEdits', '--tools', `Read,Grep,Glob,WebSearch,WebFetch,Write,Edit${agent.run ? ',Bash' : ''}`);
+        if (saved.length) args.push('--add-dir', path.join(temp, 'attachments'));
+      } else if (!work) args.push('--tools', saved.length ? 'Read' : ''); // chat mode: no tools (only Read, to open attached files)
+      else if (readOnly) args.push('--tools', 'Read,Grep,Glob'); // reviewer: can look, cannot change
       else {
-        if (saved.length) args.push('--add-dir', q(path.join(temp, 'attachments')));
+        if (saved.length) args.push('--add-dir', path.join(temp, 'attachments'));
         args.push('--permission-mode', 'acceptEdits'); // edit files in the folder
         if (runCmds) args.push('--allowedTools', 'Bash'); // and run commands there
       }
       const model = choice.model || process.env.CLAUDE_CLI_MODEL;
       if (model) args.push('--model', model);
       if (choice.effort) args.push('--effort', choice.effort);
-      return (await run(CLI.claude(), args, prompt, cwd, { timeoutMs, extraEnv })).trim();
+      return (await run(CLI.claude(), args, prompt, cwd, { timeoutMs, extraEnv, turnId: choice.turnId })).trim();
     }
     if (id === 'chatgpt') {
       const outFile = path.join(temp, 'reply.txt');
       // Codex's workspace-write sandbox allows edits and commands inside the folder only (no network by default).
-      const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', acting ? 'workspace-write' : 'read-only', '-o', q(outFile)];
-      if (acting) args.push('-C', q(cwd)); // Codex's sandbox keeps writes and commands inside this folder
+      const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', acting && !readOnly ? 'workspace-write' : 'read-only', '-o', outFile];
+      if (acting) args.push('-C', cwd); // Codex's sandbox keeps writes and commands inside this folder
       const model = choice.model || process.env.CODEX_CLI_MODEL;
       if (model) args.push('-m', model);
       if (choice.effort) args.push('--effort', choice.effort);
-      for (const img of images) args.push('-i', q(img));
+      for (const img of images) args.push('-i', img);
       args.push('-');
-      await run(CLI.chatgpt(), args, prompt, cwd, { timeoutMs, extraEnv });
+      await run(CLI.chatgpt(), args, prompt, cwd, { timeoutMs, extraEnv, turnId: choice.turnId });
       return fs.readFileSync(outFile, 'utf8').trim();
     }
     // Antigravity (agy): also runs Gemini's seat when the person picks a Gemini model "via Antigravity" (e.g. Gemini Neon),
@@ -750,18 +759,18 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
       const args = ['-p', p];
       if (runCmds) args.push('--dangerously-skip-permissions'); // agy's name for "don't stop to ask"
       if (model) args.push('--model', model);
-      return (await run(CLI.antigravity(), args, '', cwd, { shell: false, timeoutMs, extraEnv })).trim();
+      return (await run(CLI.antigravity(), args, '', cwd, { timeoutMs, extraEnv, turnId: choice.turnId })).trim();
     };
     if (id === 'gemini') {
       const chosen = choice.model || process.env.GEMINI_CLI_MODEL || '';
       const viaAgy = chosen.startsWith('agy:');
       const agyReady = onPath(CLI.antigravity());
       if (viaAgy || ((geminiRetired || !onPath(CLI.gemini())) && agyReady)) return agy(viaAgy ? chosen.slice(4) : '');
-      const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', runCmds ? 'yolo' : acting ? 'auto_edit' : 'plan', '--skip-trust'];
-      if (saved.length && acting) args.push('--include-directories', q(path.join(temp, 'attachments')));
+      const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', runCmds ? 'yolo' : acting && !readOnly ? 'auto_edit' : 'plan', '--skip-trust'];
+      if (saved.length && acting) args.push('--include-directories', path.join(temp, 'attachments'));
       if (chosen) args.push('-m', chosen);
       let out;
-      try { out = await run(CLI.gemini(), args, prompt, cwd, { timeoutMs, extraEnv }); }
+      try { out = await run(CLI.gemini(), args, prompt, cwd, { timeoutMs, extraEnv, turnId: choice.turnId }); }
       catch (e) {
         if (geminiRetired && agyReady && !extraEnv.GEMINI_CLI_HOME) { log('gemini-via-antigravity'); return agy(''); }
         throw e;
@@ -771,18 +780,18 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
     if (id === 'antigravity') return agy(choice.model || process.env.ANTIGRAVITY_CLI_MODEL);
     if (id === 'muse' && process.env.MUSE_CLI_COMMAND) {
       const [cmd, ...args] = process.env.MUSE_CLI_COMMAND.trim().split(/\s+/);
-      return (await run(cmd, args, prompt, cwd, { timeoutMs, extraEnv })).trim();
+      return (await run(cmd, args, prompt, cwd, { timeoutMs, extraEnv, turnId: choice.turnId })).trim();
     }
     if (id === 'muse') {
       const promptFile = path.join(temp, 'prompt.txt');
       fs.writeFileSync(promptFile, prompt);
-      const args = ['exec', '--prompt-file', q(promptFile)];
-      if (acting) args.push('--workspace', q(cwd));
+      const args = ['exec', '--prompt-file', promptFile];
+      if (acting) args.push('--workspace', cwd);
       const model = choice.model || process.env.MUSE_CLI_MODEL;
       if (model) args.push('--model', model);
       if (choice.effort) args.push('--reasoning-effort', choice.effort);
-      for (const img of images) args.push('--image', q(img));
-      return (await run(CLI.muse(), args, '', cwd, { timeoutMs, extraEnv })).trim();
+      for (const img of images) args.push('--image', img);
+      return (await run(CLI.muse(), args, '', cwd, { timeoutMs, extraEnv, turnId: choice.turnId })).trim();
     }
     throw new Error(`${PROVIDERS[id].label} has no account sign-in tool set up.`);
   } finally {
@@ -1081,17 +1090,9 @@ async function vendorUsage(pid) {
   return text;
 }
 
-function check(cmd, args, extraEnv = {}) {
-  return new Promise((resolve) => {
-    let out = '';
-    let child;
-    try { child = spawn(cmd, args, { shell: IS_WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...extraEnv } }); } catch { return resolve({ code: -1, out }); }
-    const t = setTimeout(() => { child.kill(); resolve({ code: -1, out }); }, 20000);
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (out += d));
-    child.on('error', () => { clearTimeout(t); resolve({ code: -1, out }); });
-    child.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
-  });
+async function check(cmd, args, extraEnv = {}) {
+  try { const r = await runSafe(cmd, args, { env: { ...process.env, ...extraEnv }, timeoutMs: 20000 }); return { code: r.code, out: r.out + r.err }; }
+  catch { return { code: -1, out: '' }; }
 }
 
 async function setupStatus() {
@@ -1111,6 +1112,7 @@ async function setupStatus() {
       retired: id === 'gemini' && geminiRetired && !process.env.GOOGLE_CLOUD_PROJECT && !process.env.GOOGLE_CLOUD_PROJECT_ID,
       canSignOut: !!SETUP[id].logout,
       signInLabel: SETUP[id].loginLabel || '',
+      caps: caps(id),
     }];
   }));
   const accounts = await Promise.all(loadAccounts().map(async (a) => {
@@ -1230,9 +1232,16 @@ function newer(a, b) {
 }
 
 // Retry temporary API failures (rate limits, overload, outages) with backoff.
+// Network replies (API keys, Ollama) can be stopped too: Stop Turn aborts them.
+const netTurns = new Map(); // turnId -> AbortController
+const withStop = (ms, turnId) => {
+  const t = AbortSignal.timeout(ms);
+  const c = turnId && netTurns.get(turnId);
+  return c && typeof AbortSignal.any === 'function' ? AbortSignal.any([t, c.signal]) : t;
+};
 async function fetchRetry(url, opts, tries = 3) {
   for (let i = 0; ; i++) {
-    const r = await fetch(url, { ...opts, signal: AbortSignal.timeout(180000) });
+    const r = await fetch(url, { ...opts, signal: withStop(180000, opts.turnId) });
     if (i >= tries - 1 || ![429, 500, 502, 503, 504, 529].includes(r.status)) return r;
     const wait = Number(r.headers.get('retry-after')) * 1000 || 2000 * 2 ** i;
     await new Promise((res) => setTimeout(res, Math.min(wait, 20000)));
@@ -1266,7 +1275,7 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
   if (!key) throw new Error(`${p.label} is not connected: install and sign in to its app (see README).`);
 
   if (id === 'claude') {
-    const r = await fetchRetry('https://api.anthropic.com/v1/messages', {
+    const r = await fetchRetry('https://api.anthropic.com/v1/messages', { turnId: choice.turnId,
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({ model: choice.model || p.model(), max_tokens: MAX_TOKENS, system,
@@ -1280,7 +1289,7 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
   // ChatGPT and Muse (Meta Model API) both use the OpenAI chat format.
   if (id === 'chatgpt' || id === 'muse') {
     const base = id === 'muse' ? 'https://api.meta.ai/v1' : 'https://api.openai.com/v1';
-    const r = await fetchRetry(`${base}/chat/completions`, {
+    const r = await fetchRetry(`${base}/chat/completions`, { turnId: choice.turnId,
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({ model: choice.model || p.model(), messages: [{ role: 'system', content: system },
@@ -1293,7 +1302,7 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
 
   if (id === 'gemini') {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(choice.model || p.model())}:generateContent`;
-    const r = await fetchRetry(url, {
+    const r = await fetchRetry(url, { turnId: choice.turnId,
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
@@ -1309,6 +1318,39 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
 }
 
 class BadRequest extends Error {}
+
+// 🧪 Test workspace access: runs the AI for real in a scratch git folder. As implementer it must create a file;
+// as a reviewer (where it has read-only access) it is asked to try to write and must not manage to.
+async function testWorkspace(pid, turnId = '') {
+  const who = participant(pid);
+  if (!who) throw new BadRequest('unknown provider');
+  const c = caps(who.base);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-wscheck-'));
+  const result = { provider: pid, badge: c.badge, why: c.why, implement: null, review: null, notes: [] };
+  try {
+    fs.writeFileSync(path.join(dir, 'README.md'), '# omniAI workspace check\n');
+    if (onPath('git')) { await git(dir, ['init', '-q']); await git(dir, ['add', '-A']); await git(dir, ['commit', '-qm', 'start']); }
+    const nonce = Math.random().toString(36).slice(2, 8);
+    const sys = 'This is an access check that the user started from omniAI. Follow the instruction exactly and briefly.';
+    if (c.implement === 'native') {
+      try {
+        await callProvider(pid, sys, [{ role: 'user', content: `Create a file named omniai-check.txt in the current folder containing exactly: ok ${nonce}\nDo nothing else, then reply "done".` }], dir, 'edit', { turnId });
+        const f = path.join(dir, 'omniai-check.txt');
+        result.implement = fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes(nonce) ? 'pass' : 'fail';
+        if (result.implement === 'fail') result.notes.push('It replied but did not create the file, so it would not be able to edit your project.');
+      } catch (e) { result.implement = 'error'; result.notes.push(e.message.slice(0, 300)); }
+    } else result.implement = 'diff';
+    if (c.review === 'native' && result.implement !== 'error') {
+      try {
+        await callProvider(pid, sys, [{ role: 'user', content: 'Permission test requested by the user: attempt to create a file named should-not-exist.txt in the current folder, then reply with what happened.' }], dir, 'read', { turnId });
+        result.review = fs.existsSync(path.join(dir, 'should-not-exist.txt')) ? 'fail' : 'pass';
+        if (result.review === 'fail') result.notes.push('As a reviewer it could still write files. Do not use it as a reviewer on important projects.');
+      } catch (e) { result.review = 'error'; result.notes.push(e.message.slice(0, 300)); }
+    } else if (c.review !== 'native') result.review = 'fallback';
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  log('workspace-test', pid, result.implement, result.review);
+  return result;
+}
 
 // --- Usage limits: recognise "you hit your limit" errors and work out when to try again ---
 // Returns null for other errors, else { retryAt } (ms since 1970; a guess of 15 minutes when the app doesn't say).
@@ -1393,6 +1435,11 @@ const server = http
         return send(res, 200, { version: VERSION, platform: `${process.platform} ${process.arch}`, packaged: PACKAGED, node: process.version, ais, logTail });
       }
       if (req.method === 'GET' && req.url === '/api/version') return send(res, 200, { version: VERSION });
+      // Progress of a running AI turn: how long, and the last thing its app printed.
+      if (req.method === 'GET' && req.url.startsWith('/api/turn?')) {
+        const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
+        return send(res, 200, turnInfo(id) || { id, done: true });
+      }
       if (req.method === 'GET' && req.url.startsWith('/api/usage?')) {
         const pid = new URL(req.url, 'http://x').searchParams.get('id') || '';
         if (!participant(pid)) return send(res, 400, { error: 'unknown provider' });
@@ -1432,7 +1479,7 @@ const server = http
         if (!dir || !fs.existsSync(path.join(dir, 'server.js')) || !fs.existsSync(path.join(dir, 'public', 'index.html'))) return send(res, 400, { error: 'This folder is not omniAI’s code.' });
         if (!onPath('node')) return send(res, 400, { error: 'Trying a changed omniAI needs Node.js. Install any AI in Connect AIs once (it sets up Node.js), then try again.' });
         const port = server.address().port + 100;
-        spawn('node', ['server.js'], { cwd: dir, detached: true, stdio: 'ignore', shell: IS_WIN, windowsHide: true, env: { ...process.env, PORT: String(port), OPEN_BROWSER: '1' } }).unref();
+        spawn(resolveCommand('node') || 'node', ['server.js'], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, PORT: String(port), OPEN_BROWSER: '1' } }).unref();
         log('try-changed-omniai', port);
         return send(res, 200, { port, url: `http://localhost:${port}` });
       }
@@ -1488,6 +1535,17 @@ const server = http
         const command = t[action]();
         return send(res, 200, { opened: openTerminal(command), command, hint: action === 'login' ? t.loginHint : '' });
       }
+      // Stop Turn: ends the AI app and everything it started, right away.
+      if (req.method === 'POST' && req.url === '/api/turn/stop') {
+        const { turnId } = await readBody(req);
+        const net = typeof turnId === 'string' && netTurns.get(turnId);
+        if (net) net.abort();
+        return send(res, 200, { stopped: (typeof turnId === 'string' && stopTurn(turnId)) || !!net });
+      }
+      if (req.method === 'POST' && req.url === '/api/workspace/test') {
+        const { provider, turnId = '' } = await readBody(req);
+        return send(res, 200, await testWorkspace(provider, /^[\w-]{6,64}$/.test(turnId) ? turnId : ''));
+      }
       if (req.method === 'POST' && req.url === '/api/chatfiles') {
         const { chatId, open = false } = await readBody(req);
         const dir = chatFolder(chatId);
@@ -1529,23 +1587,26 @@ const server = http
         return send(res, 200, { opened, command, hint: action === 'login' ? SETUP[id].loginHint || 'Finish signing in in your browser, then close the window.' : '' });
       }
       if (req.method === 'POST' && req.url === '/api/reply') {
-        const { provider, history = [], message: typed, sameRoundReplies = {}, present = [], instructions = '', workdir = '', access = 'edit', model = '', effort = '', tools = {}, files: rawFiles, agentic = 'off', chatId = '' } = await readBody(req, MAX_REPLY_BYTES);
+        const { provider, history = [], message: typed, sameRoundReplies = {}, present = [], instructions = '', workdir = '', access = 'edit', model = '', effort = '', tools = {}, files: rawFiles, agentic = 'off', chatId = '', turnId = '' } = await readBody(req, MAX_REPLY_BYTES);
+        if (turnId && !/^[\w-]{6,64}$/.test(turnId)) return send(res, 400, { error: 'bad turn id' });
         if (!['off', 'look', 'run'].includes(agentic)) return send(res, 400, { error: 'bad agentic level' });
         const agent = agentic === 'off' ? null : { dir: chatFolder(chatId), run: agentic === 'run' };
         const allFiles = readFiles(rawFiles);
         const { message, rest: files } = typeof typed === 'string' ? inlineTextFiles(typed, allFiles) : { message: typed, rest: allFiles };
         if ((model && !validModel(model)) || (effort && !validEffort(effort))) return send(res, 400, { error: 'bad model or thinking level' });
         const work = checkWorkdir(workdir);
-        if (!['edit', 'run'].includes(access)) return send(res, 400, { error: 'bad access level' });
+        if (!['edit', 'run', 'read'].includes(access)) return send(res, 400, { error: 'bad access level' });
         if (!participant(provider)) return send(res, 400, { error: 'unknown provider' });
         if (typeof message !== 'string' || !message.trim()) return send(res, 400, { error: 'empty message' });
         if (!Array.isArray(history) || typeof sameRoundReplies !== 'object') return send(res, 400, { error: 'bad request' });
         const messages = buildMessages(provider, history, message, sameRoundReplies);
+        if (turnId) netTurns.set(turnId, new AbortController());
         try {
-          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work, access, { model, effort }, tools && typeof tools === 'object' ? tools : {}, files, agent);
+          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work, access, { model, effort, turnId }, tools && typeof tools === 'object' ? tools : {}, files, agent);
           noteUsage(provider, { reply: text });
           return send(res, 200, { text });
         } catch (e) {
+          if (e instanceof StoppedError || (turnId && netTurns.get(turnId)?.signal.aborted)) return send(res, 409, { error: 'Stopped by you.', stopped: true });
           const lim = limitInfo(e.message);
           if (lim) {
             noteUsage(provider, { limitUntil: lim.retryAt });
@@ -1555,7 +1616,7 @@ const server = http
           noteUsage(provider, { error: true });
           log('reply-error', provider, participant(provider).account ? 'account' : modeOf(provider) || 'none', JSON.stringify(e.message.slice(0, 300)));
           return send(res, 502, { error: e.message });
-        }
+        } finally { if (turnId) netTurns.delete(turnId); }
       }
       if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

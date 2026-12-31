@@ -312,7 +312,7 @@ test('🔁 Keep improving: cycles of pick → build → feedback → fix, by the
 test('Connect screen: signed-in AIs say Connected (not "Installed"), Ollama offers free models', { skip }, async () => {
   await page.click('#connect');
   await page.waitForSelector('#cards .card .badge');
-  const badge = (name) => page.locator('#cards > .card', { hasText: name }).first().locator('.badge').innerText();
+  const badge = (name) => page.locator('#cards > .card', { hasText: name }).first().locator('.badge:not(.capbadge)').innerText();
   assert.strictEqual(await badge('Claude'), '✓ Connected');
   assert.strictEqual(await badge('ChatGPT'), 'Needs sign-in');
   assert.match(await page.locator('#cards').innerText(), /Ollama[\s\S]*Free: runs AI models on this computer/);
