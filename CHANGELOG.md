@@ -2,6 +2,13 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.11 — 2026-12-31
+**Codex (ChatGPT) and Claude Code: kept working as their apps change.**
+- **Checked against the newest apps before every release.** Each release now installs the newest Claude Code and Codex on Linux and Windows and checks that every option omniAI gives them still exists, along with their sign-in commands. If OpenAI or Anthropic changes one, the release stops and says which option, instead of your AI going quiet. Checked today: Claude Code 2.1.358 and Codex 0.180.0, all options present.
+- **Claude Code tested for real:** a real message through omniAI to Claude Code 2.1.358 answered correctly (on our cloud test machine, with a signed-in account).
+- **Installing Claude Code on Windows has a fallback.** If Anthropic's PowerShell installer can't run (some company policies and Smart App Control limit PowerShell scripts), omniAI installs Claude Code with npm instead, which runs on the signed Node.js.
+- Claude Code needs a Claude Pro or Max plan, or an Anthropic Console account; without one, omniAI shows "Needs sign-in" and everything else keeps working.
+
 ## 0.8.10 — 2026-12-31
 Fixes from the first Smart App Control ON test on a real PC (v0.8.9 installed with no block screen, chats kept, ChatGPT, Gemini and Antigravity answered).
 - **AI status is the same everywhere.** The black start-up window and Copy diagnostics said Claude and Muse were "connected" while Connect AIs said "Needs sign-in". All three now use the same check and the same words: Connected, Needs sign-in, Not installed.

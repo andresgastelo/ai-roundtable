@@ -12,7 +12,9 @@ name: Publish release
 #      and an update that never comes up is rolled back by itself (test/update-check.js).
 #   4. On a real Windows machine: the Node.js install (the official Windows path) installs, starts from the
 #      shortcut, refuses a broken update, updates on the same port keeping data, and rolls back (test/install-check.js).
-#   5. Only then is the release published (with the Windows program signed, once SignPath signing is set up).
+#   5. The newest Claude Code and Codex still accept every option omniAI gives them, on Linux and Windows
+#      (test/cli-compat.js), so a vendor change is caught here, not by people whose AI stops answering.
+#   6. Only then is the release published (with the Windows program signed, once SignPath signing is set up).
 #
 # Code signing (SignPath, free for open source). Off until SignPath approves the project. Then:
 #   1. The owner adds the repository secrets SIGNPATH_API_TOKEN and SIGNPATH_ORGANIZATION_ID
@@ -52,6 +54,11 @@ jobs:
         run: npm i --no-save playwright && npx playwright install --with-deps chromium
       - name: Run tests (stops here if any fail)
         run: npm test
+      - name: Claude Code and Codex still accept omniAI's options (newest versions, no sign-in needed)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/clis" && cd "$RUNNER_TEMP/clis" && npm i --no-save --silent @anthropic-ai/claude-code@latest @openai/codex@latest
+          cd "$GITHUB_WORKSPACE" && node test/cli-compat.js "$RUNNER_TEMP/clis/node_modules/.bin/claude" "$RUNNER_TEMP/clis/node_modules/.bin/codex"
       - name: Read version
         id: v
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
@@ -135,6 +142,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - name: Claude Code and Codex still accept omniAI's options (newest versions, no sign-in needed)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/clis" && cd "$RUNNER_TEMP/clis" && npm i --no-save --silent @anthropic-ai/claude-code@latest @openai/codex@latest
+          cd "$GITHUB_WORKSPACE" && node test/cli-compat.js "$RUNNER_TEMP/clis/node_modules/.bin/claude" "$RUNNER_TEMP/clis/node_modules/.bin/codex"
       - name: Node.js install check (fresh install, shortcut, blocked update, good update, rollback)
         shell: bash
         run: node test/install-check.js

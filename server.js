@@ -1092,7 +1092,9 @@ const MUSE_CMD = () => CLI.muse() || 'muse';
 const SETUP = {
   claude: {
     // Anthropic's own installer: no Node.js needed.
-    install: () => (IS_WIN ? 'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"' : 'curl -fsSL https://claude.ai/install.sh | bash'),
+    // Windows: if PowerShell's installer can't run (some company policies and Smart App Control limit PowerShell scripts),
+    // fall back to the npm package, which runs with the signed Node.js.
+    install: () => (IS_WIN ? `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex" || (${npmInstall('@anthropic-ai/claude-code')})` : 'curl -fsSL https://claude.ai/install.sh | bash'),
     login: () => `${CLI.claude()} auth login`,
     logout: () => `${CLI.claude()} auth logout`,
     status: async (env) => {
