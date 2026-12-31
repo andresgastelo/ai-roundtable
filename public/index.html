@@ -79,6 +79,9 @@
   #update a { color:#fff; font-weight:600; }
   #workBanner { background:rgba(243,197,96,.10); color:#f7dea2; border-bottom:1px solid rgba(243,197,96,.25); }
   #workBanner button { margin-left:auto; padding:3px 10px; }
+  #limitBanner { background:rgba(120,160,255,.12); color:#cfdcff; border-bottom:1px solid rgba(120,160,255,.3); }
+  #limitBanner button { margin-left:auto; padding:3px 10px; flex:none; }
+  .msg.paused .bubble { border-color:rgba(120,160,255,.45); }
 
   /* ---------- conversation ---------- */
   #log { flex:1; overflow-y:auto; padding:26px 22px 10px; display:flex; flex-direction:column; gap:18px; scroll-behavior:smooth; }
@@ -158,6 +161,8 @@
   .card .msgline { flex-basis:100%; font-size:12.5px; color:var(--muted); }
   .card .msgline:empty { display:none; }
   .avatar small { font-size:.8em; opacity:.85; }
+  .card.tool .avatar { background:var(--panel2); font-size:17px; }
+  .card.tool .what { font-weight:400; }
   .accounts { margin-top:22px; border-top:1px solid var(--line); padding-top:14px; }
   .accounts h3 { margin:0 0 4px; font-size:15px; }
   .addacct select, .addacct input { width:auto; flex:1; min-width:120px; }
@@ -217,6 +222,7 @@
   </div>
   <div id="update" class="banner" role="status"></div>
   <div id="teamBanner" class="banner" role="status"><span>🚀</span><div class="steps-line" id="teamSteps"></div></div>
+  <div id="limitBanner" class="banner" role="status"><span id="limitText"></span><button id="limitBilling" type="button">💳 Get more usage</button></div>
   <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="workOff" type="button">Turn off</button></div>
   <div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
   <div class="composer">
@@ -280,6 +286,14 @@
       <option value="edit">Only edit files in the project folder</option>
     </select>
   </div>
+  <div class="field" id="teamEngineField">
+    <label for="teamEngine">For a game, use</label>
+    <select id="teamEngine">
+      <option value="browser">A browser game (plays right away by opening it; 3D models from Meshy work too)</option>
+      <option value="unreal">Unreal Engine (bigger and slower to set up; you open it in Unreal and press Play)</option>
+    </select>
+  </div>
+  <div class="help" id="teamTools"></div>
   <div class="row2">
     <div class="field"><label for="teamLead">Team lead</label><select id="teamLead"></select></div>
     <div class="field"><label for="teamReviews">Review and fix rounds</label>
@@ -310,6 +324,21 @@
       <option value="edit">Only edit files in the folder</option>
       <option value="run">Edit files and run commands in the folder (install, build, test)</option>
     </select>
+  </div>
+  <div class="field">
+    <label>🎨 Creative tools the AIs may use</label>
+    <div class="help">When the AIs may run commands, they can use these apps on your computer to make games and 3D assets. Set them up in 🔌 Connect AIs.</div>
+    <label class="radio"><input type="checkbox" id="useMeshy"> Meshy: make 3D models with my Meshy account. At most <input id="meshyCredits" type="number" min="5" max="500" style="width:70px"> credits per model</label>
+    <label class="radio"><input type="checkbox" id="useBlender"> Blender: build, fix and convert 3D models</label>
+    <label class="radio"><input type="checkbox" id="useUnreal"> Unreal Engine: set up the game project and import assets</label>
+  </div>
+  <div class="field">
+    <label for="onLimit">⏸ When an AI hits its usage limit</label>
+    <select id="onLimit">
+      <option value="wait">Pause, then continue by itself when the limit resets</option>
+      <option value="handoff">Hand its part to another AI right away (if one is free)</option>
+    </select>
+    <div class="help">Either way, everyone in the chat is told what happened. If you turned on paid extra usage or bought credits on the AI's own website, it simply keeps going. omniAI never asks for your card.</div>
   </div>
   <div class="field">
     <label for="combiner">★ Who writes "Combine answers"</label>
@@ -362,7 +391,8 @@ let roles = load('omniai-roles', null) || (() => { // migrate v0.2 checkbox choi
   return on ? Object.fromEntries(BASE_ORDER.map((id) => [id, on.includes(id) ? 'reply' : 'off'])) : {};
 })();
 const roleOf = (id) => roles[id] || 'reply';
-const settings = Object.assign({ instructions: '', combiner: '', workdir: '', access: 'edit' }, load('omniai-settings', {}));
+const settings = Object.assign({ instructions: '', combiner: '', workdir: '', access: 'edit', tools: { meshy: true, blender: true, unreal: true, meshyCredits: 30 } }, load('omniai-settings', {}));
+let toolsAvail = {}; // what is installed on this computer (from /api/tools)
 const workdir = () => ($('work').checked ? settings.workdir : '');
 let modelChoice = load('omniai-models', {});   // { claude: { model: 'opus', effort: 'high' }, ... }
 let modelLists = {};
@@ -591,11 +621,90 @@ async function ask(id, message, prior, sameRoundReplies, roundWorkdir = '', acce
   const res = await fetch('/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '' }),
+    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools }),
   });
   const j = await res.json();
+  if (res.status === 429 && j.limit) throw Object.assign(new Error(j.error), { limit: true, retryAt: j.retryAt });
   if (!res.ok) throw new Error(j.error || res.statusText);
   return j.text;
+}
+
+// ---------- usage limits: pause, tell everyone, resume by itself ----------
+// Where each company sells more usage. omniAI never asks for or stores card details: you buy on their site.
+const BILLING = {
+  claude: 'https://claude.ai/settings/usage', chatgpt: 'https://chatgpt.com/codex/settings/usage',
+  gemini: 'https://one.google.com/about/google-ai-plans/', antigravity: 'https://one.google.com/about/google-ai-plans/', muse: 'https://www.meta.ai/',
+};
+const limitedUntil = {}; // id -> time its limit should reset
+const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + (new Date(t).toDateString() !== new Date().toDateString() ? ' ' + new Date(t).toLocaleDateString([], { weekday: 'short' }) : '');
+const fmtLeft = (ms) => { const m = Math.max(0, Math.ceil(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+// Another AI that could take over: present, not limited right now, and able to edit files if this is Work mode.
+function standIn(id, work) {
+  return present().find((x) => x !== id && !(limitedUntil[x] > Date.now()) && (!work || (BUILDERS.includes(baseOf(x)) && providers[x]?.mode === 'account')));
+}
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen');
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch {}
+}
+// Shows the pause in the AI's bubble and the banner. Resolves to 'retry', 'stop', or the id of a stand-in AI.
+function pauseForLimit(id, b, round, err) {
+  limitedUntil[id] = err.retryAt;
+  const alt = standIn(id, !!round.workdir);
+  if (settings.onLimit === 'handoff' && alt) return Promise.resolve(alt);
+  return new Promise((resolve) => {
+    const body = b.querySelector('.body'), tools = b.querySelector('.tools');
+    b.classList.remove('err'); b.classList.add('paused');
+    tools.innerHTML = '';
+    const btn = (text, fn) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = text; x.onclick = fn; tools.appendChild(x); };
+    let timer;
+    const done = (v) => { clearInterval(timer); b.classList.remove('paused'); $('limitBanner').classList.remove('show'); keepAwake(false); resolve(v); };
+    btn('▶ Try now', () => done('retry'));
+    btn('💳 Get more usage', () => window.open(BILLING[baseOf(id)] || 'about:blank', '_blank', 'noopener'));
+    if (alt) btn(`↪ Hand this to ${label(alt)}`, () => done(alt));
+    const paint = () => {
+      if (stopRequested) return done('stop');
+      const left = err.retryAt - Date.now();
+      if (left <= 0) return done('retry');
+      const text = `⏸ ${label(id)} hit its usage limit. omniAI paused and will continue by itself at ${fmtTime(err.retryAt)} (in ${fmtLeft(left)}). Keep this computer on and awake.`;
+      body.textContent = text;
+      $('limitText').textContent = text;
+    };
+    $('limitBanner').classList.add('show');
+    $('limitBilling').onclick = () => window.open(BILLING[baseOf(id)] || 'about:blank', '_blank', 'noopener');
+    keepAwake(true);
+    paint();
+    timer = setInterval(paint, 1000);
+  });
+}
+// Ask an AI; when it hits its usage limit, wait and try again (or hand the part to another AI).
+// Returns { who, text }: who is the AI that finally answered.
+async function askThroughLimits(id, b, round, r, sendTo) {
+  let who = id;
+  for (let tries = 0; ; tries++) {
+    try { const text = await sendTo(who); delete limitedUntil[who]; return { who, b, text }; }
+    catch (e) {
+      if (!e.limit || stopRequested || tries > 200) throw e;
+      const t0 = Date.now();
+      const next = await pauseForLimit(who, b, round, e);
+      if (next === 'stop') throw new Error(`${label(who)} hit its usage limit. Stopped. Click Retry to try again.`);
+      (round.notes ||= []);
+      if (next === 'retry') {
+        const note = `${label(who)} hit its usage limit at ${fmtTime(t0)}. omniAI paused the work and ${label(who)} resumed at ${fmtTime(Date.now())}.`;
+        if (!round.notes.includes(note)) round.notes.push(note);
+        setBody(b, null);
+      } else {
+        round.notes.push(`${label(who)} hit its usage limit, so ${label(next)} took over its part.`);
+        divider(r, `↪ ${label(who)} hit its usage limit. ${label(next)} takes over.`);
+        setBody(b, null, { error: `Hit its usage limit. ${label(next)} took over.` });
+        who = next;
+        b = bubble(r, who, null);
+      }
+      saveChats();
+    }
+  }
 }
 
 // One round: `ids` reply (in order, or all at once); everyone present sees it later.
@@ -612,7 +721,7 @@ async function playRound(message, ids, kind, extra = {}) {
   // Work mode: the AIs edit the same folder, so they always take turns (never two at once).
   const mode = kind === 'combine' || wd ? 'roundrobin' : $('mode').value;
   const { workdir: _w, access: _a, ...rest } = extra;
-  const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids, ...(wd ? { workdir: wd, access } : {}), ...rest };
+  const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids.slice(), ...(wd ? { workdir: wd, access } : {}), ...rest };
   chat.history.push(round);
   const r = document.createElement('div');
   r.className = 'round';
@@ -627,7 +736,9 @@ async function playRound(message, ids, kind, extra = {}) {
     setBody(b, null);
     const t0 = performance.now();
     try {
-      round.replies[id] = await ask(id, message, prior, sameRound, round.workdir || '', round.access || 'edit');
+      const got = await askThroughLimits(id, b, round, r, (who) => ask(who, message, prior, sameRound, round.workdir || '', round.access || 'edit'));
+      if (got.who !== id) { if (!round.order.includes(got.who)) round.order.push(got.who); b = got.b; id = got.who; }
+      round.replies[id] = got.text;
       delete round.errors[id];
       round.ms[id] = Math.round(performance.now() - t0);
       (round.models ||= {})[id] = modelChoice[id]?.model ? modelText(id) : '';
@@ -775,22 +886,28 @@ $('teamBtn').onclick = () => {
   if (team.includes(settings.combiner)) $('teamLead').value = settings.combiner;
   $('teamWho').textContent = `Team: ${team.map(label).join(', ')}` +
     (present().filter((id) => !team.includes(id)).length ? ` · Also following along: ${present().filter((id) => !team.includes(id)).map(label).join(', ')}` : '');
+  const tools = usableTools();
+  $('teamEngineField').style.display = tools.includes('unreal') ? '' : 'none';
+  $('teamTools').textContent = tools.length ? `🎨 The team can use: ${tools.map((t) => toolsAvail[t].label).join(', ')} (when "run commands" is chosen above).` : '';
   $('teamDlg').showModal();
   $('teamGoal').focus();
 };
+// Creative tools that are installed (and signed in, for Meshy) and turned on in Settings.
+const usableTools = () => ['meshy', 'blender', 'unreal'].filter((t) => settings.tools[t] && toolsAvail[t]?.installed && toolsAvail[t]?.signedIn !== false);
 $('teamGoal').addEventListener('input', () => { $('teamName').value = omni.slugify($('teamGoal').value || 'my project'); });
 $('teamCancel').onclick = () => $('teamDlg').close();
 $('teamStart').onclick = async () => {
   const goal = $('teamGoal').value.trim();
   if (!goal) return $('teamGoal').focus();
   const opts = { goal, lead: $('teamLead').value, access: $('teamAccess').value, reviews: Number($('teamReviews').value),
+    engine: $('teamEngineField').style.display === 'none' ? 'browser' : $('teamEngine').value,
     existing: $('teamExisting').checked ? settings.workdir : '', name: $('teamName').value.trim() || omni.slugify(goal) };
   $('teamDlg').close();
   $('input').value = ''; autosize();
   runTurn(() => runTeam(opts));
 };
 
-async function runTeam({ goal, lead, access, reviews, existing, name }) {
+async function runTeam({ goal, lead, access, reviews, existing, name, engine = 'browser' }) {
   const team = teamBuilders();
   if (!team.includes(lead)) lead = team[0];
   let workdir = existing;
@@ -810,13 +927,14 @@ async function runTeam({ goal, lead, access, reviews, existing, name }) {
   const planRound = await playRound(
     `TEAM PROJECT · PLANNING. You are the team lead. The user's goal: "${goal}". Project folder: ${workdir}. ` +
     `Your team (each can work in the project folder): ${teamList}. Everyone else in the chat is following along. ` +
-    `Make a short plan: the approach (keep the technology simple: for a game or app, prefer something that runs by opening index.html in a browser, unless the user asked otherwise), ` +
+    `Make a short plan: the approach (${engine === 'unreal' ? 'this is an Unreal Engine 5 project: keep it in the folder Unreal/ as described in the CREATIVE TOOLS notes, with assets made first and imported, and a level the user can open and play' : 'keep the technology simple: for a game or app, prefer something that runs by opening index.html in a browser (for 3D, three.js loading GLB models from assets/), unless the user asked otherwise'}), ` +
+    (access === 'run' && usableTools().length ? `Creative tools the team can run (details in your instructions): ${usableTools().map((t) => toolsAvail[t].label).join(', ')}. Plan where they help, for example a task to make the 3D models with Meshy early on, so later tasks can use them. ` : '') +
     `then split the work into 2 to 6 concrete tasks, in build order, each assigned to one teammate by id, so later tasks build on earlier ones. Spread the work across the team. ` +
     `Write the plan into TEAM.md in the project folder. Do not build anything else yet. ` +
     `End your reply with the task list as a JSON block exactly like: \`\`\`json {"tasks":[{"who":"${team[0]}","task":"..."}]} \`\`\``,
     [lead], 'team-plan', { ...base, team: { goal, label: `📋 Planning · team lead: ${label(lead)}` } });
   if (stopRequested) return teamProgress('');
-  let tasks = omni.parsePlan(planRound.replies[lead] || '', team);
+  let tasks = omni.parsePlan(planRound.replies[lead] || Object.values(planRound.replies).find(Boolean) || '', team);
   if (!tasks) {
     divider(lastRound(), 'The lead didn’t return a task list, so the lead will build it alone.');
     tasks = [{ who: lead, task: `Build the whole project: ${goal}` }];
@@ -919,6 +1037,9 @@ $('settingsBtn').onclick = () => {
   $('instructions').value = settings.instructions;
   $('workdir').value = settings.workdir;
   $('workAccess').value = settings.access || 'edit';
+  $('useMeshy').checked = !!settings.tools.meshy; $('useBlender').checked = !!settings.tools.blender; $('useUnreal').checked = !!settings.tools.unreal;
+  $('meshyCredits').value = settings.tools.meshyCredits || 30;
+  $('onLimit').value = settings.onLimit || 'wait';
   $('combiner').innerHTML = '<option value="">The first AI that replies</option>' + connected().map((id) => `<option value="${id}">${label(id)}</option>`).join('');
   $('combiner').value = settings.combiner;
   $('settings').showModal();
@@ -928,6 +1049,8 @@ $('closeSettings').onclick = () => {
   settings.combiner = $('combiner').value;
   settings.workdir = $('workdir').value.trim();
   settings.access = $('workAccess').value;
+  settings.onLimit = $('onLimit').value;
+  settings.tools = { meshy: $('useMeshy').checked, blender: $('useBlender').checked, unreal: $('useUnreal').checked, meshyCredits: Math.min(Math.max(Number($('meshyCredits').value) || 30, 5), 500) };
   store('omniai-settings', settings);
   paintWork();
   $('settings').close();
@@ -939,11 +1062,14 @@ $('diag').onclick = async () => {
   try { await navigator.clipboard.writeText(text); $('diag').textContent = '✓ Copied: paste it to whoever is helping you'; } catch { alert(text); }
 };
 
+async function loadTools() { try { toolsAvail = await (await fetch('/api/tools')).json(); } catch {} }
+
 async function loadProviders() {
   providers = await (await fetch('/api/providers')).json();
   ORDER = BASE_ORDER.flatMap((b) => Object.keys(providers).filter((id) => baseOf(id) === b));
   renderTeam();
   loadModels().then(renderTeam);
+  loadTools();
 }
 
 async function loadSetup() {
@@ -987,6 +1113,41 @@ async function loadSetup() {
     $('cards').appendChild(card);
   }
   renderAccounts(s);
+  renderTools(s.tools || {});
+}
+
+function renderTools(tools) {
+  toolsAvail = tools;
+  const box = document.createElement('div');
+  box.className = 'accounts';
+  box.innerHTML = '<h3>🎨 Creative tools</h3><p class="sub">Apps the AI team can use to make games and 3D assets on this computer, in Work mode with “run commands” on. Turn each one on or off in ⚙️ Settings.</p>';
+  for (const [id, t] of Object.entries(tools)) {
+    const card = document.createElement('div');
+    card.className = 'card tool';
+    const badge = !t.installed ? ['Not installed', ''] : t.signedIn === false ? ['Needs sign-in', 'warn'] : t.signedIn === null ? ['Installed', 'warn'] : ['✓ Ready', 'ok'];
+    card.innerHTML = `<div class="name"><div class="avatar tool-${id}" aria-hidden="true">${{ meshy: '🧊', blender: '🟠', unreal: '🎮' }[id] || '🛠'}</div><div><span></span><div class="small muted what"></div></div></div><span class="badge ${badge[1]}"></span><div class="actions"></div><div class="msgline"></div>`;
+    card.querySelector('.name span').textContent = t.label;
+    card.querySelector('.what').textContent = t.what + (t.path ? ` · found at ${t.path}` : '');
+    card.querySelector('.badge').textContent = badge[0];
+    const actions = card.querySelector('.actions'), msg = card.querySelector('.msgline');
+    const btn = (text, action, primary) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (primary) b.className = 'primary';
+      b.onclick = async () => {
+        const r = await post('/api/tools/action', { id, action }).catch((e) => ({ error: e.message }));
+        if (r.error) msg.textContent = r.error;
+        else if (r.needNode) msg.textContent = 'Install Node.js first (see above), then reopen omniAI.';
+        else if (r.opened) msg.textContent = (r.hint || 'Installing in a new window. When it finishes,') + ' Then click "Check again".';
+        else { msg.innerHTML = 'Could not open a terminal window. Open one yourself and run: <code></code>'; msg.querySelector('code').textContent = r.command; }
+      };
+      actions.appendChild(b);
+    };
+    if (!t.installed) btn(t.installUrl ? 'Get it' : 'Install', 'install', true);
+    else if (t.canSignIn) { btn(t.signedIn === true ? 'Sign in again' : 'Sign in', 'login', t.signedIn !== true); if (t.signedIn === true) btn('Sign out', 'logout'); }
+    if (id === 'unreal' && !t.installed) msg.textContent = 'Free from Epic Games. Install Unreal Engine 5 with the Epic Games Launcher, then click "Check again".';
+    if (id === 'meshy' && t.signedIn === true) msg.textContent = 'Models use your Meshy credits. Set the most a model may cost in ⚙️ Settings.';
+    box.appendChild(card);
+  }
+  $('cards').appendChild(box);
 }
 
 // ---------- extra accounts: several people's Claude / ChatGPT / Gemini in one chat ----------

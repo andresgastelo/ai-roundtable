@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stand-in for the Meshy CLI used by the tests.
+echo "$*" > "$HOME/meshy.args"
+if [ "$1" = "auth" ] && [ "$2" = "status" ]; then echo '{"ok": true, "result": {"authenticated": true}}'; exit 0; fi
+exit 0

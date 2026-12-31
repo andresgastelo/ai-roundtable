@@ -181,3 +181,32 @@ test('more than one account per AI: each has its own name and sign-in folder', {
   assert.strictEqual((await post('/api/accounts/remove', { id: 'claude:brother' })).status, 400);
   assert.strictEqual((await post('/api/accounts/remove', { id: 'claude:brother-2' })).status, 200);
 });
+
+test('creative tools: finds Meshy (signed in) and Blender; tool instructions only with run access', { skip }, async () => {
+  const t = await (await fetch(`${base}/api/tools`)).json();
+  assert.deepStrictEqual([t.meshy.installed, t.meshy.signedIn], [true, true]);
+  assert.strictEqual(t.blender.installed, true);
+  assert.strictEqual(t.unreal.installed, false);
+  assert.strictEqual((await post('/api/tools/action', { id: 'meshy', action: 'rm' })).status, 400);
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-tools-'));
+  const prompt = async (access) => {
+    await post('/api/reply', { provider: 'claude', message: 'make assets', workdir: project, access, tools: { meshy: true, blender: true, meshyCredits: 20 } });
+    return fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8');
+  };
+  const run = await prompt('run');
+  assert.match(run, /CREATIVE TOOLS/);
+  assert.match(run, /meshy make .* --max-credits 20/);
+  assert.match(run, /blender --background/);
+  assert.doesNotMatch(run, /Unreal Engine 5/, 'not installed, so not offered');
+  assert.doesNotMatch(await prompt('edit'), /CREATIVE TOOLS/, 'tools need run access');
+});
+
+test('a usage-limit error comes back as "paused, try again at" instead of a plain error', { skip }, async () => {
+  fs.writeFileSync(path.join(home, 'limit'), "You've hit your usage limit. Try again in 2 hours.");
+  const res = await post('/api/reply', { provider: 'chatgpt', message: 'hi' });
+  fs.rmSync(path.join(home, 'limit'));
+  assert.strictEqual(res.status, 429);
+  const j = await res.json();
+  assert.strictEqual(j.limit, true);
+  assert.ok(Math.abs(j.retryAt - Date.now() - 121 * 60000) < 60000);
+});

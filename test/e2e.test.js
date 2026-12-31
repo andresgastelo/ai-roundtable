@@ -15,6 +15,7 @@ let server, browser, page;
 const calls = [];
 let failNext = null;
 let reviews = 0;
+let limitNext = null; // { provider, ms }: that AI answers "usage limit" once
 
 test.before(async () => {
   if (skip) return;
@@ -30,6 +31,10 @@ test.before(async () => {
   await page.route('**/api/reply', async (route) => {
     const body = route.request().postDataJSON();
     calls.push(body);
+    if (limitNext && limitNext.provider === body.provider) {
+      const ms = limitNext.ms; limitNext = null;
+      return route.fulfill({ status: 429, json: { error: 'You hit your usage limit.', limit: true, retryAt: Date.now() + ms } });
+    }
     if (failNext === body.provider) { failNext = null; return route.fulfill({ status: 502, json: { error: 'temporary failure' } }); }
     let text = body.message.startsWith('(Combine') ? `**Final** from ${body.provider}` : `${body.provider} says <b>hi</b> **bold**`;
     if (body.message.startsWith('TEAM PROJECT · PLANNING')) text = 'Plan in TEAM.md.\n```json\n{"tasks":[{"who":"claude","task":"Game loop"},{"who":"gemini","task":"Graphics"}]}\n```';
@@ -204,4 +209,35 @@ test('more accounts: add "Claude (Brother)", it joins the team and answers @brot
   await page.waitForFunction(() => !document.querySelector('.card.account'));
   await page.click('#closeSetup');
   await page.waitForFunction(() => !document.querySelector('.member[data-id="claude:brother"]'));
+});
+
+test('usage limit: pauses, shows when it resumes, continues by itself, and tells every AI', { skip }, async () => {
+  limitNext = { provider: 'claude', ms: 2500 };
+  calls.length = 0;
+  await page.fill('#input', '@claude keep working');
+  await page.press('#input', 'Enter');
+  await page.waitForSelector('#limitBanner.show');
+  assert.match(await page.locator('#limitText').innerText(), /Claude hit its usage limit.*continue by itself at/);
+  assert.match(await page.locator('.msg.paused').innerText(), /Get more usage/);
+  await idle();
+  assert.ok(!(await page.locator('#limitBanner.show').count()), 'banner goes away');
+  assert.deepStrictEqual(calls.map((c) => c.provider), ['claude', 'claude'], 'tried again by itself');
+  assert.match(await page.locator('.msg.claude .body').last().innerText(), /claude says/);
+  await say('and now?');
+  const last = calls.find((c) => c.provider === 'gemini').history.at(-1);
+  assert.match(last.notes[0], /Claude hit its usage limit at .* resumed at/);
+});
+
+test('usage limit: "hand its part to another AI" lets a free AI take over at once', { skip }, async () => {
+  await page.click('#settingsBtn');
+  await page.selectOption('#onLimit', 'handoff');
+  await page.click('#closeSettings');
+  limitNext = { provider: 'claude', ms: 60 * 60000 };
+  await say('@claude write the intro');
+  assert.strictEqual(calls[0].provider, 'claude');
+  assert.notStrictEqual(calls[1].provider, 'claude');
+  assert.match(await page.locator('#log').innerText(), /Claude hit its usage limit\. .* takes over/);
+  await page.click('#settingsBtn');
+  await page.selectOption('#onLimit', 'wait');
+  await page.click('#closeSettings');
 });

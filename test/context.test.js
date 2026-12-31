@@ -64,3 +64,40 @@ test('other AIs and the system prompt name extra accounts, e.g. Claude (Brother)
   assert.match(msgs[0].content, /\[Claude \(Brother\) said\]:\nhello/);
   assert.match(systemPrompt('claude:brother', ['claude', 'claude:brother'], ''), /^You are Claude \(Brother\).*assistants: Claude\./);
 });
+
+test('usage limits are recognised and the resume time is read from the message', () => {
+  const { limitInfo } = require('../server.js');
+  const now = new Date(2026, 11, 31, 13, 0, 0).getTime();
+  const min = (r) => Math.round((r.retryAt - now) / 60000);
+  assert.strictEqual(limitInfo('codex failed (exit 1): connection refused', now), null);
+  assert.strictEqual(limitInfo('claude failed (exit 1): not logged in', now), null);
+  assert.strictEqual(min(limitInfo("You've hit your usage limit. Try again in 2 hours 13 minutes.", now)), 134);
+  assert.strictEqual(min(limitInfo('Quota exceeded for model. Please retry in 41.2s.', now)), 2);
+  assert.strictEqual(min(limitInfo('Claude AI usage limit reached|' + Math.floor((now + 3600e3) / 1000), now)), 61);
+  assert.strictEqual(min(limitInfo('5-hour limit reached ∙ resets 3pm', now)), 121);
+  assert.strictEqual(min(limitInfo('You hit your limit · resets 9am', now)), 20 * 60 + 1, 'a time that already passed today means tomorrow');
+  assert.strictEqual(min(limitInfo('429 Too Many Requests', now)), 16, 'no time given: try again in 15 minutes');
+  assert.strictEqual(min(limitInfo('RESOURCE_EXHAUSTED', now)), 16);
+});
+
+test('omniAI notes (like a pause for a usage limit) reach every AI', () => {
+  const h = [{ user: 'build it', replies: { gemini: 'done' }, order: ['claude', 'gemini'], notes: ['Claude hit its usage limit, so Gemini took over its part.'] }];
+  const msgs = buildMessages('claude', h, 'next', {});
+  assert.match(msgs[0].content, /\[omniAI note\]:\nClaude hit its usage limit, so Gemini took over/);
+});
+
+test('creative tools: the AIs get instructions only for tools that are on and installed', () => {
+  const bin = path.join(__dirname, 'fixtures', 'bin');
+  process.env.PATH = bin + path.delimiter + process.env.PATH;
+  process.env.UNREAL_EDITOR_PATH = path.join(bin, 'blender'); // any existing file stands in for the editor
+  const { toolGuide } = require('../server.js');
+  const all = toolGuide({ meshy: true, blender: true, unreal: true, meshyCredits: 25 });
+  assert.match(all, /meshy make "[^"]+" -o assets\/models\/barrel\.glb --max-credits 25/);
+  assert.match(all, /blender --background --python/);
+  assert.match(all, /-run=pythonscript -script=/);
+  assert.match(all, /PythonScriptPlugin/);
+  assert.doesNotMatch(toolGuide({ meshy: true }), /Blender|Unreal/);
+  assert.match(toolGuide({ meshy: true, meshyCredits: 99999 }), /--max-credits 500/, 'credit cap has a ceiling');
+  assert.strictEqual(toolGuide({}), '');
+  delete process.env.UNREAL_EDITOR_PATH;
+});

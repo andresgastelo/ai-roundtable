@@ -92,7 +92,9 @@ function buildMessages(me, history, message, sameRoundReplies) {
   for (const round of history) {
     const prefix = carry ? carry + '\n\n' : '';
     const sameRound = round.order ? fmtOthers(pick(round.replies, round.order, me), me) : '';
-    msgs.push({ role: 'user', content: `${prefix}[User]:\n${round.user}${sameRound ? '\n\n' + sameRound : ''}` });
+    // omniAI's own notes about the round (e.g. "Claude hit its usage limit and resumed later"), so every AI knows.
+    const notes = Array.isArray(round.notes) ? round.notes.filter((n) => typeof n === 'string').map((n) => n.slice(0, 300)).join('\n') : '';
+    msgs.push({ role: 'user', content: `${prefix}[User]:\n${round.user}${sameRound ? '\n\n' + sameRound : ''}${notes ? '\n\n[omniAI note]:\n' + notes : ''}` });
     msgs.push({ role: 'assistant', content: round.replies?.[me] || '(You were listening and did not reply this turn.)' });
     // replies this model did NOT already see inside the round get carried forward
     const myIdx = round.order ? round.order.indexOf(me) : -1;
@@ -216,11 +218,111 @@ function modeOf(id) {
   return null;
 }
 
-function flatten(system, messages, work, runCmds = false) {
+// --- Creative tools the AIs can use in Work mode: Meshy (3D assets), Blender, Unreal Engine ---
+// Each is found on this computer; the AIs run them from the project folder like any other command.
+// Overrides: MESHY_CLI, BLENDER_PATH, UNREAL_EDITOR_PATH (full path to UnrealEditor-Cmd / UnrealEditor).
+function newestMatch(dir, re, tail) {
+  try {
+    const hits = fs.readdirSync(dir).filter((n) => re.test(n)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    for (const h of hits) { const p = path.join(dir, h, ...tail); if (fs.existsSync(p)) return p; }
+  } catch {}
+  return null;
+}
+function findBlender() {
+  if (process.env.BLENDER_PATH) return fs.existsSync(process.env.BLENDER_PATH) ? process.env.BLENDER_PATH : null;
+  if (IS_WIN) {
+    for (const pf of [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean)) {
+      const p = newestMatch(path.join(pf, 'Blender Foundation'), /^Blender/i, ['blender.exe']);
+      if (p) return p;
+    }
+    const steam = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam', 'steamapps', 'common', 'Blender', 'blender.exe');
+    if (fs.existsSync(steam)) return steam;
+  }
+  if (process.platform === 'darwin') {
+    const p = '/Applications/Blender.app/Contents/MacOS/Blender';
+    if (fs.existsSync(p)) return p;
+  }
+  return onPath('blender') ? 'blender' : null;
+}
+function findUnreal() {
+  if (process.env.UNREAL_EDITOR_PATH) return fs.existsSync(process.env.UNREAL_EDITOR_PATH) ? process.env.UNREAL_EDITOR_PATH : null;
+  if (IS_WIN) {
+    for (const pf of [process.env.ProgramFiles, 'C:\\Program Files', 'D:\\Program Files', 'D:\\Epic Games'].filter(Boolean)) {
+      const root = /Epic Games$/i.test(pf) ? pf : path.join(pf, 'Epic Games');
+      const p = newestMatch(root, /^UE_5/i, ['Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe']);
+      if (p) return p;
+    }
+  }
+  if (process.platform === 'darwin') {
+    const p = newestMatch('/Users/Shared/Epic Games', /^UE_5/i, ['Engine', 'Binaries', 'Mac', 'UnrealEditor.app', 'Contents', 'MacOS', 'UnrealEditor']);
+    if (p) return p;
+  }
+  return onPath('UnrealEditor-Cmd') ? 'UnrealEditor-Cmd' : onPath('UnrealEditor') ? 'UnrealEditor' : null;
+}
+const MESHY = () => process.env.MESHY_CLI || 'meshy';
+const TOOLS = {
+  meshy: {
+    label: 'Meshy', what: 'makes 3D models from a description or picture, with your Meshy account',
+    find: () => (onPath(MESHY()) ? MESHY() : null),
+    install: () => 'npm install -g @meshy-ai/cli',
+    login: () => `${MESHY()} auth login`,
+    logout: () => `${MESHY()} auth logout`,
+    loginHint: 'Approve the sign-in in your browser. When the window says you are signed in, close it.',
+    status: async () => {
+      const r = await check(MESHY(), ['auth', 'status', '--format', 'json']);
+      try { return JSON.parse(r.out.slice(r.out.indexOf('{'))).result.authenticated === true; } catch { return null; }
+    },
+  },
+  blender: {
+    label: 'Blender', what: 'models, edits and converts 3D assets (runs in the background)',
+    find: findBlender, installUrl: 'https://www.blender.org/download/',
+  },
+  unreal: {
+    label: 'Unreal Engine', what: 'game engine: the AIs set up the project, import assets and script the editor',
+    find: findUnreal, installUrl: 'https://www.unrealengine.com/download',
+  },
+};
+async function toolsStatus() {
+  const out = {};
+  for (const [id, t] of Object.entries(TOOLS)) {
+    const where = t.find();
+    out[id] = { label: t.label, what: t.what, installed: !!where, path: where && path.isAbsolute(where) ? where : null,
+      signedIn: where && t.status ? await t.status().catch(() => null) : where ? true : false, canSignIn: !!t.login, installUrl: t.installUrl || null };
+  }
+  return out;
+}
+
+// Instructions for the AIs: how to use each tool the user turned on and has installed.
+// tools: { meshy: true, blender: true, unreal: true, meshyCredits: 30 }
+function toolGuide(tools = {}) {
+  const q = (p) => (/\s/.test(p) ? `"${p}"` : p);
+  const parts = [];
+  if (tools.meshy && TOOLS.meshy.find()) {
+    const cap = Math.min(Math.max(Number(tools.meshyCredits) || 30, 5), 500);
+    parts.push(`- Meshy (3D models from text or an image, using the user's Meshy account and credits): \`${q(TOOLS.meshy.find())} make "a stylized wooden barrel, game asset" -o assets/models/barrel.glb --max-credits ${cap}\`. ` +
+      `It waits until the model is ready (often a few minutes) and saves a GLB with textures. For a picture: \`meshy make ./ref.png -o assets/models/x.glb --max-credits ${cap}\`. ` +
+      `Each model spends the user's credits: make only the models the project really needs (at most 5 per step unless the user asked for more), reuse models that already exist in assets/, and never run the same make twice. Write each prompt as a clear, specific description of one object. If it fails with a sign-in error, tell the user to click Sign in for Meshy in Connect AIs.`);
+  }
+  if (tools.blender && TOOLS.blender.find()) {
+    parts.push(`- Blender (3D modelling, in the background with Python): \`${q(TOOLS.blender.find())} --background --python tools/your_script.py\` (add a .blend file path before --background to open one). ` +
+      `Use it to build simple models from code, clean up or resize Meshy models, set the origin and scale, reduce polygons, and convert between formats (import GLB, export FBX/GLB). Keep scripts in tools/ so they can be re-run.`);
+  }
+  if (tools.unreal && TOOLS.unreal.find()) {
+    const ue = TOOLS.unreal.find();
+    parts.push(`- Unreal Engine 5 (editor at ${q(ue)}): for an Unreal game, keep the project in the folder "Unreal/" with a .uproject file that enables the plugins "PythonScriptPlugin" and "EditorScriptingUtilities". ` +
+      `Run editor Python scripts without opening the editor: \`${q(ue)} "<absolute path to the .uproject>" -run=pythonscript -script="<absolute path to a .py file>"\` (use the \`unreal\` Python module to import GLB/FBX assets into /Game/, make materials and place actors in a level). It can take several minutes the first time. ` +
+      `Gameplay code: prefer Blueprints made from Python where possible; C++ needs Visual Studio (Windows) or Xcode (Mac) installed, so check with the user first. Tell the user how to open the project and press Play.`);
+  }
+  if (!parts.length) return '';
+  return `\n\nCREATIVE TOOLS on the user's computer that you may run from the project folder when the task needs them:\n${parts.join('\n')}\n` +
+    `Put generated assets under assets/ and list what you made. If a tool fails because of your own sandbox (for example no network), say so and ask a teammate who can run it.`;
+}
+
+function flatten(system, messages, work, runCmds = false, tools = {}) {
   const lines = messages.map((m) => (m.role === 'assistant' ? `[You (earlier reply)]:\n${m.content}` : m.content));
   return (
     `${system}\n\n` + (work
-      ? `WORK MODE: you are running inside the user's project folder and may read and edit files there to do what the user asks. Stay inside that folder. Never delete files you did not create, and never run destructive commands. Other assistants may edit the same folder after you, so finish your edits before replying. End your reply with a short list of the files you changed.${runCmds ? ' You may also run commands inside the project folder (install packages, build, run tests) when the task needs it; never run commands that affect anything outside the folder.' : ' Do not run shell commands.'}\n\n`
+      ? `WORK MODE: you are running inside the user's project folder and may read and edit files there to do what the user asks. Stay inside that folder. Never delete files you did not create, and never run destructive commands. Other assistants may edit the same folder after you, so finish your edits before replying. End your reply with a short list of the files you changed.${runCmds ? ' You may also run commands inside the project folder (install packages, build, run tests) when the task needs it; never run commands that affect anything outside the folder.' + toolGuide(tools) : ' Do not run shell commands.'}\n\n`
       : `You are being run non-interactively inside a group chat app. Do not use tools, read files or run commands; just write your chat reply.\n\n`) +
     `=== Conversation so far ===\n${lines.join('\n\n')}\n=== End of conversation ===\n\nWrite your reply to the latest [User] message now.`
   );
@@ -248,10 +350,10 @@ function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000, extraE
 
 // workdir: the user's project folder in Work mode (AIs may edit files there), otherwise null (chat only).
 // access (Work mode only): 'edit' = edit files; 'run' = edit files AND run commands (install, build, test) in the folder.
-async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}, extraEnv = {}) {
+async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}, extraEnv = {}, tools = {}) {
   const work = !!workdir;
   const runCmds = work && access === 'run';
-  let prompt = flatten(system, messages, work, runCmds);
+  let prompt = flatten(system, messages, work, runCmds, tools);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-')); // empty folder: nothing for the CLI to read
   const cwd = work ? workdir : temp;
   const timeoutMs = work ? 15 * 60000 : 180000;
@@ -473,7 +575,7 @@ async function setupStatus() {
     const installed = onPath(CLI[a.provider]());
     return { id: a.id, provider: a.provider, name: a.name, label: p.label, installed, signedIn: installed ? await SETUP[a.provider].status(p.env).catch(() => null) : false, canSignOut: !!SETUP[a.provider].logout };
   }));
-  return { npm: onPath('npm'), platform: process.platform, ais: Object.fromEntries(entries), accounts, multiAccount: Object.keys(ACCOUNT_ENV) };
+  return { npm: onPath('npm'), platform: process.platform, ais: Object.fromEntries(entries), accounts, multiAccount: Object.keys(ACCOUNT_ENV), tools: await toolsStatus() };
 }
 
 // Open a new terminal window running `command`, so the person can install or sign in there.
@@ -533,16 +635,16 @@ async function fetchRetry(url, opts, tries = 3) {
   }
 }
 
-async function callProvider(pid, system, messages, workdir = null, access = 'edit', choice = {}) {
+async function callProvider(pid, system, messages, workdir = null, access = 'edit', choice = {}, tools = {}) {
   const who = participant(pid);
   const id = who.base;
   if (who.account) {
     if (!onPath(CLI[id]())) throw new Error(`${who.label} needs ${PROVIDERS[id].label}'s app installed. Open Connect AIs.`);
-    return callCli(id, system, messages, workdir, access, choice, who.env);
+    return callCli(id, system, messages, workdir, access, choice, who.env, tools);
   }
   const p = PROVIDERS[id];
   const mode = modeOf(id);
-  if (mode === 'account') return callCli(id, system, messages, workdir, access, choice);
+  if (mode === 'account') return callCli(id, system, messages, workdir, access, choice, {}, tools);
   if (workdir) throw new Error(`Work mode needs ${p.label}'s app signed in (account mode); API keys can only chat.`);
   const key = p.key();
   if (!key) throw new Error(`${p.label} is not connected: install and sign in to its app (see README).`);
@@ -554,7 +656,7 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
       body: JSON.stringify({ model: choice.model || p.model(), max_tokens: MAX_TOKENS, system, messages }),
     });
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error?.message || r.statusText);
+    if (!r.ok) throw new Error(`${r.status} ${j.error?.message || r.statusText}`);
     return j.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   }
 
@@ -567,7 +669,7 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
       body: JSON.stringify({ model: choice.model || p.model(), messages: [{ role: 'system', content: system }, ...messages] }),
     });
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error?.message || r.statusText);
+    if (!r.ok) throw new Error(`${r.status} ${j.error?.message || r.statusText}`);
     return j.choices[0].message.content;
   }
 
@@ -582,12 +684,42 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
       }),
     });
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error?.message || r.statusText);
+    if (!r.ok) throw new Error(`${r.status} ${j.error?.message || r.statusText}`);
     return (j.candidates?.[0]?.content?.parts || []).map((x) => x.text || '').join('') || '(empty reply)';
   }
 }
 
 class BadRequest extends Error {}
+
+// --- Usage limits: recognise "you hit your limit" errors and work out when to try again ---
+// Returns null for other errors, else { retryAt } (ms since 1970; a guess of 15 minutes when the app doesn't say).
+const LIMIT_RE = /usage limit|rate limit|rate_limit|quota|resource[_ ]exhausted|too many requests|\b429\b|limit (reached|exceeded)|hit your (usage )?limit|out of (credits|messages)|overloaded|\b529\b/i;
+function limitInfo(message, now = Date.now()) {
+  const m = String(message || '');
+  if (!LIMIT_RE.test(m)) return null;
+  let at = null;
+  const epoch = m.match(/limit reached\|(\d{10})/i);
+  if (epoch) at = Number(epoch[1]) * 1000;
+  const secs = m.match(/retry (?:in|after) ([\d.]+)\s*s/i);
+  if (!at && secs) at = now + Number(secs[1]) * 1000;
+  const span = m.match(/(?:try again|resets?|retry) in\s+((?:\d+\s*(?:days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b[\s,and]*)+)/i);
+  if (!at && span) {
+    let ms = 0;
+    for (const [, n, u] of span[1].matchAll(/(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/gi)) {
+      ms += Number(n) * ({ d: 864e5, h: 36e5, m: 6e4, s: 1e3 }[u[0].toLowerCase()]);
+    }
+    if (ms) at = now + ms;
+  }
+  const clock = m.match(/(?:try again|resets?|available again|retry)(?: at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  if (!at && clock) {
+    let h = Number(clock[1]) % 12 + (clock[3].toLowerCase() === 'pm' ? 12 : 0);
+    const d = new Date(now); d.setHours(h, Number(clock[2] || 0), 0, 0);
+    if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+    at = d.getTime(); // the app's own time zone may differ: the page retries again if it is still too early
+  }
+  if (!at || at < now) at = now + 15 * 60000;
+  return { retryAt: Math.min(at, now + 8 * 864e5) + 60000 }; // one extra minute so the limit has surely reset
+}
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -644,6 +776,7 @@ const server = http
       // Only omniAI's own page may POST (blocks other websites from driving this local server).
       if (req.method === 'POST' && req.headers['x-omniai'] !== '1') return send(res, 403, { error: 'forbidden' });
       if (req.method === 'GET' && req.url === '/api/setup') return send(res, 200, await setupStatus());
+      if (req.method === 'GET' && req.url === '/api/tools') return send(res, 200, await toolsStatus());
       if (req.method === 'GET' && req.url.startsWith('/api/models')) { if (req.url.includes('refresh')) modelCache.at = 0; return send(res, 200, await listModels()); }
       if (req.method === 'POST' && req.url === '/api/project/create') {
         const { name, goal } = await readBody(req);
@@ -664,6 +797,16 @@ const server = http
         const target = what === 'preview' && fs.existsSync(index) ? index : dir;
         if (process.env.OPEN_BROWSER !== '0') openBrowser(target);
         return send(res, 200, { opened: true, target });
+      }
+      if (req.method === 'POST' && req.url === '/api/tools/action') {
+        const { id, action } = await readBody(req);
+        const t = TOOLS[id];
+        if (!t || !['install', 'login', 'logout'].includes(action)) return send(res, 400, { error: 'unknown action' });
+        if (action === 'install' && t.installUrl) { openBrowser(t.installUrl); return send(res, 200, { opened: true, command: t.installUrl, hint: 'The download page opened in your browser. Install it, then click "Check again".' }); }
+        if (!t[action]) return send(res, 400, { error: 'unknown action' });
+        const command = t[action]();
+        if (action === 'install' && !onPath('npm')) return send(res, 200, { opened: false, needNode: true, command });
+        return send(res, 200, { opened: openTerminal(command), command, hint: action === 'login' ? t.loginHint : '' });
       }
       if (req.method === 'POST' && req.url === '/api/accounts/add') {
         const { provider, name } = await readBody(req);
@@ -693,7 +836,7 @@ const server = http
         return send(res, 200, { opened, command, hint: action === 'login' ? SETUP[id].loginHint || 'Finish signing in in your browser, then close the window.' : '' });
       }
       if (req.method === 'POST' && req.url === '/api/reply') {
-        const { provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', workdir = '', access = 'edit', model = '', effort = '' } = await readBody(req);
+        const { provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', workdir = '', access = 'edit', model = '', effort = '', tools = {} } = await readBody(req);
         if ((model && !validModel(model)) || (effort && !validEffort(effort))) return send(res, 400, { error: 'bad model or thinking level' });
         const work = checkWorkdir(workdir);
         if (!['edit', 'run'].includes(access)) return send(res, 400, { error: 'bad access level' });
@@ -702,9 +845,14 @@ const server = http
         if (!Array.isArray(history) || typeof sameRoundReplies !== 'object') return send(res, 400, { error: 'bad request' });
         const messages = buildMessages(provider, history, message, sameRoundReplies);
         try {
-          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work, access, { model, effort });
+          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work, access, { model, effort }, tools && typeof tools === 'object' ? tools : {});
           return send(res, 200, { text });
         } catch (e) {
+          const lim = limitInfo(e.message);
+          if (lim) {
+            log('reply-limit', provider, new Date(lim.retryAt).toISOString());
+            return send(res, 429, { error: e.message, limit: true, retryAt: lim.retryAt });
+          }
           log('reply-error', provider, participant(provider).account ? 'account' : modeOf(provider) || 'none', JSON.stringify(e.message.slice(0, 300)));
           return send(res, 502, { error: e.message });
         }
@@ -749,4 +897,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED) start(Number(PORT));
 
-module.exports = { buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt };
+module.exports = { buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide };
