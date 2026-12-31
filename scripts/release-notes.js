@@ -19,14 +19,14 @@ function changelogSection(changelog, version) {
 function releaseNotes(version, exePrimary, changelog) {
   const what = changelogSection(changelog, version);
   if (!what) throw new Error(`CHANGELOG.md has no section for ${version}`);
-  const node = `Download **omniAI-install.cmd** below and double-click it, or paste this into Command Prompt:\n\`${INSTALL_LINE}\`\nIt installs Node.js if missing (official, signed), downloads omniAI, makes a desktop shortcut, starts it and opens your browser. Works with Smart App Control on.`;
+  const node = `Open **Command Prompt** (Start, type cmd) and paste this line:\n\`${INSTALL_LINE}\`\nIt installs Node.js if missing (official, signed), downloads omniAI, makes a desktop shortcut, starts it and opens your browser. Works with Smart App Control on, because it only runs programs Windows trusts. (Paste the line; don't download installer files with your browser: Smart App Control also blocks downloaded .cmd files.) Companies: see ENTERPRISE.md.`;
   const mac = '**Mac / Linux:** download the zip for your computer, unzip it and read START-HERE.txt.';
-  const update = 'Already have omniAI? Click **Update now** inside the app.';
+  const update = 'Already have omniAI? Click **Update now** inside the app. File checksums: SHA256SUMS.txt.';
   const windows = exePrimary
-    ? [`**Windows (recommended): omniAI-windows.zip** (or omniAI-windows.exe). The program is code-signed (free signing by SignPath Foundation), so Windows and Smart App Control allow it. Unzip it and read START-HERE.txt.`,
+    ? [`**Windows (recommended): omniAI-windows.exe**. The program is code-signed (free signing by SignPath Foundation), so Windows and Smart App Control allow it. Unzip it and read START-HERE.txt.`,
        `**Windows, other way: the Node.js install.** ${node}`, mac]
     : [`**Windows (recommended): the Node.js install.** ${node}`, mac,
-       '**omniAI-windows.exe / omniAI-windows.zip (not recommended yet):** the program is not code-signed yet, so **Windows Smart App Control may block it**. If it does, use the Node.js install above instead; your chats carry over.'];
+       '**omniAI-windows-unsigned.zip / omniAI-windows.exe (not recommended yet):** the program is not code-signed yet, so **Windows Smart App Control may block it** ("Smart App Control blocked an app that may be unsafe"). If it does, use the Node.js install above instead; your chats carry over.'];
   return [what, '', ...windows.flatMap((p) => [p, '']), update].join('\n');
 }
 

@@ -1259,7 +1259,10 @@ async function latestRelease(apiUrl = `https://api.github.com/repos/${REPO}/rele
     zipball_url: `https://codeload.github.com/${REPO}/zip/refs/tags/${t}`, assets: names.flatMap((n) => [dl(n), dl(n.replace(/\.exe$/, '') + '.zip')]) } };
 }
 
+// OMNI_UPDATES=off (companies, see ENTERPRISE.md): the app never updates itself; IT installs new versions.
+const UPDATES_MANAGED = /^(off|0|false|no|managed)$/i.test(String(process.env.OMNI_UPDATES || ''));
 async function checkForUpdate() {
+  if (UPDATES_MANAGED) return { current: VERSION, available: false, managed: true, reason: 'updates are managed by your organization' };
   try {
     // OMNI_UPDATE_FEED (tests only): a stand-in for GitHub's "latest release" answer, to test updating end to end.
     const got = await latestRelease(process.env.OMNI_UPDATE_FEED || undefined, process.env.OMNI_RELEASE_PAGE || undefined);
@@ -1695,6 +1698,7 @@ const server = http
       // Only omniAI's own page may POST (blocks other websites from driving this local server).
       if (req.method === 'POST' && req.headers['x-omniai'] !== '1') return send(res, 403, { error: 'forbidden' });
       if (req.method === 'POST' && req.url === '/api/update/install') {
+        if (UPDATES_MANAGED) return send(res, 403, { error: 'Updates are managed by your organization (OMNI_UPDATES=off).' });
         let done;
         try { done = await installUpdate(); }
         catch (e) { if (e.blocked) { lastUpdateError = e.message; return send(res, 409, { error: e.message, blocked: true }); } throw e; }

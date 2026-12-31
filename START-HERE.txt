@@ -9,6 +9,8 @@ Use any combination: one AI, a few, or all of them. You can even add other peopl
      the omniAI shortcut. You never need to turn Smart App Control off.
      Updates: click the version number at the top left > Update now. If a new version does not start,
      omniAI goes back to the old one by itself. Run the line above again to repair.
+     Already see "Smart App Control blocked an app that may be unsafe" for omniAI-windows.exe? Click Okay,
+     and use the line above instead (don't double-click the .exe again). Your chats carry over.
    - Windows .exe (not recommended yet): omniAI-windows.exe is not code-signed yet, so Windows
        Smart App Control may block it ("Smart App Control blocked an app that may be unsafe").
        If it does, use the Command Prompt line above instead; your chats carry over.

@@ -36,11 +36,12 @@ test('release notes: unsigned = Node.js install first, exe labelled "Smart App C
   assert.ok(n.indexOf('the Node.js install') < n.indexOf('omniAI-windows.exe'));
   assert.match(n, /not recommended yet.*Smart App Control may block it/s);
   assert.ok(n.includes(INSTALL_LINE));
+  assert.doesNotMatch(n, /omniAI-install\.cmd/, 'a downloaded .cmd is blocked by Smart App Control: never offer it');
 });
 
 test('release notes: signed and tested = .exe first, Node.js install second', () => {
   const n = releaseNotes('9.9.9', true, CL);
-  assert.ok(n.indexOf('omniAI-windows.zip') < n.indexOf('Node.js install'));
+  assert.ok(n.indexOf('omniAI-windows.exe') < n.indexOf('Node.js install'));
   assert.doesNotMatch(n, /not recommended yet/);
   assert.throws(() => releaseNotes('1.2.3', false, CL), /no section/);
 });

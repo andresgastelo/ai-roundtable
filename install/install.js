@@ -6,6 +6,7 @@
 // Your chats, settings and sign-ins are not here: they stay in your browser and in ~/.omniAI.
 // Test-only settings: OMNI_INSTALL_ZIP (a local source zip instead of downloading), OMNI_DESKTOP (where
 // the shortcut goes), OMNI_NO_START=1 (install without starting).
+// For companies (see ENTERPRISE.md): OMNI_INSTALL_VERSION=0.8.9 installs that exact version; OMNI_NO_START=1 for silent deployment.
 'use strict';
 // Windows' own tar.exe reads zip files; a GNU tar earlier on PATH (Git Bash) does not.
 const WIN_TAR = (process.platform === 'win32' ? require('node:path').join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar');
@@ -114,8 +115,11 @@ function makeShortcuts() {
   fs.mkdirSync(ROOT, { recursive: true });
   let zip = process.env.OMNI_INSTALL_ZIP;
   if (!zip) {
-    say('  Finding the latest version…');
-    const rel = await latestTag().catch((e) => stop(`Could not reach GitHub (${e.message}). Check your internet connection and try again.`));
+    // OMNI_INSTALL_VERSION (companies): install this exact version (e.g. 0.8.9) instead of the latest.
+    const pin = String(process.env.OMNI_INSTALL_VERSION || '').trim().replace(/^v/, '');
+    if (pin && !/^\d+\.\d+\.\d+$/.test(pin)) stop(`OMNI_INSTALL_VERSION must look like 0.8.9 (it is "${pin}").`);
+    say(pin ? `  Installing the version set by your organization: ${pin}` : '  Finding the latest version…');
+    const rel = pin ? { tag_name: 'v' + pin } : await latestTag().catch((e) => stop(`Could not reach GitHub (${e.message}). Check your internet connection and try again.`));
     say(`  Downloading omniAI ${rel.tag_name}…`);
     zip = path.join(os.tmpdir(), `omniAI-${rel.tag_name}-${Date.now()}.zip`);
     await download(`https://codeload.github.com/${REPO}/zip/refs/tags/${rel.tag_name}`, zip);

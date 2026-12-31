@@ -2176,7 +2176,7 @@ async function loadVersion(manual = false) {
     $('ver').textContent = 'version ' + v.version;
     const u = await (await fetch('/api/update')).json();
     if (u.lastError) showUpdateProblem(u.lastError);
-    if (!u.available) { if (manual) alert(u.reason ? `Couldn’t check for updates (${u.reason}).` : `You have the latest version (${v.version}).`); return; }
+    if (!u.available) { if (manual) alert(u.managed ? `omniAI ${v.version}. Updates are managed by your organization.` : u.reason ? `Couldn’t check for updates (${u.reason}).` : `You have the latest version (${v.version}).`); return; }
     const box = $('update');
     box.classList.add('show');
     box.innerHTML = '<span>🎉 omniAI <b></b> is ready.</span><button type="button" class="primary" id="updNow">⬆ Update now</button><a target="_blank" class="small">or download it</a><span class="small muted" id="updMsg"></span>';

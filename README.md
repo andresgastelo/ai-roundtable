@@ -38,7 +38,7 @@ Open **Command Prompt** (Start → type `cmd`) and paste this one line:
 curl -fsSLo "%TEMP%\omniai-install.cmd" https://raw.githubusercontent.com/andresgastelo/ai-roundtable/main/install/install.cmd && "%TEMP%\omniai-install.cmd"
 ```
 
-It installs Node.js if you don't have it (the official, signed one, through winget; say Yes if Windows asks), downloads the latest omniAI, puts an **omniAI** shortcut on your desktop and in the Start menu, starts omniAI and opens your browser. You can also download **omniAI-install.cmd** from the [Releases page](https://github.com/andresgastelo/ai-roundtable/releases/latest) and double-click it.
+It installs Node.js if you don't have it (the official, signed one, through winget; say Yes if Windows asks), downloads the latest omniAI, puts an **omniAI** shortcut on your desktop and in the Start menu, starts omniAI and opens your browser. Paste the line; don't download installer files with your browser and double-click them: Smart App Control also blocks downloaded `.cmd` files (a file curl downloads isn't marked as "from the internet", so it isn't blocked). Companies: see [ENTERPRISE.md](ENTERPRISE.md).
 
 This is the official Windows path because it works with **Smart App Control** on: it only runs programs Windows already trusts (Node.js, winget, curl, tar), so there is nothing to unblock and you never need to turn Smart App Control off. Next time, double-click the **omniAI** desktop shortcut. Your chats are kept (same address, `http://localhost:3000`), and if you used the .exe before, your chats and settings carry over.
 
@@ -50,7 +50,7 @@ Download the zip for your computer from the **[Releases page](https://github.com
 
 ### Windows .exe (not recommended yet)
 
-`omniAI-windows.exe` / `omniAI-windows.zip` are still on the Releases page, but the program is **not code-signed yet** (free signing through SignPath is pending approval), so **Windows Smart App Control may block it** ("Smart App Control blocked an app that may be unsafe", with no Run anyway button). If that happens, use the Node.js install above instead; your chats carry over. The .exe also updates safely: the new version must start before it replaces the old one, it rolls back by itself if it doesn't come up, and the previous version is kept as `omniAI-windows.exe.old`.
+`omniAI-windows-unsigned.zip` / `omniAI-windows.exe` are still on the Releases page, but the program is **not code-signed yet** (free signing through SignPath is pending approval), so **Windows Smart App Control may block it** ("Smart App Control blocked an app that may be unsafe", with no Run anyway button). If that happens, use the Node.js install above instead; your chats carry over. The .exe also updates safely: the new version must start before it replaces the old one, it rolls back by itself if it doesn't come up, and the previous version is kept as `omniAI-windows.exe.old`.
 
 omniAI checks for new versions each time it opens and shows a link when one is available.
 

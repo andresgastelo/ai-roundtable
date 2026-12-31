@@ -2,6 +2,12 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.9 — 2026-12-31
+**Windows: no more "Smart App Control blocked an app" screen. Use the one line, not the .exe.**
+- **The only Windows install we recommend is the line you paste into Command Prompt.** It runs only programs Windows trusts (Node.js, curl, tar), so Smart App Control lets it through. We no longer offer `omniAI-install.cmd` as a download: Smart App Control also blocks `.cmd` files downloaded with a browser.
+- **The unsigned Windows zip is now called `omniAI-windows-unsigned.zip`**, so nobody mistakes it for the safe path. START-HERE.txt says what to do if you already saw the block screen.
+- **For companies (ENTERPRISE.md):** silent install (`OMNI_NO_START=1`), install an exact version (`OMNI_INSTALL_VERSION`), turn off self-updates so IT controls versions (`OMNI_UPDATES=off`), and `SHA256SUMS.txt` with every release to check downloads or allow a file by hash.
+
 ## 0.8.8 — 2026-12-31
 - **Update checks and the installer keep working when GitHub limits them.** GitHub answers only 60 anonymous questions an hour per network (shared by everyone at home or the office). When that runs out, omniAI and the installer now find the latest version from the release page instead of failing with "HTTP 403".
 - **The Windows installer updates a Node.js that is too old.** omniAI needs Node.js 18 or newer. If an older one is on the PC, the installer updates it with winget; if that's not possible, it says so clearly instead of crashing.

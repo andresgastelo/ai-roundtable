@@ -150,6 +150,18 @@ jobs:
           if errorlevel 1 exit /b 1
           if not exist "%OMNI_DESKTOP%\omniAI.cmd" (echo no desktop shortcut & exit /b 1)
           type "%OMNI_INSTALL_ROOT%\current.txt"
+      - name: Company deployment (ENTERPRISE.md) - silent install of an exact version
+        shell: cmd
+        env:
+          OMNI_NO_START: '1'
+          OMNI_INSTALL_VERSION: '0.8.8'
+          OMNI_INSTALL_ROOT: ${{ runner.temp }}\omni-pinned
+          OMNI_DESKTOP: ${{ runner.temp }}\desk2
+        run: |
+          mkdir "%OMNI_DESKTOP%"
+          curl -fsSLo "%TEMP%\omniai-install.js" https://raw.githubusercontent.com/andresgastelo/ai-roundtable/main/install/install.js && node "%TEMP%\omniai-install.js"
+          if errorlevel 1 exit /b 1
+          findstr /x "0.8.8" "%OMNI_INSTALL_ROOT%\current.txt" || (echo wrong version & exit /b 1)
       - name: The installed omniAI starts and answers
         shell: pwsh
         run: |
@@ -180,14 +192,16 @@ jobs:
           cd dist
           cp ../.env.example env.example.txt
           cp ../START-HERE.txt .
-          cp ../install/install.cmd omniAI-install.cmd
           for f in omniAI-windows.exe omniAI-mac-apple-silicon omniAI-mac-intel omniAI-linux; do
             zip -9 "${f%.exe}.zip" "$f" START-HERE.txt env.example.txt
           done
+          # The Windows zip holds the unsigned program: its name says so (the Node.js install is the Windows path).
+          if [ "${{ needs.build.outputs.exe-primary }}" != "true" ]; then mv omniAI-windows.zip omniAI-windows-unsigned.zip; fi
+          sha256sum *.zip omniAI-windows.exe omniAI-mac-apple-silicon omniAI-mac-intel omniAI-linux > SHA256SUMS.txt
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           V="${{ needs.build.outputs.version }}"
           node scripts/release-notes.js "$V" "${{ needs.build.outputs.exe-primary }}" > notes.md
           # The plain programs are also attached: the in-app "Update now" button downloads them.
-          gh release create "v$V" dist/*.zip dist/omniAI-windows.exe dist/omniAI-mac-apple-silicon dist/omniAI-mac-intel dist/omniAI-linux dist/omniAI-install.cmd --title "omniAI $V" --notes-file notes.md
+          gh release create "v$V" dist/*.zip dist/omniAI-windows.exe dist/omniAI-mac-apple-silicon dist/omniAI-mac-intel dist/omniAI-linux dist/SHA256SUMS.txt --title "omniAI $V" --notes-file notes.md
