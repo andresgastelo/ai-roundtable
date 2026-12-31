@@ -777,7 +777,7 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
   const images = saved.filter((f) => f.image).map((f) => f.path);
   if (saved.length) messages = withAttachmentNote(messages, saved);
   let prompt = readOnly
-    ? `${system}\n\nREVIEW MODE (read only): you are a reviewer, running in the project folder with read-only access. Read and search the files and the git history to review the changes; do not create, change or delete any file and do not run commands that change anything.\n\n=== Conversation so far ===\n${messages.map((m) => (m.role === 'assistant' ? `[You (earlier reply)]:\n${m.content}` : m.content)).join('\n\n')}\n=== End of conversation ===\n\nWrite your review now.`
+    ? `${system}\n\nREVIEW MODE (read only): you are a reviewer, running in the project folder with read-only access. The change to review is included in the latest message. Read and search the files to review it; do not run git or other commands, and do not create, change or delete any file.\n\n=== Conversation so far ===\n${messages.map((m) => (m.role === 'assistant' ? `[You (earlier reply)]:\n${m.content}` : m.content)).join('\n\n')}\n=== End of conversation ===\n\nWrite your review now.`
     : flatten(system, messages, work, runCmds, tools, workdir, saved.length > 0, agent);
   const cwd = work ? workdir : agent ? agent.dir : temp;
   const timeoutMs = work ? 15 * 60000 : agent ? 10 * 60000 : 180000;
@@ -805,6 +805,7 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
       const outFile = path.join(temp, 'reply.txt');
       // Codex's workspace-write sandbox allows edits and commands inside the folder only (no network by default).
       const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', acting && !readOnly ? 'workspace-write' : 'read-only', '-o', outFile];
+      if (readOnly) args.push('-c', 'approval_policy="never"'); // a reviewer never waits for an approval nobody can give
       if (acting) args.push('-C', cwd); // Codex's sandbox keeps writes and commands inside this folder
       const model = choice.model || process.env.CODEX_CLI_MODEL;
       if (model) args.push('-m', model);
@@ -1420,7 +1421,9 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
     extra = `\n\nYou are the IMPLEMENTER, but your app cannot edit files here, so answer with ONE unified diff (\`\`\`diff block, paths relative to the project root, like the output of git diff) that makes the change. omniAI will check it with git apply and show it to the user to apply.\n\n${await proj.fileContext(taskId, message + '\n' + history.map((h) => h.user).join('\n'))}`;
   } else if (perm === 'read') {
     extra = `\n\nYou are a REVIEWER of candidate commit ${t.candidateSha.slice(0, 10)}. Look for bugs, missing tests, security problems and anything that does not do what the task asks. Say clearly whether it is ready to ship, and list required fixes first.`;
-    if (c.review === 'native') { workdir = t.worktree; access = 'read'; extra += ' You have read-only access to the project folder.'; }
+    // Native reviewers also get the diff, so they never need git (git inside a task copy can fail under a read-only sandbox,
+    // and some apps then stop to ask for approval, which nobody sees).
+    if (c.review === 'native') { workdir = t.worktree; access = 'read'; extra += ` You have read-only access to the project folder to read files. Do not run git or any other command: the change is below.\n\n\`\`\`diff\n${await proj.diff(taskId, { max: 40000 })}\n\`\`\``; }
     else extra += `\n\nThe change (git diff ${t.baseSha.slice(0, 10)}..${t.candidateSha.slice(0, 10)}):\n\`\`\`diff\n${await proj.diff(taskId, { max: 60000 })}\n\`\`\`\n${await proj.fileContext(taskId, message, 20000)}`;
   }
   const msg = `${taskContext(t, st)}\n\n${message}${extra}`;

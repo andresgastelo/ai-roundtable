@@ -427,7 +427,7 @@ test('🧪 Test workspace access: implementer must create a file; reviewers get 
   assert.match(fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8'), /REVIEW MODE \(read only\)/);
   // Codex reviewer: read-only sandbox in the folder.
   await post('/api/reply', { provider: 'chatgpt', message: 'review', workdir: dir, access: 'read' });
-  assert.match(fs.readFileSync(path.join(home, 'codex.args'), 'utf8'), /-s read-only .*-C /);
+  assert.match(fs.readFileSync(path.join(home, 'codex.args'), 'utf8'), /-s read-only .*-c approval_policy="never" .*-C /); // never waits for an approval nobody can give
   // Antigravity has no read-only mode: as a reviewer it does NOT get the folder.
   await post('/api/reply', { provider: 'antigravity', message: 'review', workdir: dir, access: 'read' });
   assert.ok(!fs.readFileSync(path.join(home, 'agy.args'), 'utf8').startsWith(dir + '|'));

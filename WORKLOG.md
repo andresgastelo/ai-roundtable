@@ -181,3 +181,14 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Did: route fixed; login installs Git.Git and GitHub.cli with winget when missing, sets PATH in that window, `gh auth login --web`, `gh auth setup-git`; UI polls /api/github every 5 s; `needGit()` in add/clone; PATH extra `%ProgramFiles%\Git\cmd`; `removeQuietly()` for temp folders (EBUSY); Blender: uninstall registry, App Paths, portable folders, winget install; Settings tool switches show "not set up"; Chat files without alert; export file name with date; `OMNI_NO_TERMINAL` for tests.
 - Verified: 96/96 tests (new: Sign in route + click in the browser, no-Git messages).
 - Not verified live: the Git/GitHub install window on Windows and the full Projects flow (next check).
+
+## 2026-12-31 — Milestone 1 PASSED live; v0.8.2 (Claude, cloud session)
+- Live results (Muse driving, person clicking; PC "bufito", Windows, v0.8.1 updated in-app from 0.8.0):
+  - GitHub: Sign in to GitHub installed Git + GitHub app, signed in as andresgastelo.
+  - Projects: Get from GitHub andresgastelo/omniai-sandbox ✓. Task 1 "Add hello.txt": Plan (PASS early stop) → Implement by **Antigravity** → Review by ChatGPT + Gemini on candidate 2efa449 → tests passed → approved exact SHA → pushed → **PR #1** https://github.com/andresgastelo/omniai-sandbox/pull/1. Task 2 "Add CONTRIBUTING.md": Implement by **Gemini** (via Antigravity) → Review by ChatGPT + Antigravity on fff2d52 → tests → **PR #2** https://github.com/andresgastelo/omniai-sandbox/pull/2. ✨ New app omniai-test-hello created (private) and listed.
+  - Implementer swap ChatGPT/back worked. Export with date, Chat files "Empty so far", Settings "(not set up yet)" confirmed. No EBUSY / Failed to fetch.
+  - AIs live: ChatGPT, Gemini (via Antigravity), Antigravity. Claude no (no paid plan), Muse no (no Meta plan), Ollama not installed. Meshy ready, Unreal UE_5.9 found; Blender not installed (winget install cancelled at the admin prompt, exit 1602).
+- Issues seen: a reviewer hit a git "gitfile" error and "approval pending" for ~96 s before finishing; no swap message; Run tests without a command used an alert; Settings checkbox for missing tools still enabled.
+- Did (v0.8.2): native reviewers get the diff in the message and are told not to run git; Codex reviewer `-c approval_policy="never"` (accepted by codex-cli 0.180 exec); swap note in chat + round notes; inline test-command prompt; tool switches disabled (choice kept).
+- Verified: 96/96 tests.
+- **Milestone 1 is complete. STOP: waiting for the person's OK before Milestone 2.**

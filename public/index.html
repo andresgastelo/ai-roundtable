@@ -53,6 +53,7 @@
   .teamlabel { font-size:12px; color:var(--muted); margin-right:4px; }
   .member { display:flex; align-items:center; gap:8px; padding:4px 4px 4px 6px; background:var(--panel); border:1px solid var(--line); border-radius:14px; transition:opacity .2s, border-color .2s; }
   .member.listen { border-style:dashed; }
+  #tbCmd.needs { outline:2px solid var(--accent2); }
   .member .live { position:absolute; right:-3px; bottom:-3px; width:11px; height:11px; border-radius:50%; border:2px solid var(--panel); display:none; }
   .member[data-live="thinking"] .live { display:block; background:var(--accent2); animation:livepulse 1s ease-in-out infinite; }
   .member[data-live="done"] .live { display:block; background:#3fb950; }
@@ -1562,7 +1563,11 @@ function paintTaskBar() {
   $('tbTests').textContent = !tests ? 'Tests: not run' : tests.passed ? `✓ Tests passed (${short(tests.sha)})` : `✗ Tests failed (exit ${tests.code})`;
   $('tbTests').className = 'pill' + (!tests ? '' : tests.passed ? ' ok' : ' bad');
   if (tests?.log) { $('tbLog').style.display = ''; $('tbLog').onclick = async (e) => { e.preventDefault(); const r = await (await fetch(`/api/task?id=${t.id}&log=${tests.log}`)).json(); openDiff('Test log', r.log || r.error, ''); }; }
-  $('tbRunTests').onclick = () => taskAction('/api/task/test', {}, $('tbRunTests'), 'Running tests…');
+  $('tbRunTests').onclick = () => {
+    // No test command yet: ask for one right here instead of a pop-up.
+    if (!$('tbCmd').value.trim()) { $('tbHelp').textContent = '▶ First type the command that runs this project\'s tests in the "Test command" box (for example npm test, pytest, or echo ok for a project without tests), then press Enter and click ▶ Run tests again.'; $('tbCmd').focus(); $('tbCmd').classList.add('needs'); return; }
+    taskAction('/api/task/test', {}, $('tbRunTests'), 'Running tests…');
+  };
   for (const ph of ['plan', 'implement', 'review', 'ship']) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = PHASE_NAMES[ph];
     const i = ['plan', 'implement', 'review', 'ship'].indexOf(ph);
@@ -1575,9 +1580,17 @@ function paintTaskBar() {
   sel.innerHTML = '<option value="">Choose…</option>';
   for (const id of connected()) { const o = document.createElement('option'); o.value = id; o.textContent = label(id); sel.appendChild(o); }
   sel.value = t.implementer || '';
-  sel.onchange = () => taskAction('/api/task/set', { implementer: sel.value });
+  sel.onchange = async () => {
+    const prev = t.implementer, next = sel.value, hadApproval = !!t.approval;
+    await taskAction('/api/task/set', { implementer: next });
+    if (taskState?.task.implementer !== next || prev === next) return;
+    // Say it in the chat (every AI hears it too): who lost and who got write access, and that approval was cancelled.
+    const n = `Implementer changed${prev ? ` from ${label(prev)}` : ''} to ${next ? label(next) : 'nobody'}. ${prev ? `${label(prev)} can no longer change files in this task. ` : ''}${next ? `${label(next)} now works in the task's own copy.` : ''}${hadApproval ? ' The earlier Push approval was cancelled.' : ''}`;
+    const last = current()?.history.at(-1); if (last) { (last.notes ||= []).push(n); saveChats(); }
+    divider($('log').lastElementChild || $('log'), '🔁 ' + n);
+  };
   $('tbCmd').value = t.testCmd || '';
-  $('tbCmd').onchange = () => taskAction('/api/task/set', { testCmd: $('tbCmd').value });
+  $('tbCmd').onchange = () => { $('tbCmd').classList.remove('needs'); taskAction('/api/task/set', { testCmd: $('tbCmd').value }); };
   const rs = $('tbRestore');
   const start = document.createElement('option'); start.value = t.baseSha; start.textContent = `Start of the task (${short(t.baseSha)})`; rs.appendChild(start);
   for (const c of t.checkpoints.slice().reverse()) { const o = document.createElement('option'); o.value = c.sha; o.textContent = `${short(c.sha)} · ${c.label} · ${c.by}`; rs.appendChild(o); }
@@ -1831,6 +1844,7 @@ $('settingsBtn').onclick = () => {
   for (const [box, id] of [['useMeshy', 'meshy'], ['useBlender', 'blender'], ['useUnreal', 'unreal']]) {
     const ready = !!toolsAvail[id]?.installed && toolsAvail[id]?.signedIn !== false, lbl = $(box).closest('label');
     lbl.style.opacity = ready ? '' : '.55';
+    $(box).disabled = !ready; if (!ready) $(box).checked = false;
     let n = lbl.querySelector('.notready'); if (!n) { n = document.createElement('span'); n.className = 'notready small muted'; lbl.appendChild(n); }
     n.textContent = ready ? '' : ' (not set up yet: see 🔌 Connect AIs)';
   }
@@ -1951,7 +1965,8 @@ $('closeSettings').onclick = () => {
   settings.access = $('workAccess').value;
   settings.onLimit = $('onLimit').value;
   settings.git = $('gitOn').checked; settings.gitPush = $('gitPushOn').checked;
-  settings.tools = { meshy: $('useMeshy').checked, blender: $('useBlender').checked, unreal: $('useUnreal').checked, meshyCredits: Math.min(Math.max(Number($('meshyCredits').value) || 30, 5), 500) };
+  const keep = (box, id) => ($(box).disabled ? !!settings.tools[id] : $(box).checked); // a tool not set up keeps its choice for when it is
+  settings.tools = { meshy: keep('useMeshy', 'meshy'), blender: keep('useBlender', 'blender'), unreal: keep('useUnreal', 'unreal'), meshyCredits: Math.min(Math.max(Number($('meshyCredits').value) || 30, 5), 500) };
   store('omniai-settings', settings);
   paintWork();
   $('settings').close();

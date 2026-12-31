@@ -2,6 +2,13 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.2 — 2026-12-31
+Milestone 1 passed live (two pull requests made from omniAI on Windows). Small fixes from that run:
+- **Reviewers never get stuck:** reviewers that read the project folder also get the change itself, and are told not to run git. ChatGPT (Codex) as a reviewer never stops to wait for an approval nobody can give.
+- **Changing the implementer is said in the chat:** who lost and who got permission to change files, and that any Push approval was cancelled. Every AI hears it too.
+- **▶ Run tests with no test command** asks for one in the task bar (highlighted box) instead of a pop-up.
+- **Settings:** Meshy, Blender and Unreal switches are disabled (not only greyed) until the tool is set up, and keep your choice for when it is.
+
 ## 0.8.1 — 2026-12-31
 Fixes from the second live test on Windows.
 - **Fixed: 🔑 Sign in to GitHub answered "not found".** The button now works: a window installs whatever is missing (Git and the GitHub app, with winget), then you press Enter and sign in on github.com with the code it shows. Projects notices the sign-in by itself.

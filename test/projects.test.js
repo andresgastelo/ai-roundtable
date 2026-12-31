@@ -112,6 +112,10 @@ test('Review: checkpoints squash into one candidate; reviewers are read-only and
   assert.ok(args.startsWith(task.worktree + '|'));
   assert.match(args, /--tools Read,Grep,Glob/);
   assert.doesNotMatch(args, /acceptEdits/);
+  // Native reviewers get the change in the message, so they never need git (git in a task copy can fail when read-only).
+  const prompt = fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8');
+  assert.match(prompt, /Do not run git or any other command: the change is below/);
+  assert.match(prompt, /```diff\n[^]*diff --git/);
   // Codex as reviewer: read-only sandbox, so its "EDIT" does nothing.
   await ok('/api/task/turn', { taskId: task.id, provider: 'chatgpt', message: 'review EDIT:review-wrote.txt:x' }).catch(() => {});
   const status = await (await fetch(`${base}/api/task?id=${task.id}`)).json();
