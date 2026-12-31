@@ -1,3 +1,5 @@
 #!/bin/sh
 # Stand-in for Gemini CLI used by the tests: prints a log line before its JSON, like the real one.
+if [ "$1" = "--list-models" ]; then printf 'Available Gemini Models:\n\nauto (Auto)\n  Description: x\n\ngemini-3.5-flash (gemini-3.5-flash)\n'; exit 0; fi
+echo "$PWD|$*" > "$HOME/gemini.args"
 in=$(cat); printf 'Loaded cached credentials.\n{"response":"gemini saw %s other replies"}\n' "$(printf '%s' "$in" | grep -c 'said\]')"

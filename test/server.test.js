@@ -15,8 +15,8 @@ let home;
 test.before(async () => {
   if (skip) return;
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-home-'));
-  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`,
-    HOME: home, USERPROFILE: home, PORT: String(PORT), OPEN_BROWSER: '0' };
+  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin${path.delimiter}/usr/local/bin`,
+    HOME: home, USERPROFILE: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_PROJECTS_DIR: path.join(home, 'projects') };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY', 'MUSE_CLI_COMMAND']) delete env[k];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) {
@@ -100,4 +100,51 @@ test('Work mode refuses unsafe or missing folders', { skip }, async () => {
     const r = await post('/api/reply', { provider: 'claude', message: 'x', workdir });
     assert.strictEqual(r.status, 400, `should refuse ${workdir}`);
   }
+});
+
+test('Team project: creates a project folder with TEAM.md and saves git checkpoints', { skip }, async () => {
+  const r = await (await post('/api/project/create', { name: 'Space Shooter!', goal: 'make a game' })).json();
+  assert.match(r.workdir, /projects[\\/]space-shooter$/);
+  assert.match(fs.readFileSync(path.join(r.workdir, 'TEAM.md'), 'utf8'), /make a game/);
+  const again = await (await post('/api/project/create', { name: 'Space Shooter!' })).json();
+  assert.match(again.workdir, /space-shooter-2$/, 'never reuses an existing folder');
+  if (r.git) {
+    fs.writeFileSync(path.join(r.workdir, 'index.html'), '<h1>game</h1>');
+    const c = await (await post('/api/project/checkpoint', { workdir: r.workdir, message: 'Claude: game loop' })).json();
+    assert.strictEqual(c.saved, true);
+    const none = await (await post('/api/project/checkpoint', { workdir: r.workdir, message: 'nothing' })).json();
+    assert.strictEqual(none.reason, 'no changes');
+  }
+  const o = await (await post('/api/project/open', { workdir: r.workdir, what: 'preview' })).json();
+  assert.match(o.target, /index\.html$/);
+  assert.strictEqual((await post('/api/project/checkpoint', { workdir: '' })).status, 400);
+});
+
+test('Run-commands access: each AI app gets its "may run commands" setting', { skip }, async () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-run-'));
+  await post('/api/reply', { provider: 'claude', message: 'build it', workdir: project, access: 'run' });
+  assert.match(fs.readFileSync(path.join(home, 'claude.args'), 'utf8'), /--allowedTools Bash/);
+  await post('/api/reply', { provider: 'claude', message: 'edit only', workdir: project, access: 'edit' });
+  assert.doesNotMatch(fs.readFileSync(path.join(home, 'claude.args'), 'utf8'), /--allowedTools/);
+  assert.strictEqual((await post('/api/reply', { provider: 'claude', message: 'x', workdir: project, access: 'root' })).status, 400);
+});
+
+test('model lists come from each AI app', { skip }, async () => {
+  const m = await (await fetch(`${base}/api/models`)).json();
+  assert.ok(m.claude.models.some((x) => x.id === 'opus'));
+  assert.deepStrictEqual(m.claude.efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.deepStrictEqual(m.chatgpt.models.map((x) => x.id), ['gpt-6.3-astra'], 'hidden models are left out');
+  assert.deepStrictEqual(m.chatgpt.models[0].efforts, ['low', 'high']);
+  assert.deepStrictEqual(m.gemini.models.map((x) => x.id), ['auto', 'gemini-3.5-flash']);
+});
+
+test('the chosen model and thinking level are passed to each AI app', { skip }, async () => {
+  await post('/api/reply', { provider: 'claude', message: 'hi', model: 'opus', effort: 'high' });
+  assert.match(fs.readFileSync(path.join(home, 'claude.args'), 'utf8'), /--model opus --effort high/);
+  await post('/api/reply', { provider: 'chatgpt', message: 'hi', model: 'gpt-6.3-astra', effort: 'low' });
+  assert.match(fs.readFileSync(path.join(home, 'codex.args'), 'utf8'), /-m gpt-6.3-astra --effort low/);
+  await post('/api/reply', { provider: 'gemini', message: 'hi', model: 'gemini-3.5-flash' });
+  assert.match(fs.readFileSync(path.join(home, 'gemini.args'), 'utf8'), /-m gemini-3.5-flash/);
+  assert.strictEqual((await post('/api/reply', { provider: 'claude', message: 'hi', model: 'opus; rm -rf /' })).status, 400);
+  assert.strictEqual((await post('/api/reply', { provider: 'claude', message: 'hi', effort: 'HIGH!!' })).status, 400);
 });

@@ -1,7 +1,7 @@
 // Unit tests for public/lib.js (formatting, @mentions, export).
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseMentions, renderMarkdown, chatTitle, chatToMarkdown } = require('../public/lib.js');
+const { parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify } = require('../public/lib.js');
 
 test('@mentions pick who replies; aliases work; @all means everyone', () => {
   assert.deepStrictEqual(parseMentions('@claude what do you think?'), ['claude']);
@@ -46,4 +46,19 @@ test('export includes the user and every reply, and marks discussions', () => {
   assert.match(md, /\*\*Claude:\*\*\n\nA1/);
   assert.match(md, /The AIs reply to each other/);
   assert.match(md, /\*\*Gemini:\*\*\n\nG2/);
+});
+
+test('team plan: reads the task list from the lead reply', () => {
+  const reply = 'Plan: a canvas game.\n\n```json\n{"tasks":[{"who":"claude","task":"Game loop"},{"who":"Gemini","task":"Art"},{"who":"bob","task":"x"}]}\n```';
+  assert.deepStrictEqual(parsePlan(reply, ['claude', 'gemini']), [{ who: 'claude', task: 'Game loop' }, { who: 'gemini', task: 'Art' }]);
+  assert.deepStrictEqual(parsePlan('Sure! {"tasks":[{"who":"chatgpt","task":"Sound"}]}', ['chatgpt']), [{ who: 'chatgpt', task: 'Sound' }]);
+  assert.strictEqual(parsePlan('no plan here', ['claude']), null);
+  assert.strictEqual(parsePlan('```json\n{"tasks":[{"who":"x","task":"y"}]}\n```', ['claude']), null);
+});
+
+test('project folder names are safe', () => {
+  assert.strictEqual(slugify('Make a Space Shooter game!'), 'make-a-space-shooter-game');
+  assert.strictEqual(slugify('Juego de fútbol ⚽'), 'juego-de-futbol');
+  assert.strictEqual(slugify('../../etc'), 'etc');
+  assert.strictEqual(slugify('!!!'), 'project');
 });

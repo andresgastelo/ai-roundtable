@@ -83,7 +83,35 @@
     return lines.join('\n');
   }
 
-  const api = { parseMentions, renderMarkdown, chatTitle, chatToMarkdown };
+  // Team project: read the lead's task list from its reply.
+  // Accepts a ```json block or a bare {"tasks":[...]} object. Returns null if there is no usable plan.
+  function parsePlan(text, allowed) {
+    const s = String(text);
+    const candidates = [];
+    for (const m of s.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) candidates.push(m[1]);
+    const i = s.lastIndexOf('{"tasks"'), j = s.lastIndexOf('}');
+    if (i >= 0 && j > i) candidates.push(s.slice(i, j + 1));
+    for (const c of candidates.reverse()) {
+      try {
+        const obj = JSON.parse(c.trim());
+        const tasks = (Array.isArray(obj) ? obj : obj.tasks || [])
+          .filter((t) => t && typeof t.task === 'string' && t.task.trim())
+          .map((t) => ({ who: String(t.who || '').toLowerCase().trim(), task: t.task.trim().slice(0, 2000) }))
+          .filter((t) => !allowed || allowed.includes(t.who))
+          .slice(0, 8);
+        if (tasks.length) return tasks;
+      } catch {}
+    }
+    return null;
+  }
+
+  // "Make a space shooter game!" -> "make-a-space-shooter-game"
+  function slugify(text) {
+    return String(text).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project';
+  }
+
+  const api = { parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

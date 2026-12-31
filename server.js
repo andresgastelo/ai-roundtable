@@ -155,11 +155,11 @@ function modeOf(id) {
   return null;
 }
 
-function flatten(system, messages, work) {
+function flatten(system, messages, work, runCmds = false) {
   const lines = messages.map((m) => (m.role === 'assistant' ? `[You (earlier reply)]:\n${m.content}` : m.content));
   return (
     `${system}\n\n` + (work
-      ? `WORK MODE: you are running inside the user's project folder and may read and edit files there to do what the user asks. Stay inside that folder. Never delete files you did not create, and never run destructive commands. Other assistants may edit the same folder after you, so finish your edits before replying. End your reply with a short list of the files you changed.\n\n`
+      ? `WORK MODE: you are running inside the user's project folder and may read and edit files there to do what the user asks. Stay inside that folder. Never delete files you did not create, and never run destructive commands. Other assistants may edit the same folder after you, so finish your edits before replying. End your reply with a short list of the files you changed.${runCmds ? ' You may also run commands inside the project folder (install packages, build, run tests) when the task needs it; never run commands that affect anything outside the folder.' : ' Do not run shell commands.'}\n\n`
       : `You are being run non-interactively inside a group chat app. Do not use tools, read files or run commands; just write your chat reply.\n\n`) +
     `=== Conversation so far ===\n${lines.join('\n\n')}\n=== End of conversation ===\n\nWrite your reply to the latest [User] message now.`
   );
@@ -186,9 +186,11 @@ function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000 } = {})
 }
 
 // workdir: the user's project folder in Work mode (AIs may edit files there), otherwise null (chat only).
-async function callCli(id, system, messages, workdir = null) {
+// access (Work mode only): 'edit' = edit files; 'run' = edit files AND run commands (install, build, test) in the folder.
+async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}) {
   const work = !!workdir;
-  let prompt = flatten(system, messages, work);
+  const runCmds = work && access === 'run';
+  let prompt = flatten(system, messages, work, runCmds);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-')); // empty folder: nothing for the CLI to read
   const cwd = work ? workdir : temp;
   const timeoutMs = work ? 15 * 60000 : 180000;
@@ -196,23 +198,32 @@ async function callCli(id, system, messages, workdir = null) {
   try {
     if (id === 'claude') {
       const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--strict-mcp-config'];
-      if (work) args.push('--permission-mode', 'acceptEdits'); // edit files; shell commands stay blocked
-      else args.push('--tools', q(''));
-      if (process.env.CLAUDE_CLI_MODEL) args.push('--model', process.env.CLAUDE_CLI_MODEL);
+      if (!work) args.push('--tools', q('')); // chat mode: no tools at all
+      else {
+        args.push('--permission-mode', 'acceptEdits'); // edit files in the folder
+        if (runCmds) args.push('--allowedTools', 'Bash'); // and run commands there
+      }
+      const model = choice.model || process.env.CLAUDE_CLI_MODEL;
+      if (model) args.push('--model', model);
+      if (choice.effort) args.push('--effort', choice.effort);
       return (await run(CLI.claude(), args, prompt, cwd, { timeoutMs })).trim();
     }
     if (id === 'chatgpt') {
       const outFile = path.join(temp, 'reply.txt');
+      // Codex's workspace-write sandbox allows edits and commands inside the folder only (no network by default).
       const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', work ? 'workspace-write' : 'read-only', '-o', outFile];
       if (work) args.push('-C', workdir);
-      if (process.env.CODEX_CLI_MODEL) args.push('-m', process.env.CODEX_CLI_MODEL);
+      const model = choice.model || process.env.CODEX_CLI_MODEL;
+      if (model) args.push('-m', model);
+      if (choice.effort) args.push('--effort', choice.effort);
       args.push('-');
       await run(CLI.chatgpt(), args, prompt, cwd, { timeoutMs });
       return fs.readFileSync(outFile, 'utf8').trim();
     }
     if (id === 'gemini') {
-      const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', work ? 'auto_edit' : 'plan', '--skip-trust'];
-      if (process.env.GEMINI_CLI_MODEL) args.push('-m', process.env.GEMINI_CLI_MODEL);
+      const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', runCmds ? 'yolo' : work ? 'auto_edit' : 'plan', '--skip-trust'];
+      const model = choice.model || process.env.GEMINI_CLI_MODEL;
+      if (model) args.push('-m', model);
       const out = await run(CLI.gemini(), args, prompt, cwd, { timeoutMs });
       try { return JSON.parse(out.slice(out.indexOf('{'))).response.trim(); } catch { return out.trim(); }
     }
@@ -221,7 +232,9 @@ async function callCli(id, system, messages, workdir = null) {
       // Windows limits a command line to ~32k characters: keep the start (instructions) and the most recent part.
       if (IS_WIN && prompt.length > 30000) prompt = prompt.slice(0, 4000) + '\n…(older conversation trimmed)…\n' + prompt.slice(-25000);
       const args = ['-p', prompt];
-      if (process.env.ANTIGRAVITY_CLI_MODEL) args.push('--model', process.env.ANTIGRAVITY_CLI_MODEL);
+      if (runCmds) args.push('--dangerously-skip-permissions'); // agy's name for "don't stop to ask"
+      const model = choice.model || process.env.ANTIGRAVITY_CLI_MODEL;
+      if (model) args.push('--model', model);
       return (await run(CLI.antigravity(), args, '', cwd, { shell: false, timeoutMs })).trim();
     }
     if (id === 'muse' && process.env.MUSE_CLI_COMMAND) {
@@ -232,6 +245,48 @@ async function callCli(id, system, messages, workdir = null) {
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
+}
+
+// --- Team projects: a folder per project, git checkpoints, open/preview ---
+const PROJECTS_DIR = () => process.env.OMNI_PROJECTS_DIR || path.join(os.homedir(), 'omniAI Projects');
+const slug = (t) => String(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project';
+
+function git(dir, args) {
+  return new Promise((resolve) => {
+    let out = '';
+    let child;
+    try { child = spawn('git', ['-c', 'user.name=omniAI', '-c', 'user.email=omniai@localhost', ...args], { cwd: dir, windowsHide: true }); }
+    catch { return resolve({ code: -1, out }); }
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (out += d));
+    child.on('error', () => resolve({ code: -1, out }));
+    child.on('close', (code) => resolve({ code, out }));
+  });
+}
+
+async function createProject(name, goal) {
+  const base = PROJECTS_DIR();
+  fs.mkdirSync(base, { recursive: true });
+  let dir = path.join(base, slug(name));
+  for (let n = 2; fs.existsSync(dir); n++) dir = path.join(base, `${slug(name)}-${n}`);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'TEAM.md'),
+    `# ${String(name).slice(0, 80)}\n\nShared notes for the omniAI team. Every AI reads this first and updates it after its step.\n\n## Goal\n${String(goal || '').slice(0, 4000)}\n\n## Plan\n(the team lead fills this in)\n\n## Progress\n`);
+  let gitOk = false;
+  if (onPath('git')) {
+    gitOk = (await git(dir, ['init', '-q'])).code === 0;
+    if (gitOk) { await git(dir, ['add', '-A']); await git(dir, ['commit', '-q', '-m', 'omniAI: start project']); }
+  }
+  return { workdir: dir, git: gitOk };
+}
+
+async function checkpoint(dir, message) {
+  if (!fs.existsSync(path.join(dir, '.git')) || !onPath('git')) return { saved: false, reason: 'no git' };
+  await git(dir, ['add', '-A']);
+  const r = await git(dir, ['commit', '-q', '-m', String(message).slice(0, 200)]);
+  if (r.code !== 0) return { saved: false, reason: /nothing to commit/.test(r.out) ? 'no changes' : 'commit failed' };
+  const h = await git(dir, ['rev-parse', '--short', 'HEAD']);
+  return { saved: true, id: h.out.trim() };
 }
 
 // Work mode folder must be a real, specific folder: not a drive root or the home folder itself.
@@ -245,6 +300,42 @@ function checkWorkdir(dir) {
   if (p === path.parse(p).root || p === os.homedir()) throw new BadRequest('Pick a specific project folder for Work mode, not the whole drive or your home folder.');
   return p;
 }
+
+// --- Models and thinking level per AI ---
+// Lists come from each app itself where it can tell us, so they stay current; any name can also be typed in.
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+let modelCache = { at: 0, data: null };
+async function listModels() {
+  if (modelCache.data && Date.now() - modelCache.at < 10 * 60000) return modelCache.data;
+  const out = {};
+  const installed = (id) => modeOf(id) === 'account';
+  out.claude = { models: [{ id: 'opus', name: 'Opus (most capable)' }, { id: 'sonnet', name: 'Sonnet (balanced)' }, { id: 'haiku', name: 'Haiku (fastest)' }, { id: 'fable', name: 'Fable' }],
+    efforts: CLAUDE_EFFORTS, source: 'aliases' };
+  out.chatgpt = { models: [], efforts: ['low', 'medium', 'high'], source: 'none' };
+  if (installed('chatgpt')) {
+    const r = await check(CLI.chatgpt(), ['debug', 'models']);
+    try {
+      const list = JSON.parse(r.out.slice(r.out.indexOf('{'))).models.filter((m) => m.visibility !== 'hide');
+      out.chatgpt.models = list.map((m) => ({ id: m.slug, name: m.display_name || m.slug,
+        efforts: (m.supported_reasoning_levels || []).map((e) => e.effort), defaultEffort: m.default_reasoning_level }));
+      const all = new Set(out.chatgpt.models.flatMap((m) => m.efforts));
+      if (all.size) out.chatgpt.efforts = [...all];
+      out.chatgpt.source = 'app';
+    } catch {}
+  }
+  out.gemini = { models: [], efforts: [], source: 'none' };
+  if (installed('gemini')) {
+    const r = await check(CLI.gemini(), ['--list-models']);
+    out.gemini.models = [...r.out.matchAll(/^([\w.\-]+) \(([^)]*)\)\s*$/gm)].map((m) => ({ id: m[1], name: m[2] === m[1] ? m[1] : `${m[2]} (${m[1]})` }));
+    if (out.gemini.models.length) out.gemini.source = 'app';
+  }
+  out.antigravity = { models: [], efforts: [], source: 'none' };
+  out.muse = { models: [], efforts: [], source: 'none' };
+  modelCache = { at: Date.now(), data: out };
+  return out;
+}
+const validModel = (m) => typeof m === 'string' && /^[\w.:\-\/@]{1,80}$/.test(m);
+const validEffort = (e) => typeof e === 'string' && /^[a-z]{2,8}$/.test(e);
 
 // --- Connect screen: install / sign in / sign out, and status for each AI ---
 const MUSE_CMD = () => CLI.muse() || 'muse';
@@ -292,8 +383,8 @@ function check(cmd, args) {
   return new Promise((resolve) => {
     let out = '';
     let child;
-    try { child = spawn(cmd, args, { shell: IS_WIN, windowsHide: true }); } catch { return resolve({ code: -1, out }); }
-    const t = setTimeout(() => { child.kill(); resolve({ code: -1, out }); }, 15000);
+    try { child = spawn(cmd, args, { shell: IS_WIN, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch { return resolve({ code: -1, out }); }
+    const t = setTimeout(() => { child.kill(); resolve({ code: -1, out }); }, 20000);
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
     child.on('error', () => { clearTimeout(t); resolve({ code: -1, out }); });
@@ -376,10 +467,10 @@ async function fetchRetry(url, opts, tries = 3) {
   }
 }
 
-async function callProvider(id, system, messages, workdir = null) {
+async function callProvider(id, system, messages, workdir = null, access = 'edit', choice = {}) {
   const p = PROVIDERS[id];
   const mode = modeOf(id);
-  if (mode === 'account') return callCli(id, system, messages, workdir);
+  if (mode === 'account') return callCli(id, system, messages, workdir, access, choice);
   if (workdir) throw new Error(`Work mode needs ${p.label}'s app signed in (account mode); API keys can only chat.`);
   const key = p.key();
   if (!key) throw new Error(`${p.label} is not connected: install and sign in to its app (see README).`);
@@ -388,7 +479,7 @@ async function callProvider(id, system, messages, workdir = null) {
     const r = await fetchRetry('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: p.model(), max_tokens: MAX_TOKENS, system, messages }),
+      body: JSON.stringify({ model: choice.model || p.model(), max_tokens: MAX_TOKENS, system, messages }),
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error?.message || r.statusText);
@@ -401,7 +492,7 @@ async function callProvider(id, system, messages, workdir = null) {
     const r = await fetchRetry(`${base}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: p.model(), messages: [{ role: 'system', content: system }, ...messages] }),
+      body: JSON.stringify({ model: choice.model || p.model(), messages: [{ role: 'system', content: system }, ...messages] }),
     });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error?.message || r.statusText);
@@ -409,7 +500,7 @@ async function callProvider(id, system, messages, workdir = null) {
   }
 
   if (id === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(p.model())}:generateContent`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(choice.model || p.model())}:generateContent`;
     const r = await fetchRetry(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
@@ -476,6 +567,27 @@ const server = http
       // Only omniAI's own page may POST (blocks other websites from driving this local server).
       if (req.method === 'POST' && req.headers['x-omniai'] !== '1') return send(res, 403, { error: 'forbidden' });
       if (req.method === 'GET' && req.url === '/api/setup') return send(res, 200, await setupStatus());
+      if (req.method === 'GET' && req.url.startsWith('/api/models')) { if (req.url.includes('refresh')) modelCache.at = 0; return send(res, 200, await listModels()); }
+      if (req.method === 'POST' && req.url === '/api/project/create') {
+        const { name, goal } = await readBody(req);
+        if (typeof name !== 'string' || !name.trim()) return send(res, 400, { error: 'project name needed' });
+        return send(res, 200, await createProject(name, goal));
+      }
+      if (req.method === 'POST' && req.url === '/api/project/checkpoint') {
+        const { workdir, message } = await readBody(req);
+        const dir = checkWorkdir(workdir);
+        if (!dir) return send(res, 400, { error: 'project folder needed' });
+        return send(res, 200, await checkpoint(dir, message || 'omniAI checkpoint'));
+      }
+      if (req.method === 'POST' && req.url === '/api/project/open') {
+        const { workdir, what } = await readBody(req);
+        const dir = checkWorkdir(workdir);
+        if (!dir) return send(res, 400, { error: 'project folder needed' });
+        const index = path.join(dir, 'index.html');
+        const target = what === 'preview' && fs.existsSync(index) ? index : dir;
+        if (process.env.OPEN_BROWSER !== '0') openBrowser(target);
+        return send(res, 200, { opened: true, target });
+      }
       if (req.method === 'POST' && req.url === '/api/setup/action') {
         const { id, action } = await readBody(req);
         const step = SETUP[id]?.[action];
@@ -492,14 +604,16 @@ const server = http
         return send(res, 200, { opened, command, hint: action === 'login' ? SETUP[id].loginHint || 'Finish signing in in your browser, then close the window.' : '' });
       }
       if (req.method === 'POST' && req.url === '/api/reply') {
-        const { provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', workdir = '' } = await readBody(req);
+        const { provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', workdir = '', access = 'edit', model = '', effort = '' } = await readBody(req);
+        if ((model && !validModel(model)) || (effort && !validEffort(effort))) return send(res, 400, { error: 'bad model or thinking level' });
         const work = checkWorkdir(workdir);
+        if (!['edit', 'run'].includes(access)) return send(res, 400, { error: 'bad access level' });
         if (!PROVIDERS[provider]) return send(res, 400, { error: 'unknown provider' });
         if (typeof message !== 'string' || !message.trim()) return send(res, 400, { error: 'empty message' });
         if (!Array.isArray(history) || typeof sameRoundReplies !== 'object') return send(res, 400, { error: 'bad request' });
         const messages = buildMessages(provider, history, message, sameRoundReplies);
         try {
-          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work);
+          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work, access, { model, effort });
           return send(res, 200, { text });
         } catch (e) {
           log('reply-error', provider, modeOf(provider) || 'none', JSON.stringify(e.message.slice(0, 300)));
@@ -546,4 +660,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED) start(Number(PORT));
 
-module.exports = { buildMessages, newer, isLocalHost };
+module.exports = { buildMessages, newer, isLocalHost, slug };

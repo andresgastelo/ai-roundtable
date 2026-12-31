@@ -14,11 +14,12 @@ const PORT = 3990 + Math.floor(Math.random() * 9);
 let server, browser, page;
 const calls = [];
 let failNext = null;
+let reviews = 0;
 
 test.before(async () => {
   if (skip) return;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-e2e-'));
-  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0' };
+  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_PROJECTS_DIR: path.join(home, 'projects') };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY', 'MUSE_CLI_COMMAND']) delete env[k];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${PORT}/api/version`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
@@ -30,7 +31,9 @@ test.before(async () => {
     const body = route.request().postDataJSON();
     calls.push(body);
     if (failNext === body.provider) { failNext = null; return route.fulfill({ status: 502, json: { error: 'temporary failure' } }); }
-    const text = body.message.startsWith('(Combine') ? `**Final** from ${body.provider}` : `${body.provider} says <b>hi</b> **bold**`;
+    let text = body.message.startsWith('(Combine') ? `**Final** from ${body.provider}` : `${body.provider} says <b>hi</b> **bold**`;
+    if (body.message.startsWith('TEAM PROJECT · PLANNING')) text = 'Plan in TEAM.md.\n```json\n{"tasks":[{"who":"claude","task":"Game loop"},{"who":"gemini","task":"Graphics"}]}\n```';
+    if (body.message.startsWith('TEAM PROJECT · REVIEW')) text = reviews++ === 0 ? '1. The score never resets' : 'LGTM';
     route.fulfill({ json: { text } });
   });
   await page.goto(`http://localhost:${PORT}/`);
@@ -130,4 +133,49 @@ test('chats are saved, switchable and survive a reload', { skip }, async () => {
   await page.locator('.chatitem .t', { hasText: 'First question' }).click();
   assert.match(await page.locator('#log').innerText(), /First question/);
   assert.strictEqual(await page.locator('.member[data-id=gemini] button[data-role=reply]').getAttribute('aria-checked'), 'true');
+});
+
+test('🚀 Team project: plan, build by assigned AIs, review, fix, wrap-up, in one shared folder', { skip }, async () => {
+  await page.click('#newChat');
+  await page.fill('#input', 'Make a llama dodging game');
+  calls.length = 0;
+  await page.click('#teamBtn');
+  assert.strictEqual(await page.inputValue('#teamName'), 'make-a-llama-dodging-game');
+  await page.selectOption('#teamLead', 'claude');
+  await page.selectOption('#teamReviews', '2');
+  await page.click('#teamStart');
+  await page.waitForSelector('.projcard', { timeout: 20000 });
+  const steps = calls.map((c) => `${c.provider}:${c.message.split('.')[0].replace('TEAM PROJECT · ', '')}`);
+  assert.deepStrictEqual(steps, [
+    'claude:PLANNING', 'claude:BUILD STEP 1 of 2', 'gemini:BUILD STEP 2 of 2',
+    'chatgpt:REVIEW', 'claude:FIX', 'chatgpt:REVIEW', 'claude:WRAP-UP',
+  ]);
+  const dir = calls[0].workdir;
+  assert.match(dir, /projects[\\/]make-a-llama-dodging-game$/);
+  assert.ok(calls.every((c) => c.workdir === dir && c.access === 'run'), 'every step works in the same folder with run access');
+  assert.ok(fs.existsSync(path.join(dir, 'TEAM.md')));
+  assert.ok(calls[2].history.some((r) => r.replies.claude), 'later builders see earlier steps');
+  const log = await page.locator('#log').innerText();
+  assert.match(log, /Team project: Make a llama dodging game/);
+  assert.match(log, /Build 2\/2 · Gemini: Graphics/);
+  assert.match(log, /Team project ready/);
+  assert.match(await page.locator('#workLabel').innerText(), /ON/, 'follow-up messages keep working on the project');
+});
+
+test('model picker: choose a model and thinking level per AI; it is sent and shown', { skip }, async () => {
+  await page.locator('.member[data-id=claude] .modelbtn').click();
+  await page.waitForSelector('#modelDlg[open]');
+  await page.selectOption('#modelSel', 'opus');
+  await page.selectOption('#effortSel', 'high');
+  await page.click('#modelSave');
+  assert.match(await page.locator('.member[data-id=claude] .modelbtn').innerText(), /Opus · high/);
+  await page.locator('.member[data-id=chatgpt] .modelbtn').click();
+  await page.selectOption('#modelSel', '__other');
+  await page.fill('#modelCustom', 'gpt-6.3-astra');
+  await page.click('#modelSave');
+  await page.click('#work'); // turn Work mode off again for a plain chat
+  await say('@claude @chatgpt which model are you?');
+  const c = calls.find((x) => x.provider === 'claude'), g = calls.find((x) => x.provider === 'chatgpt');
+  assert.deepStrictEqual([c.model, c.effort, g.model], ['opus', 'high', 'gpt-6.3-astra']);
+  assert.match(await page.locator('.msg.claude .meta').last().innerText(), /Opus · high/);
 });
