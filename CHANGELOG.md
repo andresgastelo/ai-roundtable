@@ -2,6 +2,14 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.5.1 — 2026-12-31
+- **Fixed: Connect screen said "Installed" for everything.** Signed-in AIs now show ✓ Connected again; Gemini shows "Moved to Antigravity" only when that's true.
+- **Fixed: Muse on Windows said "Install" after installing.** omniAI now looks where Muse's Windows installer puts it (`%LOCALAPPDATA%\Programs\muse`) and re-reads the saved Windows PATH, so apps installed while omniAI is open are found without restarting. Then **Sign in** works.
+- **Free AI: Ollama.** Runs free AI models on your own computer: no account, no usage limits, no payment. Install and "Get a free model" (gemma3:4b, which also reads pictures) from 🔌 Connect AIs. It chats and reviews; it doesn't edit project files. The Connect screen also says which AIs are free (Antigravity with a Google account, Ollama) and that Claude needs a paid Claude plan.
+- **📎 Attach files and pictures:** click 📎, paste, or drop files on the message box (up to 8, 20 MB each; big pictures are shrunk first). Text and code files go into the message for every AI. Pictures go to ChatGPT/Codex (`-i`), Muse (`--image`), Ollama and the API keys natively; Claude can open them (read only); Gemini and Antigravity get the file path.
+- **Usage on hover:** point at an AI in the team bar (or a card in Connect AIs) to see its replies today, its last usage limit and when it's expected back, plus Muse's own usage report.
+- **Blender and Unreal found more reliably**, and you can point omniAI at them: Windows now checks the Epic Games Launcher's list of installed engines on any drive, engines built from source, whatever opens .blend files, Steam libraries on any drive and the Microsoft Store. If it still can't find one, **📁 I have it: choose where** opens a folder picker. The check runs every time.
+
 ## 0.5.0 — 2026-12-31
 - **⬆ Update now:** when a new version is out, one click downloads it, swaps it in and restarts omniAI. Click the version number (top left) to check any time. (Updating from 0.4.0 still needs one manual download.)
 - **🧬 Improve omniAI:** your AI team works on omniAI's own code: it downloads the code, the AIs change it and run its tests, ▶ Try changed omniAI opens their version next to yours, and asking an AI to "publish a new version" turns it into an update.

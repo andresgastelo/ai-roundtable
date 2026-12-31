@@ -278,3 +278,84 @@ test('Muse Code: sign-in state from `muse usage`, and replies through `muse exec
     assert.deepStrictEqual(m.muse.models.map((x) => x.id), ['muse-spark-2']);
   } finally { s2.kill(); fs.rmSync(path.join(home, 'muse-signed-in'), { force: true }); }
 });
+
+test('attached files: text goes into the message, pictures go to Codex with -i and Claude may open them', { skip }, async () => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').toString('base64');
+  const files = [{ name: 'notes.txt', type: 'text/plain', data: Buffer.from('the secret word is pineapple').toString('base64') },
+    { name: '../../evil photo.png', type: 'image/png', data: `data:image/png;base64,${png}` }];
+  let r = await post('/api/reply', { provider: 'chatgpt', message: 'look', files });
+  assert.strictEqual(r.status, 200);
+  const args = fs.readFileSync(path.join(home, 'codex.args'), 'utf8');
+  assert.match(args, /-i \S+attachments\/evil_photo\.png -\s*$/);
+  r = await post('/api/reply', { provider: 'claude', message: 'look', files });
+  assert.strictEqual(r.status, 200);
+  assert.match(fs.readFileSync(path.join(home, 'claude.args'), 'utf8'), /--tools Read/);
+  const prompt = fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8');
+  assert.match(prompt, /\[Attached file: notes\.txt\]\n```\nthe secret word is pineapple/);
+  assert.match(prompt, /attachments\/evil_photo\.png/);
+  assert.match(prompt, /open and read them/);
+  // Too many files is refused.
+  r = await post('/api/reply', { provider: 'claude', message: 'x', files: Array(9).fill(files[0]) });
+  assert.strictEqual(r.status, 400);
+});
+
+test('usage on hover: replies today and usage limits are counted per AI', { skip }, async () => {
+  const before = await (await fetch(`${base}/api/usage?id=claude`)).json();
+  await post('/api/reply', { provider: 'claude', message: 'hi' });
+  const after = await (await fetch(`${base}/api/usage?id=claude`)).json();
+  assert.strictEqual(after.today.replies, before.today.replies + 1);
+  assert.ok(after.last);
+  assert.strictEqual((await fetch(`${base}/api/usage?id=nobody`)).status, 400);
+});
+
+test('Blender: "choose where it is" finds the program in the folder the person picks', { skip }, async () => {
+  const dir = path.join(home, 'Blender 4.4');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'blender'), '#!/bin/sh\necho Blender 4.4\n', { mode: 0o755 });
+  let r = await post('/api/tools/path', { id: 'blender', path: path.join(home, 'nothing-here') });
+  assert.strictEqual(r.status, 400);
+  r = await (await post('/api/tools/path', { id: 'blender', path: dir })).json();
+  assert.strictEqual(r.path, path.join(dir, 'blender'));
+  const t = await (await fetch(`${base}/api/tools`)).json();
+  assert.deepStrictEqual([t.blender.installed, t.blender.path], [true, path.join(dir, 'blender')]);
+  await post('/api/tools/path', { id: 'blender', path: '' });
+});
+
+test('Ollama: free models on this computer, with pictures, and found by the Connect screen', { skip }, async () => {
+  const http = require('node:http');
+  let got = null;
+  const stub = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'gemma3:4b' }] }));
+      got = JSON.parse(b);
+      res.end(JSON.stringify({ message: { role: 'assistant', content: `free reply from ${got.model}` } }));
+    });
+  });
+  await new Promise((r) => stub.listen(0, '127.0.0.1', r));
+  const port = PORT + 200;
+  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, USERPROFILE: home,
+    PORT: String(port), OPEN_BROWSER: '0', OLLAMA_HOST: `127.0.0.1:${stub.address().port}`, OMNI_DATA_DIR: path.join(home, 'omni-data-ollama') };
+  const s3 = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
+  try {
+    const b = `http://localhost:${port}`;
+    for (let i = 0; i < 50; i++) { try { await fetch(`${b}/api/version`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+    const st = (await (await fetch(`${b}/api/setup`)).json()).ais.ollama;
+    assert.deepStrictEqual([st.installed, st.signedIn, st.signInLabel], [true, true, 'Get a free model']);
+    const p = await (await fetch(`${b}/api/providers`)).json();
+    assert.deepStrictEqual([p.ollama.configured, p.ollama.mode], [true, 'local']);
+    const png = Buffer.from('89504e47', 'hex').toString('base64');
+    const r = await (await fetch(`${b}/api/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' },
+      body: JSON.stringify({ provider: 'ollama', message: 'what is this?', files: [{ name: 'a.png', type: 'image/png', data: png }] }) })).json();
+    assert.strictEqual(r.text, 'free reply from gemma3:4b');
+    assert.strictEqual(got.messages[0].role, 'system');
+    assert.deepStrictEqual(got.messages.at(-1).images, [png]);
+    const m = await (await fetch(`${b}/api/models`)).json();
+    assert.deepStrictEqual(m.ollama.models.map((x) => x.id), ['gemma3:4b']);
+    // Work mode is refused clearly: Ollama only chats.
+    const w = await fetch(`${b}/api/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' },
+      body: JSON.stringify({ provider: 'ollama', message: 'edit', workdir: home + '/projects' }) });
+    assert.ok(w.status >= 400);
+  } finally { s3.kill(); stub.close(); }
+});

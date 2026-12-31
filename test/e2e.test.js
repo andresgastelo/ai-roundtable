@@ -283,3 +283,34 @@ test('🔁 Keep improving: cycles of pick → build → feedback → fix, by the
   assert.match(await page.locator('#log').innerText(), /2 improvement cycles done/);
   await role('chatgpt', 'reply'); await role('gemini', 'reply');
 });
+
+test('Connect screen: signed-in AIs say Connected (not "Installed"), Ollama offers free models', { skip }, async () => {
+  await page.click('#connect');
+  await page.waitForSelector('#cards .card .badge');
+  const badge = (name) => page.locator('#cards > .card', { hasText: name }).first().locator('.badge').innerText();
+  assert.strictEqual(await badge('Claude'), '✓ Connected');
+  assert.strictEqual(await badge('ChatGPT'), 'Needs sign-in');
+  assert.match(await page.locator('#cards').innerText(), /Ollama[\s\S]*Free: runs AI models on this computer/);
+  await page.click('#closeSetup');
+});
+
+test('📎 attach a picture and a text file: they go to the AIs, and the chat shows them', { skip }, async () => {
+  await page.setInputFiles('#fileInput', [
+    { name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex') },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello notes') },
+  ]);
+  await page.waitForFunction(() => document.querySelectorAll('#attachments .chip').length === 2);
+  await say('');
+  assert.ok(calls.length >= 1);
+  assert.deepStrictEqual(calls[0].files.map((f) => f.name), ['shot.png', 'notes.txt']);
+  assert.match(calls[0].message, /attached/);
+  assert.strictEqual(await page.locator('#attachments .chip').count(), 0);
+  assert.match(await page.locator('.msg.user').last().innerText(), /notes\.txt/);
+});
+
+test('usage on hover: hovering an AI shows its replies today and limits', { skip }, async () => {
+  await page.hover('.member[data-id=claude] .nm');
+  await page.waitForFunction(() => /Today:/.test(document.querySelector('#usageTip').textContent));
+  assert.match(await page.locator('#usageTip').innerText(), /Claude[\s\S]*Today: \d+/);
+  await page.mouse.move(0, 0);
+});

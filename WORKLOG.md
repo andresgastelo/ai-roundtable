@@ -127,3 +127,18 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Did: see HANDOFF v0.5.0 and CHANGELOG 0.5.0. Repo made public by the person (via Muse); v0.4.0 published by the person's workflow run.
 - Verified: 56/56 tests; Muse Code 1.5.5 commands checked on the real binary here; screenshots of Connect, pause, and the Improve banner.
 - Open: Windows checks listed in HANDOFF item 0.
+
+## 2026-12-31 — v0.5.1: Windows fixes from the second real run, free models, attachments, usage on hover (Claude, cloud session)
+- Asked (screenshots from Windows): Muse "installed but can't sign in"; Claude only works with a paid plan, wants free models too; add images; then: upload files, see usage limits on hover; Blender and Unreal are installed but omniAI says install, make sure the AIs can use them. Also approved Projects mode phases A–E (drag to reorder, create the sandbox repo, verify on both cloud and PC).
+- Found:
+  - `loadSetup` badge bug: a stray `if (retired) … else 'Installed'` overrode every badge.
+  - Muse's Windows installer (read from dev.meta.ai/install.ps1) installs `muse.cmd` in `%LOCALAPPDATA%\Programs\muse` and edits the *saved* user PATH, which omniAI (already running) never saw.
+  - Windows paths with spaces (user names like "John Smith") were passed unquoted to Codex/Muse through cmd.exe.
+- Did:
+  - Fixed the badge chain, added Muse/Ollama install dirs to PATH and `refreshWinPath()` (reads HKCU/HKLM PATH via `reg query`) on every setup/providers check.
+  - Ollama provider over its local HTTP API (`/api/tags`, `/api/chat`, images as base64), "Get a free model" = `ollama pull gemma3:4b`.
+  - Attachments: `files[]` on /api/reply (limit 40 MB body, 8 files, 20 MB each), text inlined, images per app (`codex -i`, `muse --image`, Claude `--tools Read`, Gemini `--include-directories`, APIs natively), names sanitized, paths quoted on Windows.
+  - `/api/usage?id=` with per-AI counters in `~/.omniAI/usage.json` and `muse usage` text; hover tooltip.
+  - Blender/Unreal detection via LauncherInstalled.dat, Builds registry key, .blend file association, drives C–J, Steam, Store; `/api/tools/path` with a native folder picker (PowerShell / osascript / zenity) saved in `tool-paths.json`.
+- Verified: 63/63 tests (new: attachments, usage, Blender location, Ollama with a stub server, Connect badges, 📎 in the browser, usage hover); screenshots of composer/tooltip and Connect checked.
+- Not verified live: Ollama on a real PC, Muse sign-in on Windows, Blender/Unreal detection on the person's PC, image reading by each real app.

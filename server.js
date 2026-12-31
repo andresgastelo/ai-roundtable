@@ -28,6 +28,7 @@ function log(...parts) {
 }
 const MAX_HISTORY_ROUNDS = Number(process.env.MAX_HISTORY_ROUNDS || 30);
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_REPLY_BYTES = 40 * 1024 * 1024; // /api/reply may carry attached files
 const REPO = 'andresgastelo/ai-roundtable';
 const MAX_TOKENS = Number(process.env.MAX_TOKENS || 1024);
 
@@ -56,6 +57,12 @@ const PROVIDERS = {
     label: 'Muse',
     key: () => process.env.META_API_KEY,
     model: () => process.env.MUSE_MODEL || 'muse-spark-1.1',
+  },
+  // Free: open models that run on this computer through Ollama (no account, no usage limits).
+  ollama: {
+    label: 'Ollama',
+    key: () => null,
+    model: () => process.env.OLLAMA_MODEL || '',
   },
 };
 
@@ -94,7 +101,8 @@ function buildMessages(me, history, message, sameRoundReplies) {
     const sameRound = round.order ? fmtOthers(pick(round.replies, round.order, me), me) : '';
     // omniAI's own notes about the round (e.g. "Claude hit its usage limit and resumed later"), so every AI knows.
     const notes = Array.isArray(round.notes) ? round.notes.filter((n) => typeof n === 'string').map((n) => n.slice(0, 300)).join('\n') : '';
-    msgs.push({ role: 'user', content: `${prefix}[User]:\n${round.user}${sameRound ? '\n\n' + sameRound : ''}${notes ? '\n\n[omniAI note]:\n' + notes : ''}` });
+    const files = Array.isArray(round.files) && round.files.length ? `\n[The user attached: ${round.files.filter((f) => typeof f === 'string').map((f) => f.slice(0, 80)).join(', ')}]` : '';
+    msgs.push({ role: 'user', content: `${prefix}[User]:\n${round.user}${files}${sameRound ? '\n\n' + sameRound : ''}${notes ? '\n\n[omniAI note]:\n' + notes : ''}` });
     msgs.push({ role: 'assistant', content: round.replies?.[me] || '(You were listening and did not reply this turn.)' });
     // replies this model did NOT already see inside the round get carried forward
     const myIdx = round.order ? round.order.indexOf(me) : -1;
@@ -121,13 +129,36 @@ function pick(replies, order, me) {
 // codex   -> OpenAI Codex CLI (sign in with ChatGPT)
 // gemini  -> Gemini CLI (sign in with Google)
 const IS_WIN = process.platform === 'win32';
+function addToPath(dirs) {
+  const parts = (process.env.PATH || '').split(path.delimiter);
+  const lower = new Set(parts.map((p) => (IS_WIN ? p.toLowerCase() : p)));
+  const add = dirs.filter((d) => d && !lower.has(IS_WIN ? d.toLowerCase() : d));
+  if (add.length) process.env.PATH = parts.concat(add).join(path.delimiter);
+}
 {
   const home = os.homedir();
-  const extra = IS_WIN
-    ? [path.join(process.env.APPDATA || '', 'npm'), path.join(home, '.local', 'bin'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs')]
-    : [path.join(home, '.local', 'bin'), path.join(home, '.omniAI', 'node', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.bun', 'bin')];
-  const parts = (process.env.PATH || '').split(path.delimiter);
-  process.env.PATH = parts.concat(extra.filter((d) => d && !parts.includes(d))).join(path.delimiter);
+  const local = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+  addToPath(IS_WIN
+    // Muse's Windows installer puts muse.cmd in %LOCALAPPDATA%\Programs\muse (read from dev.meta.ai/install.ps1, 2026-12-31).
+    ? [path.join(process.env.APPDATA || '', 'npm'), path.join(home, '.local', 'bin'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs'),
+      process.env.MUSE_INSTALL_DIR, path.join(local, 'Programs', 'muse'), path.join(local, 'Programs', 'Ollama')]
+    : [path.join(home, '.local', 'bin'), path.join(home, '.omniAI', 'node', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.bun', 'bin')]);
+}
+// Installers add their folder to the saved Windows PATH, but a running program keeps the PATH it started with.
+// Re-read the saved PATH (yours and the computer's) so an app installed a minute ago is found without restarting omniAI.
+function refreshWinPath() {
+  if (!IS_WIN) return;
+  const { spawnSync } = require('child_process');
+  const keys = ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'];
+  for (const key of keys) {
+    try {
+      const r = spawnSync('reg', ['query', key, '/v', 'Path'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+      const m = String(r.stdout || '').match(/Path\s+REG_(?:EXPAND_)?SZ\s+(.*)/i);
+      if (!m) continue;
+      const dirs = m[1].trim().split(';').map((d) => d.replace(/%([^%]+)%/g, (x, v) => process.env[v] ?? x).trim()).filter(Boolean);
+      addToPath(dirs);
+    } catch {}
+  }
 }
 // Install an npm package even when Node.js is not installed yet, so people only double-click omniAI:
 // Windows uses winget (built into Windows 10 and 11); Mac and Linux get a private copy of Node.js
@@ -155,6 +186,7 @@ const CLI = {
   // e.g. MUSE_CLI_COMMAND=muse -p  (prompt goes in on stdin, reply read from stdout)
   // Muse Code's headless mode is `muse exec` (checked against muse 1.5.5). MUSE_CLI_COMMAND still overrides it.
   muse: () => (process.env.MUSE_CLI_COMMAND || '').trim().split(/\s+/)[0] || process.env.MUSE_CLI || 'muse',
+  ollama: () => process.env.OLLAMA_CLI || 'ollama',
 };
 
 function onPath(cmd) {
@@ -229,6 +261,7 @@ function withEnv(env, command) {
 // Which way to reach a provider: "api" (key in .env) or "account" (official CLI).
 // Set e.g. CHATGPT_MODE=account to force one. Default: API key if present, else the CLI if installed.
 function modeOf(id) {
+  if (id === 'ollama') return ollamaState.up && ollamaState.models.length ? 'local' : null;
   const forced = (process.env[`${id.toUpperCase()}_MODE`] || '').toLowerCase();
   if (forced === 'api' || forced === 'account') return forced;
   if (PROVIDERS[id].key()) return 'api';
@@ -247,36 +280,131 @@ function newestMatch(dir, re, tail) {
   } catch {}
   return null;
 }
+// Where the person told omniAI a program is (⚙️ Settings > Creative tools > Choose where it is).
+const TOOL_PATHS_FILE = () => path.join(DATA_DIR(), 'tool-paths.json');
+const toolPaths = () => { try { return JSON.parse(fs.readFileSync(TOOL_PATHS_FILE(), 'utf8')) || {}; } catch { return {}; } };
+function regQuery(key, value) {
+  if (!IS_WIN) return '';
+  try {
+    const r = require('child_process').spawnSync('reg', ['query', key, ...(value ? ['/v', value] : ['/ve'])], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    const m = String(r.stdout || '').match(/REG_(?:EXPAND_)?SZ\s+(.*)/i);
+    return m ? m[1].trim().replace(/%([^%]+)%/g, (x, v) => process.env[v] ?? x) : '';
+  } catch { return ''; }
+}
+const exePart = (cmdline) => { const m = String(cmdline).match(/^"([^"]+)"|^(\S+\.exe)/i); return m ? m[1] || m[2] : ''; };
+const winDrives = () => (IS_WIN ? 'CDEFGHIJ'.split('').map((d) => `${d}:\\`).filter((d) => { try { return fs.existsSync(d); } catch { return false; } }) : []);
+// A folder or file the person picked: find the program inside it.
+function resolveToolPath(id, p) {
+  if (!p || typeof p !== 'string') return null;
+  p = p.trim().replace(/^"|"$/g, '');
+  let st;
+  try { st = fs.statSync(p); } catch { return null; }
+  if (st.isFile()) return p;
+  const names = id === 'blender'
+    ? [['blender.exe'], ['blender'], ['Contents', 'MacOS', 'Blender']]
+    : [['Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe'], ['Engine', 'Binaries', 'Win64', 'UnrealEditor.exe'], ['Engine', 'Binaries', 'Linux', 'UnrealEditor'],
+      ['Engine', 'Binaries', 'Mac', 'UnrealEditor.app', 'Contents', 'MacOS', 'UnrealEditor'], ['Binaries', 'Win64', 'UnrealEditor-Cmd.exe'], ['Win64', 'UnrealEditor-Cmd.exe'], ['UnrealEditor-Cmd.exe']];
+  for (const n of names) { const f = path.join(p, ...n); if (fs.existsSync(f)) return f; }
+  if (id === 'unreal') return newestMatch(p, /^UE_\d/i, ['Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe']);
+  return newestMatch(p, /^Blender/i, ['blender.exe']);
+}
 function findBlender() {
   if (process.env.BLENDER_PATH) return fs.existsSync(process.env.BLENDER_PATH) ? process.env.BLENDER_PATH : null;
+  const picked = resolveToolPath('blender', toolPaths().blender);
+  if (picked) return picked;
   if (IS_WIN) {
-    for (const pf of [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean)) {
+    const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], ...winDrives().map((d) => path.join(d, 'Program Files'))].filter(Boolean);
+    for (const pf of [...new Set(roots)]) {
       const p = newestMatch(path.join(pf, 'Blender Foundation'), /^Blender/i, ['blender.exe']);
       if (p) return p;
     }
-    const steam = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam', 'steamapps', 'common', 'Blender', 'blender.exe');
-    if (fs.existsSync(steam)) return steam;
+    // Whatever opens .blend files (the installer, winget and the Microsoft Store all register this).
+    for (const key of ['HKCR\\blendfile\\shell\\open\\command', 'HKCU\\Software\\Classes\\blendfile\\shell\\open\\command', 'HKCR\\Applications\\blender.exe\\shell\\open\\command']) {
+      const exe = exePart(regQuery(key)).replace(/blender-launcher\.exe$/i, 'blender.exe');
+      if (exe && fs.existsSync(exe)) return exe;
+    }
+    for (const d of winDrives()) {
+      for (const lib of [path.join(d, 'Program Files (x86)', 'Steam'), path.join(d, 'Steam'), path.join(d, 'SteamLibrary')]) {
+        const steam = path.join(lib, 'steamapps', 'common', 'Blender', 'blender.exe');
+        if (fs.existsSync(steam)) return steam;
+      }
+    }
+    const store = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', 'blender.exe');
+    if (fs.existsSync(store)) return store;
   }
   if (process.platform === 'darwin') {
-    const p = '/Applications/Blender.app/Contents/MacOS/Blender';
-    if (fs.existsSync(p)) return p;
+    for (const p of ['/Applications/Blender.app/Contents/MacOS/Blender', path.join(os.homedir(), 'Applications', 'Blender.app', 'Contents', 'MacOS', 'Blender')]) if (fs.existsSync(p)) return p;
   }
+  if (!IS_WIN) for (const p of ['/snap/bin/blender', '/var/lib/flatpak/exports/bin/org.blender.Blender']) if (fs.existsSync(p)) return p;
   return onPath('blender') ? 'blender' : null;
 }
 function findUnreal() {
   if (process.env.UNREAL_EDITOR_PATH) return fs.existsSync(process.env.UNREAL_EDITOR_PATH) ? process.env.UNREAL_EDITOR_PATH : null;
+  const picked = resolveToolPath('unreal', toolPaths().unreal);
+  if (picked) return picked;
   if (IS_WIN) {
-    for (const pf of [process.env.ProgramFiles, 'C:\\Program Files', 'D:\\Program Files', 'D:\\Epic Games'].filter(Boolean)) {
-      const root = /Epic Games$/i.test(pf) ? pf : path.join(pf, 'Epic Games');
-      const p = newestMatch(root, /^UE_5/i, ['Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe']);
+    // The Epic Games Launcher lists every engine it installed, wherever it put it.
+    const dat = path.join(process.env.ProgramData || 'C:\\ProgramData', 'Epic', 'UnrealEngineLauncher', 'LauncherInstalled.dat');
+    try {
+      const list = JSON.parse(fs.readFileSync(dat, 'utf8')).InstallationList || [];
+      const engines = list.filter((e) => /^UE_\d/i.test(e.AppName || '')).sort((a, b) => String(b.AppName).localeCompare(String(a.AppName), undefined, { numeric: true }));
+      for (const e of engines) { const p = resolveToolPath('unreal', e.InstallLocation); if (p) return p; }
+    } catch {}
+    // Engines built from source register themselves here.
+    try {
+      const r = require('child_process').spawnSync('reg', ['query', 'HKCU\\Software\\Epic Games\\Unreal Engine\\Builds'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+      for (const m of String(r.stdout || '').matchAll(/REG_SZ\s+(.*)/gi)) { const p = resolveToolPath('unreal', m[1].trim()); if (p) return p; }
+    } catch {}
+    const roots = [process.env.ProgramFiles, ...winDrives().flatMap((d) => [path.join(d, 'Program Files', 'Epic Games'), path.join(d, 'Epic Games')])];
+    for (const r of [...new Set(roots.filter(Boolean))]) {
+      const root = /Epic Games$/i.test(r) ? r : path.join(r, 'Epic Games');
+      const p = newestMatch(root, /^UE_\d/i, ['Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe']) || newestMatch(root, /^UE_\d/i, ['Engine', 'Binaries', 'Win64', 'UnrealEditor.exe']);
       if (p) return p;
     }
   }
   if (process.platform === 'darwin') {
-    const p = newestMatch('/Users/Shared/Epic Games', /^UE_5/i, ['Engine', 'Binaries', 'Mac', 'UnrealEditor.app', 'Contents', 'MacOS', 'UnrealEditor']);
+    const p = newestMatch('/Users/Shared/Epic Games', /^UE_\d/i, ['Engine', 'Binaries', 'Mac', 'UnrealEditor.app', 'Contents', 'MacOS', 'UnrealEditor']);
     if (p) return p;
   }
   return onPath('UnrealEditor-Cmd') ? 'UnrealEditor-Cmd' : onPath('UnrealEditor') ? 'UnrealEditor' : null;
+}
+// Show the computer's own "choose a folder" window (Windows and Mac). Resolves to the folder, or '' if cancelled.
+function pickFolder(title) {
+  return new Promise((resolve) => {
+    let cmd, args;
+    const t = String(title).replace(/['"`$]/g, '');
+    if (IS_WIN) {
+      cmd = 'powershell';
+      args = ['-NoProfile', '-STA', '-Command', `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '${t}'; $f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; if ($d.ShowDialog($f) -eq 'OK') { $d.SelectedPath }`];
+    } else if (process.platform === 'darwin') {
+      cmd = 'osascript'; args = ['-e', `POSIX path of (choose folder with prompt "${t}")`];
+    } else if (onPath('zenity')) {
+      cmd = 'zenity'; args = ['--file-selection', '--directory', `--title=${t}`];
+    } else return resolve('');
+    let out = '';
+    try {
+      const child = spawn(cmd, args, { windowsHide: false });
+      child.stdout.on('data', (d) => (out += d));
+      child.on('error', () => resolve(''));
+      child.on('close', () => resolve(out.trim().split(/\r?\n/).pop() || ''));
+      setTimeout(() => { try { child.kill(); } catch {} }, 5 * 60000);
+    } catch { resolve(''); }
+  });
+}
+function setToolPath(id, p) {
+  if (!['blender', 'unreal'].includes(id)) throw new BadRequest('unknown tool');
+  const all = toolPaths();
+  if (!p) delete all[id];
+  else {
+    if (typeof p !== 'string' || !path.isAbsolute(p.trim().replace(/^"|"$/g, ''))) throw new BadRequest('Paste the full path, like C:\\Program Files\\Blender Foundation\\Blender 4.4');
+    const found = resolveToolPath(id, p);
+    if (!found) throw new BadRequest(id === 'blender' ? 'No blender.exe found there. Pick the Blender folder (the one with blender.exe in it).' : 'No Unreal Editor found there. Pick the engine folder, like C:\\Program Files\\Epic Games\\UE_5.5');
+    if (!/blender|unrealeditor/i.test(path.basename(found))) throw new BadRequest('That file is not Blender or the Unreal Editor.');
+    all[id] = p.trim().replace(/^"|"$/g, '');
+  }
+  fs.mkdirSync(DATA_DIR(), { recursive: true });
+  fs.writeFileSync(TOOL_PATHS_FILE(), JSON.stringify(all, null, 2));
+  return all[id] ? resolveToolPath(id, all[id]) : null;
 }
 const MESHY = () => process.env.MESHY_CLI || 'meshy';
 const TOOLS = {
@@ -337,12 +465,14 @@ function toolGuide(tools = {}) {
     `Put generated assets under assets/ and list what you made. If a tool fails because of your own sandbox (for example no network), say so and ask a teammate who can run it.`;
 }
 
-function flatten(system, messages, work, runCmds = false, tools = {}, workdir = null) {
+function flatten(system, messages, work, runCmds = false, tools = {}, workdir = null, attached = false) {
   const lines = messages.map((m) => (m.role === 'assistant' ? `[You (earlier reply)]:\n${m.content}` : m.content));
   return (
     `${system}\n\n` + (work
       ? `WORK MODE: you are running inside the user's project folder and may read and edit files there to do what the user asks. Stay inside that folder. Never delete files you did not create, and never run destructive commands. Other assistants may edit the same folder after you, so finish your edits before replying. End your reply with a short list of the files you changed.${runCmds ? ' You may also run commands inside the project folder (install packages, build, run tests) when the task needs it; never run commands that affect anything outside the folder.' + toolGuide(tools) : ' Do not run shell commands.'}${gitGuide(workdir, runCmds)}\n\n`
-      : `You are being run non-interactively inside a group chat app. Do not use tools, read files or run commands; just write your chat reply.\n\n`) +
+      : attached
+        ? `You are being run non-interactively inside a group chat app. The user attached files (listed in their latest message): open and read them. Do not run commands, change files or use any other tool; just write your chat reply.\n\n`
+        : `You are being run non-interactively inside a group chat app. Do not use tools, read files or run commands; just write your chat reply.\n\n`) +
     `=== Conversation so far ===\n${lines.join('\n\n')}\n=== End of conversation ===\n\nWrite your reply to the latest [User] message now.`
   );
 }
@@ -386,21 +516,116 @@ function run(cmd, args, input, cwd, { shell = IS_WIN, timeoutMs = 180000, extraE
   });
 }
 
+// --- Attached files ---
+// files: [{ name, type, buf }] checked by readFiles(). Text files go straight into the message for every AI;
+// images go to each app's own image option (Codex -i, Muse --image, Ollama and the APIs natively); other files by path.
+const IMAGE_TYPES = /^image\/(png|jpe?g|gif|webp)$/;
+const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|conf|log|html?|css|s[ac]ss|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|hpp|cs|php|sh|bash|ps1|bat|sql|lua|gd|glsl|hlsl|shader|vue|svelte|r|m|tex|srt|env\.example)$/i;
+const isTextFile = (f) => (/^text\/|json|xml|javascript|yaml|csv/.test(f.type) || TEXT_EXT.test(f.name)) && f.buf.length <= 300 * 1024 && !f.buf.includes(0);
+function readFiles(list) {
+  if (list == null) return [];
+  if (!Array.isArray(list) || list.length > 8) throw new BadRequest('Attach at most 8 files at a time.');
+  let total = 0;
+  return list.map((f, i) => {
+    if (!f || typeof f.name !== 'string' || typeof f.data !== 'string') throw new BadRequest('bad attachment');
+    const buf = Buffer.from(f.data.replace(/^data:[^,]*,/, ''), 'base64');
+    total += buf.length;
+    if (buf.length > 20 * 1024 * 1024 || total > 28 * 1024 * 1024) throw new BadRequest('Attached files are too big (20 MB each, 28 MB in all).');
+    const clean = path.basename(String(f.name).replace(/\\/g, '/')).replace(/[^\w.\-()]+/g, '_').replace(/^\.+/, '').slice(-80) || `file-${i + 1}`;
+    const type = typeof f.type === 'string' ? f.type.toLowerCase().slice(0, 100) : '';
+    return { name: clean, type, buf, image: IMAGE_TYPES.test(type) };
+  });
+}
+// Text files become part of the message itself, so every AI (and every way of reaching it) can read them.
+function inlineTextFiles(message, files) {
+  const text = files.filter(isTextFile);
+  if (!text.length) return { message, rest: files };
+  const body = text.map((f) => `[Attached file: ${f.name}]\n\`\`\`\n${f.buf.toString('utf8')}\n\`\`\``).join('\n\n');
+  return { message: `${message}\n\n${body}`, rest: files.filter((f) => !text.includes(f)) };
+}
+function saveAttachments(temp, files) {
+  if (!files.length) return [];
+  const dir = path.join(temp, 'attachments');
+  fs.mkdirSync(dir, { recursive: true });
+  const used = new Set();
+  return files.map((f) => {
+    let name = f.name;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = f.name.replace(/(\.[^.]*)?$/, `-${n}$1`);
+    used.add(name.toLowerCase());
+    const p = path.join(dir, name);
+    fs.writeFileSync(p, f.buf);
+    return { path: p, name, image: f.image };
+  });
+}
+function withAttachmentNote(messages, saved) {
+  const copy = messages.slice();
+  const last = copy[copy.length - 1];
+  copy[copy.length - 1] = { ...last, content: `${last.content}\n\n[The user attached ${saved.length === 1 ? 'a file' : saved.length + ' files'} for this message. Open ${saved.length === 1 ? 'it' : 'them'} to answer (read only):\n${saved.map((f) => '- ' + f.path).join('\n')}]` };
+  return copy;
+}
+
+// --- Ollama: free models on this computer (https://ollama.com). No account and no usage limits. ---
+const OLLAMA_STARTER = process.env.OLLAMA_STARTER_MODEL || 'gemma3:4b'; // small, free, reads images too
+const OLLAMA_URL = () => {
+  const h = (process.env.OLLAMA_HOST || '127.0.0.1:11434').trim();
+  return (/^https?:\/\//.test(h) ? h : `http://${h}`).replace(/\/+$/, '');
+};
+let ollamaState = { at: 0, up: false, models: [] };
+async function ollamaStatus(force = false) {
+  if (!force && Date.now() - ollamaState.at < 15000) return ollamaState;
+  try {
+    const r = await fetch(`${OLLAMA_URL()}/api/tags`, { signal: AbortSignal.timeout(1500) });
+    const j = await r.json();
+    ollamaState = { at: Date.now(), up: r.ok, models: (j.models || []).map((m) => m.name).filter((n) => validModel(n)) };
+  } catch { ollamaState = { at: Date.now(), up: false, models: [] }; }
+  return ollamaState;
+}
+async function callOllama(system, messages, workdir, choice, files) {
+  if (workdir) throw new Error('Ollama runs free models on this computer and can chat, but cannot edit project files. In Work mode set it to 👂 Listen or 🔍 Review.');
+  const s = await ollamaStatus(true);
+  if (!s.up) throw new Error('Ollama is not running. Open the Ollama app (or run "ollama serve"), then click Retry.');
+  const model = choice.model || PROVIDERS.ollama.model() || s.models[0];
+  if (!model) throw new Error('Ollama has no model yet. Open 🔌 Connect AIs and click "Get a free model".');
+  const msgs = [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.content }))];
+  const imgs = files.filter((f) => f.image);
+  const other = files.filter((f) => !f.image);
+  if (imgs.length) msgs[msgs.length - 1].images = imgs.map((f) => f.buf.toString('base64'));
+  if (other.length) msgs[msgs.length - 1].content += `\n\n[The user also attached ${other.map((f) => f.name).join(', ')}, which this model cannot open.]`;
+  const r = await fetch(`${OLLAMA_URL()}/api/chat`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model, messages: msgs, stream: false }),
+    signal: AbortSignal.timeout(10 * 60000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = String(j.error || r.statusText);
+    throw new Error(/image|vision|multimodal/i.test(e) && imgs.length
+      ? `${model} cannot read images. Pick a model that can (e.g. gemma3:4b) with the model button under Ollama. (${e.slice(0, 160)})`
+      : `Ollama: ${e.slice(0, 300)}`);
+  }
+  return String(j.message?.content || '').trim() || '(empty reply)';
+}
+
 // workdir: the user's project folder in Work mode (AIs may edit files there), otherwise null (chat only).
 // access (Work mode only): 'edit' = edit files; 'run' = edit files AND run commands (install, build, test) in the folder.
-async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}, extraEnv = {}, tools = {}) {
+async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}, extraEnv = {}, tools = {}, files = []) {
   const work = !!workdir;
   const runCmds = work && access === 'run';
-  let prompt = flatten(system, messages, work, runCmds, tools, workdir);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-')); // empty folder: nothing for the CLI to read
+  // Attached files (images, PDFs…) are saved in temp/attachments, outside the project, and named in the prompt.
+  const saved = saveAttachments(temp, files);
+  const images = saved.filter((f) => f.image).map((f) => f.path);
+  if (saved.length) messages = withAttachmentNote(messages, saved);
+  let prompt = flatten(system, messages, work, runCmds, tools, workdir, saved.length > 0);
   const cwd = work ? workdir : temp;
   const timeoutMs = work ? 15 * 60000 : 180000;
   const q = (s) => (IS_WIN ? `"${s}"` : s);
   try {
     if (id === 'claude') {
       const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--strict-mcp-config'];
-      if (!work) args.push('--tools', q('')); // chat mode: no tools at all
+      if (!work) args.push('--tools', q(saved.length ? 'Read' : '')); // chat mode: no tools (only Read, to open attached files)
       else {
+        if (saved.length) args.push('--add-dir', q(path.join(temp, 'attachments')));
         args.push('--permission-mode', 'acceptEdits'); // edit files in the folder
         if (runCmds) args.push('--allowedTools', 'Bash'); // and run commands there
       }
@@ -412,11 +637,12 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
     if (id === 'chatgpt') {
       const outFile = path.join(temp, 'reply.txt');
       // Codex's workspace-write sandbox allows edits and commands inside the folder only (no network by default).
-      const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', work ? 'workspace-write' : 'read-only', '-o', outFile];
-      if (work) args.push('-C', workdir);
+      const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', work ? 'workspace-write' : 'read-only', '-o', q(outFile)];
+      if (work) args.push('-C', q(workdir));
       const model = choice.model || process.env.CODEX_CLI_MODEL;
       if (model) args.push('-m', model);
       if (choice.effort) args.push('--effort', choice.effort);
+      for (const img of images) args.push('-i', q(img));
       args.push('-');
       await run(CLI.chatgpt(), args, prompt, cwd, { timeoutMs, extraEnv });
       return fs.readFileSync(outFile, 'utf8').trim();
@@ -439,6 +665,7 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
       const agyReady = onPath(CLI.antigravity());
       if (viaAgy || ((geminiRetired || !onPath(CLI.gemini())) && agyReady)) return agy(viaAgy ? chosen.slice(4) : '');
       const args = ['-p', 'Reply.', '-o', 'json', '--approval-mode', runCmds ? 'yolo' : work ? 'auto_edit' : 'plan', '--skip-trust'];
+      if (saved.length && work) args.push('--include-directories', q(path.join(temp, 'attachments')));
       if (chosen) args.push('-m', chosen);
       let out;
       try { out = await run(CLI.gemini(), args, prompt, cwd, { timeoutMs, extraEnv }); }
@@ -456,11 +683,12 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
     if (id === 'muse') {
       const promptFile = path.join(temp, 'prompt.txt');
       fs.writeFileSync(promptFile, prompt);
-      const args = ['exec', '--prompt-file', promptFile];
-      if (work) args.push('--workspace', workdir);
+      const args = ['exec', '--prompt-file', q(promptFile)];
+      if (work) args.push('--workspace', q(workdir));
       const model = choice.model || process.env.MUSE_CLI_MODEL;
       if (model) args.push('--model', model);
       if (choice.effort) args.push('--reasoning-effort', choice.effort);
+      for (const img of images) args.push('--image', q(img));
       return (await run(CLI.muse(), args, '', cwd, { timeoutMs, extraEnv })).trim();
     }
     throw new Error(`${PROVIDERS[id].label} has no account sign-in tool set up.`);
@@ -636,6 +864,8 @@ async function listModels() {
     const found = parseModelList(r.out);
     if (r.code === 0 && found.length) Object.assign(out.muse, { models: found, source: 'app' });
   }
+  const ol = await ollamaStatus(true);
+  out.ollama = { models: ol.models.map((n) => ({ id: n, name: n })), efforts: [], source: ol.models.length ? 'app' : 'none' };
   modelCache = { at: Date.now(), data: out };
   return out;
 }
@@ -714,7 +944,49 @@ const SETUP = {
       return r.code === 0 ? true : null;
     },
   },
+  ollama: {
+    // Windows: winget (built in). Mac: the download page. Linux: Ollama's own install script.
+    installUrl: () => (process.platform === 'darwin' ? 'https://ollama.com/download/mac' : null),
+    install: () => (IS_WIN ? 'winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements' : 'curl -fsSL https://ollama.com/install.sh | sh'),
+    // No account: "signing in" means downloading a first free model.
+    login: () => `${CLI.ollama()} pull ${OLLAMA_STARTER}`,
+    loginLabel: 'Get a free model',
+    loginHint: `This downloads ${OLLAMA_STARTER}, a free model (about 3 GB) that can also read images. When it says "success", close the window.`,
+    logout: null,
+    status: async () => { const st = await ollamaStatus(true); return st.up && st.models.length > 0; },
+  },
 };
+
+// --- Usage: what each AI did today, its last usage limit, and the app's own usage report where it has one ---
+const USAGE_FILE = () => path.join(DATA_DIR(), 'usage.json');
+let usageCache = null;
+const today = () => new Date().toISOString().slice(0, 10);
+function loadUsage() {
+  if (!usageCache) { try { usageCache = JSON.parse(fs.readFileSync(USAGE_FILE(), 'utf8')); } catch { usageCache = {}; } }
+  return usageCache;
+}
+function noteUsage(pid, { reply, limitUntil, error } = {}) {
+  const all = loadUsage();
+  const u = (all[pid] ||= { total: 0 });
+  if (u.day !== today()) Object.assign(u, { day: today(), replies: 0, chars: 0, errors: 0 });
+  if (typeof reply === 'string') { u.replies++; u.total++; u.chars += reply.length; u.last = Date.now(); }
+  if (limitUntil) Object.assign(u, { limitAt: Date.now(), limitUntil });
+  if (error) u.errors++;
+  try { fs.mkdirSync(DATA_DIR(), { recursive: true }); fs.writeFileSync(USAGE_FILE(), JSON.stringify(all)); } catch {}
+}
+const vendorUsageCache = {};
+async function vendorUsage(pid) {
+  const who = participant(pid);
+  const id = who.base;
+  if (id === 'ollama') return 'Free: runs on this computer, with no usage limits.';
+  if (id !== 'muse' || who.account || !onPath(MUSE_CMD())) return null; // only Muse has a usage command today (`muse usage`)
+  const c = vendorUsageCache[pid];
+  if (c && Date.now() - c.at < 60000) return c.text;
+  const r = await check(MUSE_CMD(), ['usage']);
+  const text = r.code === 0 ? r.out.replace(/\x1b\[[0-9;]*m/g, '').trim().slice(0, 800) : null;
+  vendorUsageCache[pid] = { at: Date.now(), text };
+  return text;
+}
 
 function check(cmd, args, extraEnv = {}) {
   return new Promise((resolve) => {
@@ -730,9 +1002,11 @@ function check(cmd, args, extraEnv = {}) {
 }
 
 async function setupStatus() {
+  refreshWinPath();
+  await ollamaStatus(true);
   const entries = await Promise.all(Object.keys(SETUP).map(async (id) => {
     const cmd = id === 'muse' ? MUSE_CMD() : CLI[id]();
-    const installed = onPath(cmd);
+    const installed = onPath(cmd) || (id === 'ollama' && ollamaState.up);
     const signedIn = installed ? await SETUP[id].status().catch(() => null) : false;
     return [id, {
       label: PROVIDERS[id].label,
@@ -743,6 +1017,7 @@ async function setupStatus() {
       needsMuseCommand: false, // Muse Code runs with `muse exec` by default now
       retired: id === 'gemini' && geminiRetired && !process.env.GOOGLE_CLOUD_PROJECT && !process.env.GOOGLE_CLOUD_PROJECT_ID,
       canSignOut: !!SETUP[id].logout,
+      signInLabel: SETUP[id].loginLabel || '',
     }];
   }));
   const accounts = await Promise.all(loadAccounts().map(async (a) => {
@@ -871,16 +1146,28 @@ async function fetchRetry(url, opts, tries = 3) {
   }
 }
 
-async function callProvider(pid, system, messages, workdir = null, access = 'edit', choice = {}, tools = {}) {
+async function callProvider(pid, system, messages, workdir = null, access = 'edit', choice = {}, tools = {}, files = []) {
   const who = participant(pid);
   const id = who.base;
+  if (id === 'ollama') return callOllama(system, messages, workdir, choice, files);
   if (who.account) {
     if (!onPath(CLI[id]())) throw new Error(`${who.label} needs ${PROVIDERS[id].label}'s app installed. Open Connect AIs.`);
-    return callCli(id, system, messages, workdir, access, choice, who.env, tools);
+    return callCli(id, system, messages, workdir, access, choice, who.env, tools, files);
   }
   const p = PROVIDERS[id];
   const mode = modeOf(id);
-  if (mode === 'account') return callCli(id, system, messages, workdir, access, choice, {}, tools);
+  if (mode === 'account') return callCli(id, system, messages, workdir, access, choice, {}, tools, files);
+  // API keys: images go in the request itself; other non-text files can't be sent this way.
+  const imgs = files.filter((f) => f.image);
+  const skipped = files.filter((f) => !f.image);
+  if (skipped.length) {
+    messages = messages.slice();
+    const last = messages[messages.length - 1];
+    messages[messages.length - 1] = { ...last, content: `${last.content}\n\n[The user also attached ${skipped.map((f) => f.name).join(', ')}, which omniAI cannot send with an API key. Ask the user to paste the important parts.]` };
+  }
+  const lastWith = (fn) => (imgs.length ? messages.map((m, i) => (i === messages.length - 1 ? fn(m) : m)) : messages);
+  const b64 = (f) => f.buf.toString('base64');
+  const mime = (f) => (f.type === 'image/jpg' ? 'image/jpeg' : f.type);
   if (workdir) throw new Error(`Work mode needs ${p.label}'s app signed in (account mode); API keys can only chat.`);
   const key = p.key();
   if (!key) throw new Error(`${p.label} is not connected: install and sign in to its app (see README).`);
@@ -889,7 +1176,8 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
     const r = await fetchRetry('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: choice.model || p.model(), max_tokens: MAX_TOKENS, system, messages }),
+      body: JSON.stringify({ model: choice.model || p.model(), max_tokens: MAX_TOKENS, system,
+        messages: lastWith((m) => ({ role: m.role, content: [...imgs.map((f) => ({ type: 'image', source: { type: 'base64', media_type: mime(f), data: b64(f) } })), { type: 'text', text: m.content }] })) }),
     });
     const j = await r.json();
     if (!r.ok) throw new Error(`${r.status} ${j.error?.message || r.statusText}`);
@@ -902,7 +1190,8 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
     const r = await fetchRetry(`${base}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: choice.model || p.model(), messages: [{ role: 'system', content: system }, ...messages] }),
+      body: JSON.stringify({ model: choice.model || p.model(), messages: [{ role: 'system', content: system },
+        ...lastWith((m) => ({ role: m.role, content: [{ type: 'text', text: m.content }, ...imgs.map((f) => ({ type: 'image_url', image_url: { url: `data:${mime(f)};base64,${b64(f)}` } }))] }))] }),
     });
     const j = await r.json();
     if (!r.ok) throw new Error(`${r.status} ${j.error?.message || r.statusText}`);
@@ -916,7 +1205,8 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
       headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
-        contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+        contents: messages.map((m, i) => ({ role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }, ...(i === messages.length - 1 ? imgs.map((f) => ({ inlineData: { mimeType: mime(f), data: b64(f) } })) : [])] })),
       }),
     });
     const j = await r.json();
@@ -957,12 +1247,12 @@ function limitInfo(message, now = Date.now()) {
   return { retryAt: Math.min(at, now + 8 * 864e5) + 60000 }; // one extra minute so the limit has surely reset
 }
 
-function readBody(req) {
+function readBody(req, limit = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     let d = '';
     req.on('data', (c) => {
       d += c;
-      if (d.length > MAX_BODY_BYTES) { reject(new BadRequest('request too large')); req.destroy(); }
+      if (d.length > limit) { reject(new BadRequest('request too large')); req.destroy(); }
     });
     req.on('end', () => {
       try {
@@ -985,6 +1275,8 @@ const server = http
   .createServer(async (req, res) => {
     try {
       if (req.method === 'GET' && req.url === '/api/providers') {
+        refreshWinPath();
+        await ollamaStatus();
         return send(res, 200, Object.fromEntries(
           Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, mode: modeOf(id), model: modeOf(id) === 'account' ? 'your account' : p.model(), configured: !!modeOf(id) }])
             .concat(loadAccounts().map((a) => {
@@ -1008,6 +1300,15 @@ const server = http
         return send(res, 200, { version: VERSION, platform: `${process.platform} ${process.arch}`, packaged: PACKAGED, node: process.version, ais, logTail });
       }
       if (req.method === 'GET' && req.url === '/api/version') return send(res, 200, { version: VERSION });
+      if (req.method === 'GET' && req.url.startsWith('/api/usage?')) {
+        const pid = new URL(req.url, 'http://x').searchParams.get('id') || '';
+        if (!participant(pid)) return send(res, 400, { error: 'unknown provider' });
+        const u = loadUsage()[pid] || {};
+        const fresh = u.day === today();
+        return send(res, 200, { id: pid, today: fresh ? { replies: u.replies, chars: u.chars, errors: u.errors } : { replies: 0, chars: 0, errors: 0 },
+          total: u.total || 0, last: u.last || null, limitAt: u.limitAt || null, limitUntil: u.limitUntil > Date.now() ? u.limitUntil : null,
+          vendor: await vendorUsage(pid).catch(() => null), billing: null });
+      }
       if (req.method === 'GET' && req.url === '/api/update') return send(res, 200, await checkForUpdate());
       // Only omniAI's own page may POST (blocks other websites from driving this local server).
       if (req.method === 'POST' && req.headers['x-omniai'] !== '1') return send(res, 403, { error: 'forbidden' });
@@ -1094,6 +1395,14 @@ const server = http
         const command = t[action]();
         return send(res, 200, { opened: openTerminal(command), command, hint: action === 'login' ? t.loginHint : '' });
       }
+      if (req.method === 'POST' && req.url === '/api/tools/path') {
+        const { id, path: chosen = '', browse = false } = await readBody(req);
+        let p = chosen;
+        if (browse) { p = await pickFolder(id === 'unreal' ? 'Choose your Unreal Engine folder (for example UE_5.5)' : 'Choose your Blender folder'); if (!p) return send(res, 200, { cancelled: true }); }
+        const found = setToolPath(id, p);
+        log('tool-path', id, found ? 'set' : 'cleared');
+        return send(res, 200, { path: found });
+      }
       if (req.method === 'POST' && req.url === '/api/accounts/add') {
         const { provider, name } = await readBody(req);
         return send(res, 200, addAccount(provider, name));
@@ -1110,16 +1419,19 @@ const server = http
         const step = SETUP[id]?.[action];
         if (!['install', 'login', 'logout'].includes(action) || typeof step !== 'function') return send(res, 400, { error: 'unknown action' });
         if (who.account && action === 'install') return send(res, 400, { error: 'install the main app first' });
-        if (action === 'install' && SETUP[id].installUrl) {
-          openBrowser(SETUP[id].installUrl);
-          return send(res, 200, { opened: true, command: SETUP[id].installUrl, hint: 'The download page opened in your browser. Install it, then click "Check again".' });
+        const installUrl = typeof SETUP[id].installUrl === 'function' ? SETUP[id].installUrl() : SETUP[id].installUrl;
+        if (action === 'install' && installUrl) {
+          openBrowser(installUrl);
+          return send(res, 200, { opened: true, command: installUrl, hint: 'The download page opened in your browser. Install it, then click "Check again".' });
         }
         const command = withEnv(who.env, step());
         const opened = openTerminal(command);
         return send(res, 200, { opened, command, hint: action === 'login' ? SETUP[id].loginHint || 'Finish signing in in your browser, then close the window.' : '' });
       }
       if (req.method === 'POST' && req.url === '/api/reply') {
-        const { provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', workdir = '', access = 'edit', model = '', effort = '', tools = {} } = await readBody(req);
+        const { provider, history = [], message: typed, sameRoundReplies = {}, present = [], instructions = '', workdir = '', access = 'edit', model = '', effort = '', tools = {}, files: rawFiles } = await readBody(req, MAX_REPLY_BYTES);
+        const allFiles = readFiles(rawFiles);
+        const { message, rest: files } = typeof typed === 'string' ? inlineTextFiles(typed, allFiles) : { message: typed, rest: allFiles };
         if ((model && !validModel(model)) || (effort && !validEffort(effort))) return send(res, 400, { error: 'bad model or thinking level' });
         const work = checkWorkdir(workdir);
         if (!['edit', 'run'].includes(access)) return send(res, 400, { error: 'bad access level' });
@@ -1128,14 +1440,17 @@ const server = http
         if (!Array.isArray(history) || typeof sameRoundReplies !== 'object') return send(res, 400, { error: 'bad request' });
         const messages = buildMessages(provider, history, message, sameRoundReplies);
         try {
-          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work, access, { model, effort }, tools && typeof tools === 'object' ? tools : {});
+          const text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, work, access, { model, effort }, tools && typeof tools === 'object' ? tools : {}, files);
+          noteUsage(provider, { reply: text });
           return send(res, 200, { text });
         } catch (e) {
           const lim = limitInfo(e.message);
           if (lim) {
+            noteUsage(provider, { limitUntil: lim.retryAt });
             log('reply-limit', provider, new Date(lim.retryAt).toISOString());
             return send(res, 429, { error: e.message, limit: true, retryAt: lim.retryAt });
           }
+          noteUsage(provider, { error: true });
           log('reply-error', provider, participant(provider).account ? 'account' : modeOf(provider) || 'none', JSON.stringify(e.message.slice(0, 300)));
           return send(res, 502, { error: e.message });
         }

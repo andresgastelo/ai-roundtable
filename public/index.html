@@ -8,7 +8,7 @@
   :root {
     --bg:#0b0d14; --bg2:#11141d; --panel:#161a25; --panel2:#1c2130; --text:#eef0f6; --muted:#8e96a8; --faint:#5d6475; --line:#252b3b;
     --accent:#7c6cff; --accent2:#3fb6ff; --grad:linear-gradient(135deg,#7c6cff 0%,#3fb6ff 100%);
-    --claude:#e07a52; --chatgpt:#19b37f; --gemini:#4b8bf5; --antigravity:#f2b01e; --muse:#b07bff;
+    --claude:#e07a52; --chatgpt:#19b37f; --gemini:#4b8bf5; --antigravity:#f2b01e; --muse:#b07bff; --ollama:#9aa4b8;
     --ok:#3ccf8e; --warn:#f3c560; --bad:#ff7a7a; --radius:14px;
   }
   * { box-sizing:border-box; }
@@ -143,6 +143,20 @@
   form { max-width:920px; margin:0 auto; background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:10px 10px 10px 16px; display:flex; gap:10px; align-items:flex-end; box-shadow:0 10px 30px rgba(0,0,0,.25); transition:border-color .2s; }
   form:focus-within { border-color:#3a4260; }
   textarea#input { flex:1; resize:none; min-height:26px; max-height:200px; background:none; border:none; outline:none; padding:6px 0; line-height:1.5; }
+  #attach { width:42px; height:42px; padding:0; border-radius:12px; font-size:18px; }
+  form.dropping { border-color:var(--accent2); }
+  .attachments { max-width:920px; margin:0 auto 8px; display:flex; gap:8px; flex-wrap:wrap; }
+  .attachments:empty { display:none; }
+  .chip { display:flex; align-items:center; gap:6px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:4px 6px 4px 4px; font-size:12px; max-width:240px; }
+  .chip img, .chip .ficon { width:34px; height:34px; border-radius:7px; object-fit:cover; background:var(--panel2); display:grid; place-items:center; font-size:16px; flex:none; }
+  .chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chip button { border:none; background:none; padding:0 4px; font-size:14px; color:var(--muted); }
+  .msg.user .thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .msg.user .thumbs img { width:96px; height:96px; object-fit:cover; border-radius:8px; }
+  .msg.user .thumbs .fname { font-size:12px; background:rgba(255,255,255,.08); border-radius:8px; padding:4px 8px; }
+  .usagetip { position:fixed; z-index:50; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; font-size:12.5px; width:280px; box-shadow:0 14px 40px rgba(0,0,0,.45); pointer-events:none; display:none; white-space:pre-line; }
+  .usagetip b { display:block; margin-bottom:4px; }
+  .usagetip .muted { color:var(--muted); }
   #send { width:42px; height:42px; padding:0; border-radius:12px; font-size:18px; }
   #stop { height:42px; border-radius:12px; display:none; }
   #stop.show { display:inline-block; }
@@ -236,7 +250,10 @@
   <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="gitBtn" type="button">🌿 History</button><button id="tryBtn" type="button" style="display:none">▶ Try changed omniAI</button><button id="loopBtn" type="button">🔁 Keep improving</button><button id="workOff" type="button">Turn off</button></div>
   <div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
   <div class="composer">
+    <div class="attachments" id="attachments" aria-label="Attached files"></div>
     <form id="f">
+      <input type="file" id="fileInput" multiple hidden>
+      <button id="attach" type="button" title="Attach files or pictures (you can also paste or drop them here)" aria-label="Attach files">📎</button>
       <textarea id="input" rows="1" aria-label="Message to the AIs" placeholder="Ask your AI team anything…"></textarea>
       <button id="teamBtn" type="button" title="Give the whole AI team one goal (a game, an app…) and let them plan, build, review and fix it together">🚀 Build as a team</button>
       <button id="stop" type="button" title="Stop">■ Stop</button>
@@ -246,6 +263,7 @@
   </div>
 </div>
 
+<div class="usagetip" id="usageTip" role="tooltip"></div>
 <dialog id="setup">
   <h2>🔌 Connect your AIs</h2>
   <p class="sub">Sign in with your own accounts, with no API keys. Connect as many as you like; you can use any mix of them.</p>
@@ -381,9 +399,9 @@
 
 <script src="/lib.js"></script>
 <script>
-const BASE_ORDER = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse'];
+const BASE_ORDER = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse', 'ollama'];
 let ORDER = BASE_ORDER.slice(); // main AIs, each followed by its extra accounts (e.g. claude:brother)
-const SHORT = { claude: 'Cl', chatgpt: 'GPT', gemini: 'Ge', antigravity: 'AG', muse: 'Mu' };
+const SHORT = { claude: 'Cl', chatgpt: 'GPT', gemini: 'Ge', antigravity: 'AG', muse: 'Mu', ollama: 'Ol' };
 const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, say so in one line.)";
 const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong, and finish with a short note on any points where the assistants disagreed and which view you think is right.)";
 const ROLES = [
@@ -480,7 +498,7 @@ function renderTeam() {
         m.classList.toggle('listen', v === 'listen');
         m.classList.toggle('off', v === 'off');
         m.querySelector('.st').textContent = ROLES.find((r) => r.v === v).t;
-        m.title = `${p.label}: ${ROLES.find((r) => r.v === v).tip}`;
+        m.dataset.role = ROLES.find((r) => r.v === v).tip;
         seg.querySelectorAll('button').forEach((b) => { const on = b.dataset.role === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
         renderWhoReplies();
       };
@@ -555,6 +573,14 @@ function header(r, round) {
   d.className = 'msg user';
   d.innerHTML = '<div class="bubble"><div class="body"></div></div>';
   d.querySelector('.body').textContent = round.user;
+  if (round.files?.length) {
+    const t = document.createElement('div'); t.className = 'thumbs';
+    round.files.forEach((name, i) => {
+      if (round.thumbs?.[i]) { const img = document.createElement('img'); img.src = round.thumbs[i]; img.alt = name; img.title = name; t.appendChild(img); }
+      else { const f = document.createElement('span'); f.className = 'fname'; f.textContent = '📄 ' + name; t.appendChild(f); }
+    });
+    d.querySelector('.bubble').appendChild(t);
+  }
   r.appendChild(d);
   if (round.listening?.length) divider(r, '👂 Listening: ' + round.listening.map(label).join(', '));
   if (round.workdir) divider(r, '🛠 Work mode: may edit files in ' + round.workdir);
@@ -644,11 +670,11 @@ function renderChats() {
 }
 
 // ---------- talking to the AIs ----------
-async function ask(id, message, prior, sameRoundReplies, roundWorkdir = '', access = 'edit') {
+async function ask(id, message, prior, sameRoundReplies, roundWorkdir = '', access = 'edit', files = []) {
   const res = await fetch('/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools }),
+    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
   });
   const j = await res.json();
   if (res.status === 429 && j.limit) throw Object.assign(new Error(j.error), { limit: true, retryAt: j.retryAt });
@@ -803,8 +829,9 @@ async function playRound(message, ids, kind, extra = {}) {
   const access = extra.access || settings.access || 'edit';
   // Work mode: the AIs edit the same folder, so they always take turns (never two at once).
   const mode = kind === 'combine' || wd ? 'roundrobin' : $('mode').value;
-  const { workdir: _w, access: _a, ...rest } = extra;
+  const { workdir: _w, access: _a, files = [], ...rest } = extra;
   const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids.slice(), ...(wd ? { workdir: wd, access } : {}), ...rest };
+  if (files.length) { round.files = files.map((f) => f.name); round.thumbs = files.map((f) => f.thumb || ''); }
   chat.history.push(round);
   const r = document.createElement('div');
   r.className = 'round';
@@ -819,7 +846,7 @@ async function playRound(message, ids, kind, extra = {}) {
     setBody(b, null);
     const t0 = performance.now();
     try {
-      const got = await askThroughLimits(id, b, round, r, (who) => ask(who, message, prior, sameRound, round.workdir || '', round.access || 'edit'));
+      const got = await askThroughLimits(id, b, round, r, (who) => ask(who, message, prior, sameRound, round.workdir || '', round.access || 'edit', files));
       if (got.who !== id) { if (!round.order.includes(got.who)) round.order.push(got.who); b = got.b; id = got.who; }
       round.replies[id] = got.text;
       delete round.errors[id];
@@ -878,7 +905,7 @@ function mentionNames() {
   return names;
 }
 
-async function sendMessage(msg) {
+async function sendMessage(msg, files = []) {
   if (!connected().length) return $('connect').click();
   const mentioned = omni.parseMentions(msg, mentionNames()).filter((id) => connected().includes(id));
   const offMentioned = mentioned.filter((id) => roleOf(id) === 'off');
@@ -886,7 +913,7 @@ async function sendMessage(msg) {
   const ids = mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers();
   if (!ids.length) return alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one at the top, or @mention one.');
   const listening = present().filter((id) => !ids.includes(id));
-  await playRound(msg, ids, 'user', listening.length ? { listening } : {});
+  await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}) });
   if (ids.length > 1) {
     for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) await playRound(DISCUSS, ids, 'discuss');
   }
@@ -1135,11 +1162,94 @@ function autosize() { const t = $('input'); t.style.height = 'auto'; t.style.hei
 $('input').addEventListener('input', autosize);
 $('f').addEventListener('submit', (e) => {
   e.preventDefault();
-  const msg = $('input').value.trim();
-  if (!msg || busy) return;
+  let msg = $('input').value.trim();
+  if ((!msg && !pendingFiles.length) || busy) return;
+  if (!msg) msg = pendingFiles.length === 1 ? 'Take a look at the file I attached.' : 'Take a look at the files I attached.';
+  const files = pendingFiles; pendingFiles = []; paintAttachments();
   $('input').value = ''; autosize();
-  runTurn(() => sendMessage(msg));
+  runTurn(() => sendMessage(msg, files));
 });
+
+// ---------- attached files: 📎, paste or drop. Pictures are shrunk to a sensible size first. ----------
+let pendingFiles = [];
+const MAX_FILE = 20 * 1024 * 1024, MAX_FILES = 8;
+const readAsDataURL = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+async function shrinkImage(file, max, quality = 0.85, type = 'image/jpeg') {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL(type, quality);
+  } finally { URL.revokeObjectURL(url); }
+}
+async function addFiles(list) {
+  for (const file of list) {
+    if (pendingFiles.length >= MAX_FILES) { alert(`Attach at most ${MAX_FILES} files at a time.`); break; }
+    const isImg = /^image\/(png|jpe?g|gif|webp)$/.test(file.type);
+    if (!isImg && file.size > MAX_FILE) { alert(`${file.name} is too big (20 MB at most).`); continue; }
+    try {
+      let data, type = file.type || 'application/octet-stream', name = file.name || 'pasted-image.png';
+      if (isImg && file.type !== 'image/gif' && (file.size > 1.5 * 1024 * 1024)) { data = await shrinkImage(file, 2000); type = 'image/jpeg'; name = name.replace(/\.\w+$/, '') + '.jpg'; }
+      else data = await readAsDataURL(file);
+      const thumb = isImg ? await shrinkImage(file, 192, 0.7).catch(() => '') : '';
+      pendingFiles.push({ name, type, data, thumb, size: file.size });
+    } catch { alert(`Could not read ${file.name}.`); }
+  }
+  paintAttachments();
+}
+function paintAttachments() {
+  const box = $('attachments'); box.innerHTML = '';
+  pendingFiles.forEach((f, i) => {
+    const c = document.createElement('div'); c.className = 'chip';
+    c.innerHTML = f.thumb ? '<img alt="">' : '<div class="ficon">📄</div>';
+    if (f.thumb) c.querySelector('img').src = f.thumb;
+    const n = document.createElement('span'); n.textContent = f.name; n.title = f.name; c.appendChild(n);
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Remove ' + f.name);
+    x.onclick = () => { pendingFiles.splice(i, 1); paintAttachments(); };
+    c.appendChild(x); box.appendChild(c);
+  });
+}
+$('attach').onclick = () => $('fileInput').click();
+$('fileInput').onchange = () => { addFiles([...$('fileInput').files]); $('fileInput').value = ''; };
+$('input').addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+$('f').addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); $('f').classList.add('dropping'); } });
+$('f').addEventListener('dragleave', () => $('f').classList.remove('dropping'));
+$('f').addEventListener('drop', (e) => { e.preventDefault(); $('f').classList.remove('dropping'); addFiles([...e.dataTransfer.files]); });
+
+// ---------- usage on hover: what each AI did today and its last usage limit ----------
+let usageTimer = null;
+async function showUsage(el, id) {
+  const tip = $('usageTip');
+  const place = () => { const b = el.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(innerWidth - 296, b.left)) + 'px'; tip.style.top = (b.bottom + 8) + 'px'; };
+  tip.innerHTML = '<b></b><span class="muted">Checking usage…</span>'; tip.querySelector('b').textContent = label(id);
+  place(); tip.style.display = 'block';
+  try {
+    const u = await (await fetch('/api/usage?id=' + encodeURIComponent(id))).json();
+    if (tip.dataset.for !== id) return;
+    const lines = [];
+    if (el.dataset.role) lines.push(el.dataset.role, '');
+    lines.push(`Today: ${u.today.replies} ${u.today.replies === 1 ? 'reply' : 'replies'} in omniAI${u.today.errors ? ` · ${u.today.errors} failed` : ''}`);
+    if (u.last) lines.push(`Last reply: ${fmtTime(u.last)}`);
+    const until = u.limitUntil || (limitedUntil[id] > Date.now() ? limitedUntil[id] : null);
+    lines.push(until ? `⏳ Usage limit reached. Expected back at ${fmtTime(until)} (in ${fmtLeft(until - Date.now())}).` : u.limitAt ? `Last usage limit: ${fmtTime(u.limitAt)}. Working now.` : 'No usage limit hit recently.');
+    if (u.vendor) lines.push('', u.vendor);
+    else if (baseOf(id) !== 'ollama') lines.push('', `${label(id)}’s app doesn’t report how much is left. See it on the company’s site: 💳 Get more usage.`);
+    tip.innerHTML = '<b></b><div></div>'; tip.querySelector('b').textContent = label(id); tip.querySelector('div').textContent = lines.join('\n');
+    place();
+  } catch { tip.querySelector('.muted').textContent = 'Could not check usage.'; }
+}
+function hideUsage() { clearTimeout(usageTimer); $('usageTip').style.display = 'none'; $('usageTip').dataset.for = ''; }
+document.addEventListener('mouseover', (e) => {
+  const el = e.target.closest?.('.member[data-id], .card[data-id]');
+  if (!el) return;
+  if ($('usageTip').dataset.for === el.dataset.id) return;
+  clearTimeout(usageTimer);
+  $('usageTip').dataset.for = el.dataset.id;
+  usageTimer = setTimeout(() => showUsage(el, el.dataset.id), 350);
+});
+document.addEventListener('mouseout', (e) => { const el = e.target.closest?.('.member[data-id], .card[data-id]'); if (el && !el.contains(e.relatedTarget)) hideUsage(); });
 $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); } });
 $('stop').onclick = () => { stopRequested = true; $('stop').disabled = true; };
 $('newChat').onclick = () => { if (busy) return; currentId = null; saveChats(); renderChats(); renderChat(); $('input').focus(); };
@@ -1306,13 +1416,14 @@ async function loadSetup() {
   for (const id of BASE_ORDER) {
     const a = s.ais[id];
     let badge, cls;
-    if (!a.installed && !a.hasKey) { badge = 'Not installed'; cls = ''; }
-    else if (a.signedIn === true || (a.hasKey && !a.installed)) { badge = '✓ Connected'; cls = 'ok'; }
-    else if (a.signedIn === false) { badge = 'Needs sign-in'; cls = 'warn'; }
     if (a.retired) { badge = 'Moved to Antigravity'; cls = 'warn'; }
+    else if (!a.installed && !a.hasKey) { badge = 'Not installed'; cls = ''; }
+    else if (a.signedIn === true || (a.hasKey && !a.installed)) { badge = '✓ Connected'; cls = 'ok'; }
+    else if (a.signedIn === false) { badge = id === 'ollama' ? 'Needs a model' : 'Needs sign-in'; cls = 'warn'; }
     else { badge = 'Installed'; cls = 'warn'; }
     const card = document.createElement('div');
     card.className = 'card';
+    if (a.installed || a.hasKey) card.dataset.id = id;
     card.innerHTML = `<div class="name">${avatar(id)}<span class="lbl"></span></div><span class="badge ${cls}"></span><div class="actions"></div><div class="msgline"></div>`;
     card.querySelector('.name .lbl').textContent = a.label;
     card.querySelector('.badge').textContent = badge;
@@ -1331,6 +1442,7 @@ async function loadSetup() {
       actions.appendChild(b);
     };
     if (!a.installed) btn('Install', 'install', true);
+    else if (a.signInLabel) btn(a.signedIn === true ? (id === 'ollama' ? 'Get another model' : a.signInLabel) : a.signInLabel, 'login', a.signedIn !== true);
     else {
       btn(a.signedIn === true ? 'Sign in again' : 'Sign in', 'login', a.signedIn !== true);
       if (a.canSignOut && a.signedIn !== false) btn('Sign out', 'logout');
@@ -1338,7 +1450,10 @@ async function loadSetup() {
     if (a.retired) msg.textContent = 'Google stopped the Gemini app for personal Google accounts. Connect Antigravity below instead: it has the Gemini models, including Gemini Neon (choose it with the model button under Antigravity). Then set Gemini to ✕ Off.';
     else if (id === 'gemini') msg.textContent = 'Personal Google accounts: Google now offers Gemini (including Gemini Neon) through Antigravity, below. Work or school Google Cloud accounts can still use this.';
     else if (a.needsMuseCommand) msg.innerHTML = 'Installed. One more step: add <code>MUSE_CLI_COMMAND=…</code> to omniAI’s settings file (see START-HERE).';
-    else if ((id === 'muse' || id === 'antigravity') && a.installed && a.signedIn == null) msg.textContent = `omniAI can’t check ${a.label}’s sign-in yet. If it replies with an error, click Sign in.`;
+    else if (id === 'ollama') msg.textContent = a.signedIn === true ? 'Free: runs on this computer, no account and no usage limits. Pick the model with the model button under Ollama. It can chat and review, but not edit project files.' : 'Free: runs AI models on this computer. No account, no usage limits, no payment. Needs a fairly recent PC (8 GB of memory or more).';
+    else if (id === 'claude' && a.signedIn !== true) msg.textContent = 'Claude’s app needs a paid Claude plan (Pro or Max) to sign in. For free AIs use Antigravity (free with a Google account) or Ollama below.';
+    else if (id === 'antigravity') msg.textContent = 'Free with a personal Google account (with daily limits), including Gemini models.' + (a.signedIn == null && a.installed ? ' omniAI can’t check its sign-in yet: if it replies with an error, click Sign in.' : '');
+    else if (id === 'muse' && a.installed && a.signedIn == null) msg.textContent = `omniAI can’t check ${a.label}’s sign-in yet. If it replies with an error, click Sign in.`;
     $('cards').appendChild(card);
   }
   renderAccounts(s);
@@ -1371,8 +1486,25 @@ function renderTools(tools) {
       actions.appendChild(b);
     };
     if (!t.installed) btn(t.installUrl ? 'Get it' : 'Install', 'install', true);
+    if (id === 'blender' || id === 'unreal') {
+      const pick = document.createElement('button'); pick.type = 'button';
+      pick.textContent = t.installed ? '📁 Change location' : '📁 I have it: choose where';
+      pick.onclick = async () => {
+        msg.textContent = 'Choose the folder in the window that opened…';
+        let r = await post('/api/tools/path', { id, browse: true }).catch((e) => ({ error: e.message }));
+        if (r.cancelled || (r.error && !r.path)) {
+          const typed = prompt(`Paste the full path of your ${t.label} folder${id === 'unreal' ? ' (for example C:\\Program Files\\Epic Games\\UE_5.5)' : ' (for example C:\\Program Files\\Blender Foundation\\Blender 4.4)'}:`, r.error ? '' : '');
+          if (!typed) { msg.textContent = r.error || ''; return; }
+          r = await post('/api/tools/path', { id, path: typed }).catch((e) => ({ error: e.message }));
+        }
+        if (r.error) msg.textContent = r.error;
+        else { msg.textContent = `✓ Found ${t.label} at ${r.path}. The AIs can use it now.`; setTimeout(loadSetup, 1200); }
+      };
+      actions.appendChild(pick);
+    }
     else if (t.canSignIn) { btn(t.signedIn === true ? 'Sign in again' : 'Sign in', 'login', t.signedIn !== true); if (t.signedIn === true) btn('Sign out', 'logout'); }
-    if (id === 'unreal' && !t.installed) msg.textContent = 'Free from Epic Games. Install Unreal Engine 5 with the Epic Games Launcher, then click "Check again".';
+    if (id === 'unreal' && !t.installed) msg.textContent = 'Already installed? Click "📁 I have it: choose where" and pick the engine folder (like UE_5.5). Otherwise get it free from Epic Games, then click "Check again".';
+    if (id === 'blender' && !t.installed) msg.textContent = 'Already installed? Click "📁 I have it: choose where" and pick the Blender folder.';
     if (id === 'meshy' && t.signedIn === true) msg.textContent = 'Models use your Meshy credits. Set the most a model may cost in ⚙️ Settings.';
     box.appendChild(card);
   }
