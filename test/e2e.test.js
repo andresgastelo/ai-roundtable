@@ -15,6 +15,8 @@ let server, browser, page;
 const calls = [];
 let failNext = null;
 let reviews = 0;
+let passDiscuss = false; // discussion replies say PASS
+let signInFail = null; // that AI answers "not signed in"
 let limitNext = null; // { provider, ms }: that AI answers "usage limit" once
 
 test.before(async () => {
@@ -36,6 +38,8 @@ test.before(async () => {
       return route.fulfill({ status: 429, json: { error: 'You hit your usage limit.', limit: true, retryAt: Date.now() + ms } });
     }
     if (failNext === body.provider) { failNext = null; return route.fulfill({ status: 502, json: { error: 'temporary failure' } }); }
+    if (signInFail === body.provider) return route.fulfill({ status: 502, json: { error: 'muse-code is not signed in. Open 🔌 Connect AIs and click Sign in.' } });
+    if (passDiscuss && body.message.startsWith('(No new message')) return route.fulfill({ json: { text: 'PASS' } });
     let text = body.message.startsWith('(Combine') ? `**Final** from ${body.provider}` : `${body.provider} says <b>hi</b> **bold**`;
     if (body.message.startsWith('TEAM PROJECT · PLANNING')) text = 'Plan in TEAM.md.\n```json\n{"tasks":[{"who":"claude","task":"Game loop"},{"who":"gemini","task":"Graphics"}]}\n```';
     if (body.message.startsWith('TEAM PROJECT · REVIEW')) text = reviews++ === 0 ? '1. The score never resets' : 'LGTM';
@@ -403,4 +407,45 @@ test('a PDF goes to the AIs that can open it; the others listen. 🤖 Agents set
   assert.match(await page.locator('#log').innerText(), /PDF: .*Claude.*Gemini.* can read it; ChatGPT listens this turn/i);
   assert.ok(await page.locator('#chatFiles').isVisible());
   await page.selectOption('#agentic', 'off');
+});
+
+test('discussion ends early when every AI passes; your name and the pinned brief go to every AI; live status dots', { skip }, async () => {
+  await page.click('#newChat');
+  for (const id of ['claude', 'chatgpt', 'gemini']) await role(id, 'reply');
+  await page.selectOption('#rounds', '3');
+  await page.click('#briefBtn');
+  await page.fill('#briefText', 'Repo: andresgastelo/omniai-sandbox');
+  await page.click('#briefSave');
+  assert.match(await page.locator('#briefBtn').innerText(), /✓/);
+  await page.evaluate(() => { settings.userName = 'Percy'; });
+  passDiscuss = true;
+  await say('Plan the task');
+  passDiscuss = false;
+  const discuss = calls.filter((c) => c.message.startsWith('(No new message'));
+  assert.strictEqual(discuss.length, 3, 'only one discussion round (3 AIs), not three');
+  assert.match(await page.locator('#log').innerText(), /discussion ended early/);
+  assert.ok(calls.every((c) => c.brief === 'Repo: andresgastelo/omniai-sandbox' && c.userName === 'Percy'));
+  assert.strictEqual(await page.locator('.member[data-id=claude]').getAttribute('data-live'), 'done');
+  assert.match(await page.locator('.msg.user .sender').last().innerText(), /Percy/);
+  await page.evaluate(() => { settings.userName = ''; });
+});
+
+test('an AI that is not signed in sits out the rest of the turn instead of failing every round', { skip }, async () => {
+  await page.click('#newChat');
+  await page.selectOption('#rounds', '2');
+  signInFail = 'gemini';
+  const answer = setInterval(() => page.click('.waiting .tools button:has-text("Continue")', { timeout: 50 }).catch(() => {}), 100);
+  await say('Hello team');
+  clearInterval(answer); signInFail = null;
+  const gem = calls.filter((c) => c.provider === 'gemini');
+  assert.strictEqual(gem.length, 1, 'gemini asked once, not once per round');
+  assert.strictEqual(await page.locator('.member[data-id=gemini]').getAttribute('data-live'), 'error');
+  await page.selectOption('#rounds', '0');
+});
+
+test('Projects shows the GitHub connection and a Sign in to GitHub button', { skip }, async () => {
+  await page.click('#projectsBtn');
+  await page.waitForFunction(() => !/Checking/.test(document.querySelector('#ghState').textContent));
+  assert.match(await page.locator('#ghState').innerText(), /GitHub/);
+  await page.click('#projClose');
 });

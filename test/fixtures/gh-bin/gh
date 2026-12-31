@@ -1,0 +1,20 @@
+#!/bin/sh
+# Stand-in for the GitHub app. Signed in when $HOME/gh-signed-in exists (its content is the account name).
+if [ "$1" = "api" ] && [ "$2" = "user" ]; then
+  if [ -f "$HOME/gh-signed-in" ]; then cat "$HOME/gh-signed-in"; exit 0; fi
+  echo "gh: To get started with GitHub CLI, please run: gh auth login" >&2; exit 4
+fi
+if [ "$1" = "repo" ] && [ "$2" = "clone" ]; then
+  echo "GraphQL: Could not resolve to a Repository with the name '$3'. (repository)" >&2; if [ "$1" = "repo" ] && [ "$2" = "create" ]; then
+  echo "$@" > "$HOME/gh-created"
+  case "$3" in */taken) echo "GraphQL: Name already exists on this account (createRepository)" >&2; exit 1;; esac
+  exit 0
+fi
+exit 1
+fi
+if [ "$1" = "repo" ] && [ "$2" = "create" ]; then
+  echo "$@" > "$HOME/gh-created"
+  case "$3" in */taken) echo "GraphQL: Name already exists on this account (createRepository)" >&2; exit 1;; esac
+  exit 0
+fi
+exit 1

@@ -15,7 +15,7 @@ const { runSafe, resolveCommand } = require('./process.js');
 let cfg = { dataDir: () => path.join(os.homedir(), '.omniAI'), projectsDir: () => path.join(os.homedir(), 'omniAI Projects'), log: () => {} };
 function init(options) { cfg = { ...cfg, ...options }; cache = null; }
 
-class TaskError extends Error {}
+class TaskError extends Error { constructor(message, extra) { super(message); Object.assign(this, extra || {}); } }
 const PHASES = ['plan', 'implement', 'review', 'ship'];
 const ID = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const newId = (prefix) => `${prefix}-${crypto.randomBytes(4).toString('hex')}`;
@@ -106,10 +106,40 @@ async function cloneProject(spec) {
   let r;
   if (resolveCommand('gh') && /github\.com/.test(url)) r = await runSafe('gh', ['repo', 'clone', url, dir], { timeoutMs: 15 * 60000, label: 'gh' }).catch((e) => ({ code: -1, err: e.message, out: '' }));
   if (!r || r.code !== 0) r = await git(base, ['clone', url, dir], { timeoutMs: 15 * 60000 });
-  if (r.code !== 0) throw new TaskError(/not found|could not read Username|Authentication|403/i.test(r.err + r.out)
-    ? 'GitHub did not let omniAI download it. For a private project, sign in once with the GitHub app: run "gh auth login" in a terminal.'
-    : `Download failed: ${(r.err || r.out).trim().split('\n').pop().slice(0, 200)}`);
+  if (r.code !== 0) {
+    const text = r.err + r.out;
+    if (/github\.com/.test(url) && /not found|could not read (Username|from remote)|access rights|Authentication|403|denied|terminal prompts disabled|does not appear to be a git repository/i.test(text)) {
+      throw new TaskError(await whyGithubRefused(url), { github: true });
+    }
+    throw new TaskError(`Download failed: ${text.trim().split('\n').pop().slice(0, 200)}`);
+  }
   return addLocalProject(dir, name);
+}
+
+// A new app: make a new (private) GitHub project with your own GitHub account, then add it like any other project.
+async function createGithubProject(name, { isPublic = false } = {}) {
+  name = String(name || '').trim();
+  if (!/^[\w.-]{1,100}$/.test(name) || /^\.+$/.test(name)) throw new TaskError('Give the new app a name with letters, numbers, - or _ (like my-new-app).');
+  const gh = await githubStatus();
+  if (!gh.signedIn) throw new TaskError(gh.installed ? 'Sign in to GitHub first (the button above), then try again.' : 'Connect GitHub first: click "Sign in to GitHub" above.', { github: true });
+  const r = await runSafe('gh', ['repo', 'create', `${gh.user}/${name}`, isPublic ? '--public' : '--private', '--add-readme', '--description', 'Made with omniAI'], { timeoutMs: 120000, label: 'gh' });
+  if (r.code !== 0) throw new TaskError(/already exists/i.test(r.err + r.out) ? `You already have a GitHub project called ${name}. Use ⬇ Get from GitHub with ${gh.user}/${name}, or pick another name.` : `GitHub could not make it: ${(r.err || r.out).trim().split('\n').pop().slice(0, 200)}`);
+  return cloneProject(`${gh.user}/${name}`);
+}
+
+// GitHub: is the GitHub app (gh) installed, and is it signed in? (Uses your own GitHub account; omniAI never sees a password.)
+async function githubStatus() {
+  if (!resolveCommand('gh')) return { installed: false, signedIn: false, user: '' };
+  const r = await runSafe('gh', ['api', 'user', '--jq', '.login'], { timeoutMs: 20000, label: 'gh' }).catch(() => ({ code: -1, out: '' }));
+  return { installed: true, signedIn: r.code === 0 && !!r.out.trim(), user: r.code === 0 ? r.out.trim().slice(0, 60) : '' };
+}
+// Say which of the three it is: no GitHub app, not signed in, or a project this account cannot see.
+async function whyGithubRefused(url) {
+  const gh = await githubStatus();
+  if (!gh.installed) return 'This project is private (or does not exist). To get private projects, connect GitHub: click "Sign in to GitHub" above. It installs the GitHub app if needed and opens github.com in your browser.';
+  if (!gh.signedIn) return 'You are not signed in to GitHub yet, so omniAI cannot download private projects. Click "Sign in to GitHub" above, finish in your browser, then try again.';
+  const m = url.match(/github\.com[/:]([\w.-]+)\/([\w.-]+?)(\.git)?\/?$/);
+  return `GitHub says ${m ? m[1] + '/' + m[2] : 'this project'} does not exist or your account (${gh.user}) has no access to it. Check the spelling, or ask its owner to add ${gh.user} as a collaborator.`;
 }
 function removeProject(id) {
   const c = load();
@@ -340,7 +370,7 @@ async function fileContext(id, request, budget = 60000) {
 }
 
 module.exports = {
-  init, TaskError, PHASES, listProjects, getProject, addLocalProject, cloneProject, removeProject,
+  init, TaskError, PHASES, githubStatus, createGithubProject, listProjects, getProject, addLocalProject, cloneProject, removeProject,
   createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,
   checkpoint, restore, squashForReview, addReview, status, diff, runTests, readLog, testSummary,
   extractDiff, proposePatch, applyPatch, fileContext, aiEnv, git, gitOk, head, isDirty, update, invalidate, OMNI, ID,

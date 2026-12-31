@@ -1,0 +1,58 @@
+# omniAI — what the app does (feature list)
+
+The list of everything omniAI is supposed to do, for testers (people or AIs), for the AIs in the chat, and for whoever improves the app next.
+If you test omniAI, go through each line and mark it ✓ works / ✗ broken / ⚠ blocked (and why).
+
+## 1. Connecting AIs (🔌 Connect AIs)
+- 1.1 Uses your own accounts through each company's official app. No API keys needed (keys are optional).
+- 1.2 ChatGPT (Codex app), Claude (Claude Code: needs a paid Claude plan), Gemini, Antigravity (Google), Muse (Meta: needs a Meta Model API plan), Ollama (free, runs on your PC).
+- 1.3 Each card shows: Not installed / Needs sign-in / ✓ Connected / ✓ Runs through Antigravity (Gemini on personal Google accounts). Buttons: Install, Sign in, Sign out.
+- 1.4 Apps installed while omniAI is open are found without restarting (Windows PATH re-read).
+- 1.5 Several accounts of the same AI (e.g. "Claude (Brother)"), each signed in separately.
+- 1.6 Capability badge per AI: 🛠 Native Tools (edits files itself) or 📝 Chat-Diff Fallback (sends a patch). 🧪 Test workspace access proves it.
+- 1.7 Creative tools: Meshy (3D models, with a credit cap), Blender and Unreal Engine (found automatically; "📁 I have it: choose where" if not).
+
+## 2. The group chat
+- 2.1 All AIs see each other's replies. Roles per AI: 💬 Replies, 👂 Listens, 🔍 Reviews, ✕ Off.
+- 2.2 Speaking order: drag the AIs at the top (or Alt+←/→); the number badge shows who speaks when. Saved per chat.
+- 2.3 One after another, or all at once (faster).
+- 2.4 Discussion rounds (0–3). **Ends early when every AI answers PASS** (nothing new to add).
+- 2.5 ★ Last one sums up: the last AI writes one combined answer.
+- 2.6 @mentions: ask just one AI (even one that is listening).
+- 2.7 Live status on each AI: pulsing = answering, green = done, red = error. Live progress text while it works.
+- 2.8 ■ Stop ends the AI's app and everything it started.
+- 2.9 When an AI fails: ↻ Retry or → Continue without it. An AI that is not signed in sits out the rest of that turn.
+- 2.10 Usage-limit pause: waits and resumes by itself, or another AI takes over; "buy more" opens the company's own page.
+- 2.11 Hover an AI: today's replies, last reply, limit, and the company's own usage text if it has one.
+- 2.12 📌 Pinned brief per chat: key facts every AI sees on every turn, even in very long chats.
+- 2.13 Your name (⚙️ Settings): the AIs see your messages as coming from you by name.
+- 2.14 The AIs are told which omniAI version they run in, its features, and what they may do this turn, so they can tell you which feature to turn on.
+- 2.15 Saved chats in the sidebar; ⬇️ Export chat as Markdown; Combine answers.
+- 2.16 Per-AI model and thinking level (model button under each AI), e.g. Gemini Neon in both Gemini and Antigravity.
+
+## 3. Files
+- 3.1 📎 Attach, paste or drop files (up to 8, 20 MB each). Big pictures are shrunk.
+- 3.2 Word, Excel, PowerPoint and OpenDocument text is read by omniAI so every AI can read it.
+- 3.3 Pictures, PDFs, audio and video go to the AIs whose apps can open them; the others listen that turn; the chat says who could read what.
+
+## 4. Agents and Work mode
+- 4.1 🤖 Agents: Off / Research and make files / Also run code. The AIs work in the chat's own folder (📂 Chat files).
+- 4.2 🛠 Work mode: the AIs edit your project folder, taking turns; each AI commits under its own name (optional push).
+- 4.3 🚀 Build as a team: plan → tasks per AI → build → review and fix rounds.
+
+## 5. GitHub and Projects (📁 Projects)
+- 5.1 GitHub status: "✓ GitHub connected as <you>", or 🔑 Sign in to GitHub (installs the GitHub app if needed; you sign in on github.com; omniAI never sees your password).
+- 5.2 ✨ New app on GitHub: makes a new private repository with your account and adds it as a project.
+- 5.3 ⬇ Get from GitHub (owner/name) or add a local git folder. Clear errors: not signed in / no access / does not exist.
+- 5.4 Tasks: each task gets its own branch and copy (worktree) from the latest base; your folder is never changed.
+- 5.5 Plan → Implement → Review → Ship. One implementer (any AI: ChatGPT, Gemini, Antigravity, …); swapping revokes the old one at once.
+- 5.6 Reviewers are read-only and review the exact candidate commit.
+- 5.7 Checkpoints before/after each implementer turn; ⏪ Restore; squash into one commit for review.
+- 5.8 ▶ Run tests: omniAI runs them; full log kept; AIs get the tail.
+- 5.9 AIs without file tools send a diff; omniAI checks it; you click Apply.
+- 5.10 🚀 Push / Open PR: shows repo, base, branch and commit; you approve that exact commit; secret scan; exact push (never forced); one pull request (reused on retry). The AIs can never push.
+
+## 6. App
+- 6.1 Double-click program for Windows / Mac / Linux. Click the version number → ⬆ Update now.
+- 6.2 🧬 Improve omniAI: the AIs can work on omniAI's own code.
+- 6.3 ⚙️ Settings: team instructions, your name, Work mode folder, permissions, git options, combine author; Copy diagnostics.

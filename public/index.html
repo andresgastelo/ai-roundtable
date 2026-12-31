@@ -53,6 +53,12 @@
   .teamlabel { font-size:12px; color:var(--muted); margin-right:4px; }
   .member { display:flex; align-items:center; gap:8px; padding:4px 4px 4px 6px; background:var(--panel); border:1px solid var(--line); border-radius:14px; transition:opacity .2s, border-color .2s; }
   .member.listen { border-style:dashed; }
+  .member .live { position:absolute; right:-3px; bottom:-3px; width:11px; height:11px; border-radius:50%; border:2px solid var(--panel); display:none; }
+  .member[data-live="thinking"] .live { display:block; background:var(--accent2); animation:livepulse 1s ease-in-out infinite; }
+  .member[data-live="done"] .live { display:block; background:#3fb950; }
+  .member[data-live="error"] .live { display:block; background:#f85149; }
+  @keyframes livepulse { 50% { opacity:.3; } }
+  .msg.user .sender { font-size:11px; opacity:.7; margin-bottom:2px; }
   .member[draggable=true] { cursor:grab; }
   .member.dragging { opacity:.35; }
   .member.drop-before { box-shadow:-3px 0 0 var(--accent2); } .member.drop-after { box-shadow:3px 0 0 var(--accent2); }
@@ -276,6 +282,7 @@
           <option value="run">Also run code</option>
         </select>
       </label>
+      <button type="button" id="briefBtn" class="ghost small" title="Key facts every AI sees on every turn, even in very long chats (goals, repo links, decisions)">📌 Brief</button>
       <button type="button" id="chatFiles" class="ghost small" style="display:none" title="Open the folder with the files the AIs made in this chat">📂 Chat files</button>
       <label title="On the last round, the last AI in the speaking order sums up the discussion into one answer">
         <input type="checkbox" id="consolidate"> ★ Last one sums up
@@ -392,6 +399,15 @@
       <input id="projRepo" placeholder="Or from GitHub: owner/name, e.g. andresgastelo/omniai-sandbox" style="flex:2; min-width:220px">
       <button type="button" id="projClone">⬇ Get from GitHub</button>
     </div>
+    <div class="row" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px">
+      <input id="projNew" placeholder="Or make a new app: name, e.g. my-recipe-app" style="flex:2; min-width:220px">
+      <button type="button" id="projNewBtn">✨ New app on GitHub</button>
+    </div>
+    <div class="row" id="ghRow" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px">
+      <span class="small" id="ghState">Checking GitHub…</span>
+      <button type="button" id="ghLogin" class="small" style="display:none">🔑 Sign in to GitHub</button>
+      <button type="button" id="ghRecheck" class="ghost small" style="display:none">↻ I signed in</button>
+    </div>
     <div class="help" id="projMsg"></div>
   </div>
   <div class="projlist" id="projList"></div>
@@ -421,8 +437,20 @@
   <div class="dlgfoot"><button id="gitClose" class="primary" type="button">Close</button></div>
 </dialog>
 
+<dialog id="briefDlg">
+  <h2>📌 Pinned brief for this chat</h2>
+  <p class="sub">Every AI sees this on every turn, even when older messages are too old to send. Put the goal, links, decisions and who does what.</p>
+  <textarea id="briefText" maxlength="4000" style="width:100%; min-height:180px" placeholder="Goal: …&#10;Repo: owner/name, branch …&#10;Decided: …&#10;Implementer: … Reviewers: …"></textarea>
+  <div class="dlgfoot"><span class="small muted" id="briefCount"></span><span><button id="briefCancel" type="button">Cancel</button> <button id="briefSave" class="primary" type="button">Save</button></span></div>
+</dialog>
+
 <dialog id="settings">
   <h2>⚙️ Settings</h2>
+  <div class="field">
+    <label for="userName">Your name</label>
+    <div class="help">The AIs see your messages as coming from this name (handy when several people use omniAI).</div>
+    <input id="userName" maxlength="40" placeholder="e.g. Percy">
+  </div>
   <div class="field">
     <label for="instructions">Instructions for the whole team</label>
     <div class="help">Every AI follows these in every chat. For example: "Answer in Spanish", "Keep it short", or what your project is about.</div>
@@ -484,7 +512,7 @@ const BASE_ORDER = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse', 'ollam
 const DEFAULT_SPEAKING = ['chatgpt', 'gemini', 'antigravity', 'claude', 'muse', 'ollama'];
 let ORDER = BASE_ORDER.slice(); // main AIs, each followed by its extra accounts (e.g. claude:brother)
 const SHORT = { claude: 'Cl', chatgpt: 'GPT', gemini: 'Ge', antigravity: 'AG', muse: 'Mu', ollama: 'Ol' };
-const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, say so in one line.)";
+const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, reply with just the word PASS.)";
 const CONSOLIDATE = "(Final step of the discussion, requested by the user: you speak last, so sum up. Write the single best answer to the user's latest question using everything said above: keep what is right, fix what is wrong, and end with one short line on any remaining disagreement.)";
 const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong, and finish with a short note on any points where the assistants disagreed and which view you think is right.)";
 const ROLES = [
@@ -517,6 +545,8 @@ let roles = load('omniai-roles', null) || (() => { // migrate v0.2 checkbox choi
   return on ? Object.fromEntries(BASE_ORDER.map((id) => [id, on.includes(id) ? 'reply' : 'off'])) : {};
 })();
 const roleOf = (id) => roles[id] || 'reply';
+const signInSkip = new Set(); // AIs that failed to sign in during the current turn
+let pendingBrief = ''; // a brief written before the chat's first message
 const settings = Object.assign({ instructions: '', combiner: '', workdir: '', access: 'edit', tools: { meshy: true, blender: true, unreal: true, meshyCredits: 30 } }, load('omniai-settings', {}));
 let toolsAvail = {}; // what is installed on this computer (from /api/tools)
 const workdir = () => ($('work').checked ? settings.workdir : '');
@@ -552,6 +582,7 @@ function moveMember(id, targetId, after) {
 // Room settings: number of discussion rounds and "last one sums up" belong to the chat too.
 function applyRoom() {
   const c = current();
+  paintBrief();
   $('rounds').value = String(c?.rounds ?? settings.rounds ?? 1);
   $('consolidate').checked = !!(c?.consolidate ?? settings.consolidate);
   $('agentic').value = c?.agentic ?? settings.agentic ?? 'off';
@@ -579,6 +610,8 @@ function renderTeam() {
     m.dataset.id = id;
     m.innerHTML = `${avatar(id)}<div><div class="nm"></div><div class="st"></div></div>`;
     m.querySelector('.nm').textContent = p.label;
+    const live = document.createElement('span'); live.className = 'live'; m.querySelector('.avatar').appendChild(live);
+    if (liveState[id]) m.dataset.live = liveState[id];
     if (p.configured) {
       const pos = present().indexOf(id);
       if (pos >= 0) { const n = document.createElement('span'); n.className = 'pos'; n.textContent = pos + 1; n.title = `Speaks ${['first', 'second', 'third'][pos] || '#' + (pos + 1)}`; m.querySelector('.avatar').appendChild(n); }
@@ -707,6 +740,7 @@ function header(r, round) {
   d.className = 'msg user';
   d.innerHTML = '<div class="bubble"><div class="body"></div></div>';
   d.querySelector('.body').textContent = round.user;
+  if (round.by) { const n = document.createElement('div'); n.className = 'sender'; n.textContent = round.by; d.querySelector('.bubble').prepend(n); }
   if (round.files?.length) {
     const t = document.createElement('div'); t.className = 'thumbs';
     round.files.forEach((name, i) => {
@@ -830,6 +864,21 @@ function watchTurn(turnId, b) {
   return () => { alive = false; };
 }
 async function ask(id, message, prior, sameRoundReplies, roundWorkdir = '', access = 'edit', files = [], b = null) {
+  setLive(id, 'thinking');
+  try { const text = await askInner(id, message, prior, sameRoundReplies, roundWorkdir, access, files, b); setLive(id, 'done'); return text; }
+  catch (e) { setLive(id, e.limit ? '' : 'error'); throw e; }
+}
+// Live status on the team bar: thinking (pulsing), done (green), error (red).
+const liveState = {};
+function setLive(id, st) {
+  liveState[id] = st;
+  const m = document.querySelector(`.member[data-id="${CSS.escape(id)}"]`);
+  if (!m) return;
+  if (st) m.dataset.live = st; else delete m.dataset.live;
+  const words = { thinking: 'answering now…', done: 'done', error: 'had an error' };
+  m.querySelector('.live')?.setAttribute('title', `${label(id)}: ${words[st] || ''}`);
+}
+async function askInner(id, message, prior, sameRoundReplies, roundWorkdir = '', access = 'edit', files = [], b = null) {
   const turnId = newTurnId();
   activeTurns.add(turnId);
   const unwatch = watchTurn(turnId, b);
@@ -839,7 +888,7 @@ async function ask(id, message, prior, sameRoundReplies, roundWorkdir = '', acce
   res = await fetch(taskId ? '/api/task/turn' : '/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ provider: id, turnId, taskId, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
+    body: JSON.stringify({ provider: id, turnId, taskId, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, brief: current()?.brief || '', userName: settings.userName || '', workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
   });
   } finally { activeTurns.delete(turnId); unwatch(); }
   const j = await res.json();
@@ -989,7 +1038,7 @@ async function paintHistory(g) {
 async function playRound(message, ids, kind, extra = {}) {
   let chat = current();
   if (!chat) {
-    chat = { id: 'c' + Date.now(), title: omni.chatTitle(message), created: Date.now(), history: [], order: roomOrder().slice(), rounds: Number($('rounds').value), consolidate: $('consolidate').checked, agentic: $('agentic').value };
+    chat = { id: 'c' + Date.now(), title: omni.chatTitle(message), created: Date.now(), history: [], order: roomOrder().slice(), rounds: Number($('rounds').value), consolidate: $('consolidate').checked, agentic: $('agentic').value, ...(pendingBrief ? { brief: pendingBrief } : {}) }; pendingBrief = '';
     chats.push(chat); currentId = chat.id; saveChats(); renderChats(); paintAgentic();
   }
   if (!chat.history.length) $('log').innerHTML = '';
@@ -1000,6 +1049,7 @@ async function playRound(message, ids, kind, extra = {}) {
   const mode = kind === 'combine' || wd ? 'roundrobin' : $('mode').value;
   const { workdir: _w, access: _a, files = [], ...rest } = extra;
   const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids.slice(), ...(wd ? { workdir: wd, access } : {}), ...rest };
+  if (kind === 'user' && settings.userName) round.by = settings.userName;
   if (files.length) { round.files = files.map((f) => f.name); round.thumbs = files.map((f) => f.thumb || ''); }
   if (!wd && kind === 'user' && $('agentic').value !== 'off') round.agentic = $('agentic').value;
   chat.history.push(round);
@@ -1027,6 +1077,7 @@ async function playRound(message, ids, kind, extra = {}) {
     } catch (e) {
       round.replies[id] = null;
       round.errors[id] = e.message;
+      if (/not signed in|needs? (to )?sign[ -]?in|log ?in required|missing .*credentials|run \S+ login/i.test(e.message)) signInSkip.add(id);
       b._retry = () => { if (!busy) runTurn(() => run(id, b)); };
       setBody(b, null, { error: e.message, onRetry: b._retry });
     }
@@ -1105,6 +1156,8 @@ function mentionNames() {
 
 async function sendMessage(msg, files = []) {
   if (!connected().length) return $('connect').click();
+  for (const k in liveState) setLive(k, '');
+  signInSkip.clear();
   const mentioned = omni.parseMentions(msg, mentionNames()).filter((id) => connected().includes(id));
   const offMentioned = mentioned.filter((id) => roleOf(id) === 'off');
   if (offMentioned.length) alert(`${offMentioned.map(label).join(', ')} ${offMentioned.length > 1 ? 'are' : 'is'} Off. Set ${offMentioned.length > 1 ? 'them' : 'it'} to 💬 or 👂 at the top to include ${offMentioned.length > 1 ? 'them' : 'it'}.`);
@@ -1143,9 +1196,17 @@ async function sendMessage(msg, files = []) {
   await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}) });
   if (ids.length > 1 && taskState?.task.phase !== 'implement') {
     // Each round takes the speaking order as it is when the round starts (drag during a round = applies next round).
-    for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) await playRound(DISCUSS, ordered(ids), 'discuss');
+    for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) {
+      // An AI that is not signed in sits out the rest of this turn (one clear error, not one per round).
+      const talking = ordered(ids).filter((x) => !signInSkip.has(x));
+      if (talking.length < 2) break;
+      const d = await playRound(DISCUSS, talking, 'discuss');
+      // Everyone passed: further rounds would only repeat "nothing to add", so the discussion ends here.
+      const said = Object.values(d.replies).filter((x) => typeof x === 'string');
+      if (said.length && said.every(omni.isPass)) { if (i + 1 < Number($('rounds').value)) { const n = '✓ Everyone passed, so the discussion ended early.'; (d.notes ||= []).push(n); divider($('log').lastElementChild, n); saveChats(); } break; }
+    }
     if ($('consolidate').checked && !stopRequested) {
-      const last = ordered(ids).filter((id) => connected().includes(id)).at(-1);
+      const last = ordered(ids).filter((id) => connected().includes(id) && !signInSkip.has(id)).at(-1);
       if (last) await playRound(CONSOLIDATE, [last], 'consolidate');
     }
   }
@@ -1565,11 +1626,28 @@ async function showTaskDiff() {
 $('diffClose').onclick = () => $('diffDlg').close();
 
 // Projects dialog
-async function openProjects() { $('projMsg').textContent = ''; await paintProjects(); $('projDlg').showModal(); }
+async function openProjects() { $('projMsg').textContent = ''; paintGithub(); await paintProjects(); $('projDlg').showModal(); }
+// GitHub connection: needed for private projects and for Push / Open PR. Sign-in happens on github.com with your own account.
+async function paintGithub() {
+  let g = { installed: false, signedIn: false };
+  try { g = await (await fetch('/api/github')).json(); } catch {}
+  $('ghState').textContent = g.signedIn ? `✓ GitHub connected as ${g.user}` : g.installed ? '⚠ GitHub: not signed in (needed for private projects and pull requests)' : '⚠ GitHub app not installed (needed for private projects and pull requests)';
+  $('ghLogin').style.display = g.signedIn ? 'none' : '';
+  $('ghRecheck').style.display = 'none';
+  return g;
+}
+$('ghLogin').onclick = async () => {
+  const r = await post('/api/github/login', {}).catch((e) => ({ error: e.message }));
+  if (r.url) { window.open(r.url, '_blank'); $('projMsg').textContent = 'Install the GitHub app from that page, then click ↻ I signed in.'; }
+  else if (r.opened) $('projMsg').textContent = 'A window opened. Press Enter there; your browser opens github.com: type the code it shows, approve, then click ↻ I signed in.';
+  else $('projMsg').textContent = r.error || ('Could not open a window. Run this in a terminal: ' + (r.command || 'gh auth login --web'));
+  $('ghRecheck').style.display = '';
+};
+$('ghRecheck').onclick = async () => { const g = await paintGithub(); $('projMsg').textContent = g.signedIn ? '✓ Signed in. Now click ⬇ Get from GitHub.' : 'Not signed in yet. Finish in the window and browser, then try again.'; if (!g.signedIn) $('ghRecheck').style.display = ''; };
 async function paintProjects() {
   const { projects, tasks } = await (await fetch('/api/projects')).json();
   const box = $('projList'); box.innerHTML = '';
-  if (!projects.length) box.innerHTML = '<p class="sub">No projects yet. Add a folder or get one from GitHub above. For a first try, use <code>andresgastelo/omniai-sandbox</code>.</p>';
+  if (!projects.length) box.innerHTML = '<p class="sub">No projects yet. Add a folder or get one from GitHub above. For a first try, use your private test project <code>andresgastelo/omniai-sandbox</code> (sign in to GitHub first).</p>';
   for (const p of projects) {
     const d = document.createElement('div'); d.className = 'proj';
     d.innerHTML = `<div class="row" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap"><b></b><span class="small muted"></span><span style="flex:1"></span><input placeholder="New task, e.g. Add a dark mode" style="min-width:220px; flex:1"><button type="button" class="primary small">＋ New task</button></div><div class="tasks"></div>`;
@@ -1608,7 +1686,13 @@ $('projectsBtn').onclick = openProjects;
 $('projClose').onclick = () => $('projDlg').close();
 $('projBrowse').onclick = async () => { const r = await post('/api/pickfolder', { title: 'Choose your project folder' }).catch(() => ({})); if (r.path) $('projPath').value = r.path; };
 $('projAdd').onclick = async () => { try { await post('/api/projects/add', { path: $('projPath').value }); $('projPath').value = ''; $('projMsg').textContent = '✓ Added.'; paintProjects(); } catch (e) { $('projMsg').textContent = e.message; } };
-$('projClone').onclick = async () => { $('projMsg').textContent = 'Downloading…'; try { await post('/api/projects/clone', { repo: $('projRepo').value }); $('projRepo').value = ''; $('projMsg').textContent = '✓ Downloaded and added.'; paintProjects(); } catch (e) { $('projMsg').textContent = e.message; } };
+$('projNewBtn').onclick = async () => {
+  if (!$('projNew').value.trim()) return $('projNew').focus();
+  $('projMsg').textContent = 'Making a private GitHub project with your account…';
+  try { await post('/api/projects/new', { name: $('projNew').value.trim() }); $('projNew').value = ''; $('projMsg').textContent = '✓ Made it (private, on your GitHub). Now give your team a task below, e.g. "Build a first version of the app".'; paintProjects(); }
+  catch (e) { $('projMsg').textContent = e.message; paintGithub(); }
+};
+$('projClone').onclick = async () => { $('projMsg').textContent = 'Downloading…'; try { await post('/api/projects/clone', { repo: $('projRepo').value }); $('projRepo').value = ''; $('projMsg').textContent = '✓ Downloaded and added.'; paintProjects(); } catch (e) { $('projMsg').textContent = e.message; paintGithub(); } };
 
 // Push / Open PR dialog: shows exactly what will be pushed; you approve that; omniAI re-checks it before pushing.
 let shipShown = null;
@@ -1685,6 +1769,15 @@ document.addEventListener('mouseover', (e) => {
 });
 document.addEventListener('mouseout', (e) => { const el = e.target.closest?.('.member[data-id], .card[data-id]'); if (el && !el.contains(e.relatedTarget)) hideUsage(); });
 $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); } });
+// 📌 Pinned brief: saved with the chat; sent to every AI on every turn.
+function paintBrief() { const has = !!(current() ? current().brief : pendingBrief); $('briefBtn').textContent = has ? '📌 Brief ✓' : '📌 Brief'; }
+$('briefBtn').onclick = () => { $('briefText').value = current()?.brief || ''; $('briefCount').textContent = current() ? '' : 'Saved with the chat once you send the first message.'; $('briefDlg').showModal(); };
+$('briefCancel').onclick = () => $('briefDlg').close();
+$('briefSave').onclick = () => {
+  const v = $('briefText').value.slice(0, 4000);
+  if (current()) { current().brief = v; saveChats(); } else pendingBrief = v;
+  paintBrief(); $('briefDlg').close();
+};
 $('rounds').addEventListener('change', () => { const v = Number($('rounds').value); if (current()) { current().rounds = v; saveChats(); } settings.rounds = v; store('omniai-settings', settings); });
 function paintAgentic() {
   const v = $('agentic').value;
@@ -1712,7 +1805,7 @@ $('export').onclick = () => {
 };
 
 $('settingsBtn').onclick = () => {
-  $('instructions').value = settings.instructions;
+  $('instructions').value = settings.instructions; $('userName').value = settings.userName || '';
   $('workdir').value = settings.workdir;
   $('workAccess').value = settings.access || 'edit';
   $('useMeshy').checked = !!settings.tools.meshy; $('useBlender').checked = !!settings.tools.blender; $('useUnreal').checked = !!settings.tools.unreal;
@@ -1827,6 +1920,7 @@ $('cloneBtn').onclick = async () => {
 };
 $('closeSettings').onclick = () => {
   settings.instructions = $('instructions').value.slice(0, 4000);
+  settings.userName = $('userName').value.trim().slice(0, 40);
   settings.combiner = $('combiner').value;
   settings.workdir = $('workdir').value.trim();
   settings.access = $('workAccess').value;
@@ -1862,7 +1956,8 @@ async function loadSetup() {
   for (const id of BASE_ORDER) {
     const a = s.ais[id];
     let badge, cls;
-    if (a.retired) { badge = 'Moved to Antigravity'; cls = 'warn'; }
+    if (a.retired && a.viaAntigravity) { badge = '✓ Runs through Antigravity'; cls = 'ok'; }
+    else if (a.retired) { badge = 'Moved to Antigravity'; cls = 'warn'; }
     else if (!a.installed && !a.hasKey) { badge = 'Not installed'; cls = ''; }
     else if (a.signedIn === true || (a.hasKey && !a.installed)) { badge = '✓ Connected'; cls = 'ok'; }
     else if (a.signedIn === false) { badge = id === 'ollama' ? 'Needs a model' : 'Needs sign-in'; cls = 'warn'; }
@@ -1912,7 +2007,8 @@ async function loadSetup() {
       };
       actions.appendChild(t);
     }
-    if (a.retired) msg.textContent = 'Google stopped the Gemini app for personal Google accounts. Connect Antigravity below instead: it has the Gemini models, including Gemini Neon (choose it with the model button under Antigravity). Then set Gemini to ✕ Off.';
+    if (a.retired && a.viaAntigravity) msg.textContent = 'Google stopped the Gemini app for personal Google accounts, so omniAI answers in Gemini\'s seat through Antigravity, with your Google account. Nothing to do: Gemini keeps working. (If you don\'t want two Google AIs answering, you can set Gemini to ✕ Off at the top.)';
+    else if (a.retired) msg.textContent = 'Google stopped the Gemini app for personal Google accounts. Connect Antigravity below instead: it has the Gemini models, including Gemini Neon (choose it with the model button under Antigravity). Then set Gemini to ✕ Off.';
     else if (id === 'gemini') msg.textContent = 'Personal Google accounts: Google now offers Gemini (including Gemini Neon) through Antigravity, below. Work or school Google Cloud accounts can still use this.';
     else if (a.needsMuseCommand) msg.innerHTML = 'Installed. One more step: add <code>MUSE_CLI_COMMAND=…</code> to omniAI’s settings file (see START-HERE).';
     else if (id === 'ollama') msg.textContent = a.signedIn === true ? 'Free: runs on this computer, no account and no usage limits. Pick the model with the model button under Ollama. It can chat and review, but not edit project files.' : 'Free: runs AI models on this computer. No account, no usage limits, no payment. Needs a fairly recent PC (8 GB of memory or more).';

@@ -2,6 +2,20 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.0 — 2026-12-31
+Fixes from the first live test on Windows (Muse's report).
+- **Sign in to GitHub from omniAI** (📁 Projects): shows whether GitHub is connected; 🔑 Sign in to GitHub installs the GitHub app if needed and signs you in on github.com (your own account; omniAI never sees your password). Download errors now say which problem it is: GitHub not connected, not signed in, or a project your account can't see.
+- **✨ New app on GitHub:** type a name and omniAI makes a new private GitHub project with your account and adds it, ready for tasks.
+- **Discussion ends early** when every AI answers PASS (nothing new to add), instead of spending a minute on empty rounds.
+- **📌 Pinned brief** per chat: key facts every AI sees on every turn. When older messages are left out of a long chat, the AIs are told so.
+- **The AIs know the app they're in:** omniAI's version, its features (Agents, Work mode, Projects…) and what they may do this turn, so they point you to the right feature instead of saying "I can't".
+- **Your name** (⚙️ Settings) is shown on your messages and to the AIs, instead of "User".
+- **Live status dots** on each AI: answering, done, error.
+- **Gemini on a personal Google account:** shows "✓ Runs through Antigravity" with nothing to do, instead of telling you to turn it off.
+- **An AI that isn't signed in** (e.g. Muse) sits out the rest of the turn instead of failing every round; its usage check isn't repeated every minute.
+- **Antigravity** shows ✓ Connected once it has replied.
+- New FEATURES.md: the full feature list, for testers and the AIs.
+
 ## 0.7.0 — 2026-12-31
 - **📁 Projects:** add a project (a folder on this computer, or owner/name from GitHub) and give your AI team tasks. Each task gets its own branch and its own copy of the project (a git worktree), made from the latest base branch, so your own folder is never changed. Tasks are saved and survive restarts.
 - **Plan → Implement → Review → Ship**, shown in the task bar:

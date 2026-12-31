@@ -87,3 +87,9 @@ test('attached files: which AI can read which kind', () => {
   assert.ok(canRead('claude', 'api', 'image'));
   assert.ok(!canRead('ollama', 'local', 'pdf'));
 });
+
+test('a discussion reply that adds nothing counts as a pass (so the discussion can end early)', () => {
+  const { isPass } = require('../public/lib.js');
+  for (const t of ['PASS', 'pass.', '**PASS**', 'Nothing new to add.', 'I have nothing further to add.']) assert.ok(isPass(t), t);
+  for (const t of ['', 'I agree with Gemini, but the SQL is wrong: use JOIN.', 'Nothing to add on style, but the loop never ends.', 'Use a Map here, it is faster than an object for frequent deletes.']) assert.ok(!isPass(t), t);
+});

@@ -110,3 +110,23 @@ test('AI app errors are cleaned up and explained', () => {
   assert.strictEqual(n, 'codex failed: Error: connection refused');
   assert.match(explainFailure('claude', 'Error: Not logged in'), /^claude is not signed in\. Open 🔌 Connect AIs/);
 });
+
+test('every AI is told what omniAI is and what it may do this turn, plus the pinned brief', () => {
+  const p = systemPrompt('gemini', ['gemini', 'chatgpt'], 'Be brief', { brief: 'Repo: andresgastelo/omniai-sandbox', turn: 'chat' });
+  assert.match(p, new RegExp(`omniAI ${require('../package.json').version.replace(/\./g, '\\.')}`));
+  assert.match(p, /📁 Projects/);
+  assert.match(p, /plain chat: no files/);
+  assert.match(p, /say which omniAI feature would let you do it/);
+  assert.match(p, /PINNED BRIEF[^]*andresgastelo\/omniai-sandbox/);
+  assert.match(systemPrompt('gemini', [], '', { turn: 'task' }), /Projects task/);
+  assert.doesNotMatch(systemPrompt('gemini', [], ''), /PINNED BRIEF/);
+});
+
+test('messages carry the sender name; trimmed history says so', () => {
+  const msgs = buildMessages('claude', [{ user: 'hi', by: 'Alfred', replies: { claude: 'hey' } }], 'next', {}, 'Percy');
+  assert.match(msgs[0].content, /^\[User: Alfred\]:/);
+  assert.match(msgs.at(-1).content, /\[User: Percy\]:\nnext/);
+  assert.match(buildMessages('claude', [], 'x', {})[0].content, /^\[User\]:/);
+  const many = Array.from({ length: 40 }, (_, i) => ({ user: `u${i}`, replies: {} }));
+  assert.match(buildMessages('claude', many, 'last', {})[0].content, /10 oldest rounds of this chat are not shown/);
+});

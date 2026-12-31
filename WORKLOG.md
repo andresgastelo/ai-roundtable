@@ -161,3 +161,15 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - UI: 📁 Projects dialog, task bar (phases, implementer, tests, restore, checkpoint, patch box), diff dialog, Push / Open PR dialog; task chats route turns to /api/task/turn.
 - Verified: 84/84 tests including Projects flow through the server and the real page with real git (local practice remote): two projects, single-driver implement, implementer swap revokes writes, read-only reviewers, squash, approval invalidation, secret block, exact push, retry.
 - Not yet verified live with real accounts: the person will test on Windows (Antigravity on their own plan as implementer); cloud Codex/Muse sign-in codes were not approved yet.
+
+## 2026-12-31 — v0.8.0: fixes from Muse's live Windows test (Claude, cloud session)
+- Asked: fix the Critical/High/Medium items from Muse's v0.7.0 test report; workflow must work without Claude (no paid Claude plan); sign in to GitHub and make/update apps from omniAI; a full feature list.
+- Live results recorded (person's Windows PC "bufito", v0.7.0, auto-updated from 0.5.0 via Update now): **ChatGPT ✓ live, Gemini ✓ live (through Antigravity), Antigravity ✓ live**; Claude not used (no paid plan, expected); Muse not signed in (needs a Meta Model API plan); Ollama not installed. Projects flow was **blocked** at "Get from GitHub" (gh not signed in, private sandbox repo).
+- Did:
+  - `projects.githubStatus()` (`gh api user`), `whyGithubRefused()` (no gh / not signed in / no access), `createGithubProject()` (`gh repo create <user>/<name> --private --add-readme`, then clone); TaskError carries `github: true`.
+  - Routes `GET /api/github`, `POST /api/github/login` (terminal: `gh auth login --web` + `gh auth setup-git`; winget GitHub.cli on Windows, brew on Mac), `POST /api/projects/new`. Windows PATH extra: `%ProgramFiles%\GitHub CLI`.
+  - `systemPrompt(me, present, instructions, { brief, turn })` + `appGuide(turn)`; `buildMessages(..., userName)` labels `[User: name]` and notes trimmed rounds; Windows agy trim keeps all instructions.
+  - UI: GitHub row + New app in Projects; 📌 Brief dialog (chat.brief, sent as `brief`); Settings "Your name" (`round.by`, `userName`); live dots (`setLive`); `omni.isPass` + early stop; `signInSkip`; Gemini "Runs through Antigravity"; Antigravity connected after a reply (usage.json).
+  - FEATURES.md.
+- Verified: 94/94 tests (new: test/github.test.js with a stand-in gh, prompt/brief/name tests, isPass, browser tests for early stop, brief, name, live dots, sign-in skip, GitHub row).
+- Not verified live: the GitHub sign-in window on Windows, New app, and the full Projects flow with ChatGPT/Gemini/Antigravity (next live check).

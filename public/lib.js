@@ -139,7 +139,16 @@
   }
   const KIND_NAMES = { image: 'picture', pdf: 'PDF', audio: 'audio file', video: 'video', other: 'file', text: 'text file', office: 'document' };
 
-  const api = { parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify, fileKind, canRead, KIND_NAMES };
+  // A discussion reply that adds nothing ("PASS", "Nothing new to add."): when every AI passes, the discussion ends early.
+  function isPass(text) {
+    const t = String(text || '').replace(/[*_`>#]/g, '').trim();
+    if (!t) return false;
+    if (/^\(?pass\)?[.!]?$/i.test(t)) return true;
+    if (/\b(but|however|except|correction|wrong|mistake)\b/i.test(t)) return false;
+    return t.length <= 200 && /\b(nothing (new |more |else |further )?to add|no(thing)? (new|further|additional) (points?|input|comments?)|i have nothing (new|more|further))\b/i.test(t);
+  }
+
+  const api = { isPass, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);
