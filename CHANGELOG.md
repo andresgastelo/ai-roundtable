@@ -2,6 +2,13 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.16 — 2026-12-31
+**Build games and apps, and play them inside omniAI.**
+- **▶ Play.** A window inside omniAI runs the game or app your AIs are building, straight from the project folder. ↻ Reload shows their latest changes; 🌐 Open in browser opens it full size (for sound, controllers and full screen). Find it in three places: on the "Team project ready" card, in the Work mode bar, and in a project task's header (it plays that task's version).
+- **3D models and modern code now load.** Opening index.html from disk blocks 3D models (GLB from Meshy), JavaScript modules and loading files, so omniAI now serves the project at a private address on your computer (http://127.0.0.1).
+- **Kept safe.** That address is separate from omniAI's own page, so code the AIs wrote can't use omniAI's controls. It only reads files (nothing can be changed through it), never shows hidden files like .env or .git, and never leaves the project folder.
+- **Easier to find:** the button is now called "🚀 Build a game or app". Give it a goal (for example "a browser game where a llama dodges falling rocks"); the AI team plans, builds, reviews and fixes it, then you press ▶ Play.
+
 ## 0.8.15 — 2026-12-31
 **Smaller fixes from Muse's test report.**
 - **New chats start with 🤖 Agents Off.** Each chat keeps its own choice; a new chat no longer copies the last one.

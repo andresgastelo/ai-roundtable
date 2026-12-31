@@ -230,6 +230,10 @@
   .who-replies b { color:var(--text); font-weight:600; }
 
   /* ---------- dialogs ---------- */
+  .playdlg { width:min(1280px, 96vw); height:min(900px, 92vh); padding:12px; display:none; flex-direction:column; gap:8px; }
+  .playdlg[open] { display:flex; }
+  .playbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  #playFrame { flex:1; width:100%; border:1px solid var(--line); border-radius:10px; background:#fff; }
   dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:18px; padding:24px; width:min(660px, 94vw); box-shadow:0 30px 80px rgba(0,0,0,.5); }
   dialog::backdrop { background:rgba(5,6,10,.65); backdrop-filter:blur(3px); }
   dialog h2 { margin:0 0 4px; font-size:20px; }
@@ -335,7 +339,7 @@
   <div id="taskBar" aria-label="Task"></div>
   <div id="teamBanner" class="banner" role="status"><span>🚀</span><div class="steps-line" id="teamSteps"></div></div>
   <div id="limitBanner" class="banner" role="status"><span id="limitText"></span><button id="limitBilling" type="button">💳 Get more usage</button></div>
-  <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="gitBtn" type="button">🌿 History</button><button id="tryBtn" type="button" style="display:none">▶ Try changed omniAI</button><button id="loopBtn" type="button">🔁 Keep improving</button><button id="workOff" type="button">Turn off</button></div>
+  <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="playBtn" type="button" title="Play the game or try the app the AIs are building, right here">▶ Play</button><button id="gitBtn" type="button">🌿 History</button><button id="tryBtn" type="button" style="display:none">▶ Try changed omniAI</button><button id="loopBtn" type="button">🔁 Keep improving</button><button id="workOff" type="button">Turn off</button></div>
   <div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
   <div class="composer">
     <div class="attachments" id="attachments" aria-label="Attached files"></div>
@@ -343,7 +347,7 @@
       <input type="file" id="fileInput" multiple hidden>
       <button id="attach" type="button" title="Attach files or pictures (you can also paste or drop them here)" aria-label="Attach files">📎</button>
       <textarea id="input" rows="1" aria-label="Message to the AIs" placeholder="Ask your AI team anything…"></textarea>
-      <button id="teamBtn" type="button" title="Give the whole AI team one goal (a game, an app…) and let them plan, build, review and fix it together">🚀 Build as a team</button>
+      <button id="teamBtn" type="button" title="Give the whole AI team one goal (a game, an app…) and let them plan, build, review and fix it together">🚀 Build a game or app</button>
       <button id="stop" type="button" title="Stop">■ Stop</button>
       <button id="send" class="primary" title="Send (Enter)" aria-label="Send">➤</button>
     </form>
@@ -390,7 +394,7 @@
 </dialog>
 
 <dialog id="teamDlg">
-  <h2>🚀 Build as a team</h2>
+  <h2>🚀 Build a game or app (as a team)</h2>
   <p class="sub">Give your AI team one goal. The lead plans it and splits the work, each AI builds its part in a shared project folder, another AI reviews, and the team fixes what it finds. Everyone sees everything.</p>
   <div class="field">
     <label for="teamGoal">What should the team build?</label>
@@ -464,6 +468,15 @@
   <div class="dlgfoot"><span class="small muted" id="diffNote"></span><button id="diffClose" class="primary" type="button">Close</button></div>
 </dialog>
 
+<dialog id="playDlg" class="playdlg" aria-label="Play">
+  <div class="playbar"><b>▶ Play</b><span class="muted small" id="playWhere"></span>
+    <span style="flex:1"></span>
+    <button type="button" id="playReload" title="Load it again after the AIs change it">↻ Reload</button>
+    <button type="button" id="playOut" title="Open it in your own browser (full screen, sound, controllers)">🌐 Open in browser</button>
+    <button type="button" id="playClose">✕ Close</button></div>
+  <iframe id="playFrame" title="Your game or app" allow="fullscreen; autoplay; gamepad; pointer-lock" sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms allow-modals allow-popups"></iframe>
+  <div class="muted small" id="playNote">Runs from your project folder at a private address on this computer. Changes the AIs make show up when you press ↻ Reload.</div>
+</dialog>
 <dialog id="shipDlg">
   <h2>🚀 Push / Open PR</h2>
   <p class="sub">You approve exactly this version. If anything changes afterwards (a new commit, another branch), the approval no longer applies and omniAI asks again. Pushing uses your own GitHub sign-in on this computer; the AIs never can.</p>
@@ -838,7 +851,7 @@ function renderWelcome() {
     <div class="steps">
       <div class="step"><div class="n">1</div><b>Connect your AIs</b><p>Sign in with the accounts you already pay for. No API keys.</p></div>
       <div class="step"><div class="n">2</div><b>Choose who replies</b><p>In Your AI team (right): 💬 replies, 🔍 reviews the others, 👂 listens quietly, ✕ off.</p></div>
-      <div class="step"><div class="n">3</div><b>Ask, or build together</b><p>Chat, or press 🚀 Build as a team to have them make a game or app together.</p></div>
+      <div class="step"><div class="n">3</div><b>Ask, or build together</b><p>Chat, or press 🚀 Build a game or app to have them make one together, then ▶ Play it right here.</p></div>
     </div>
     <div class="examples"></div>`;
   for (const ex of EXAMPLES) {
@@ -1492,10 +1505,11 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   teamProgress('');
   const card = document.createElement('div');
   card.className = 'projcard';
-  card.innerHTML = `<b>✓ Team project ready</b><span class="muted small"></span><button type="button" class="primary">▶ Open it</button><button type="button">📂 Open project folder</button>`;
+  card.innerHTML = `<b>✓ Team project ready</b><span class="muted small"></span><button type="button" class="primary">▶ Play here</button><button type="button">🌐 Open in browser</button><button type="button">📂 Open project folder</button>`;
   card.querySelector('span').textContent = workdir;
-  const [play, folder] = card.querySelectorAll('button');
-  play.onclick = () => post('/api/project/open', { workdir, what: 'preview' });
+  const [play, out, folder] = card.querySelectorAll('button');
+  play.onclick = () => openPlay(workdir);
+  out.onclick = () => post('/api/play', { workdir, external: true }).catch((e) => alert(e.message));
   folder.onclick = () => post('/api/project/open', { workdir, what: 'folder' });
   lastRound().appendChild(card);
   $('log').scrollTop = $('log').scrollHeight;
@@ -1523,6 +1537,21 @@ $('work').onchange = () => {
   paintWork();
 };
 $('gitBtn').onclick = openHistory;
+// ▶ Play: the game or app runs in a window inside omniAI, served from the project folder by omniAI (see /api/play).
+let playing = null;
+async function openPlay(workdir, where = '') {
+  let r;
+  try { r = await post('/api/play', { workdir }); } catch (e) { return alert(e.message); }
+  playing = { workdir, url: r.url };
+  $('playWhere').textContent = where || r.dir;
+  $('playFrame').src = r.url;
+  $('playDlg').showModal();
+}
+$('playBtn').onclick = () => openPlay(settings.workdir);
+$('playReload').onclick = () => { if (playing) $('playFrame').src = playing.url + (playing.url.includes('?') ? '&' : '?') + 't=' + Date.now(); };
+$('playOut').onclick = () => playing && post('/api/play', { workdir: playing.workdir, external: true }).catch((e) => alert(e.message));
+$('playClose').onclick = () => { $('playDlg').close(); };
+$('playDlg').addEventListener('close', () => { $('playFrame').src = 'about:blank'; }); // stops the game's sound and loops
 $('gitClose').onclick = () => $('gitDlg').close();
 $('workOff').onclick = () => { $('work').checked = false; paintWork(); };
 
@@ -1614,7 +1643,7 @@ function paintTaskBar() {
     <div class="row"><span class="title"></span><span class="pill" id="tbProj"></span>
       <span>base <code id="tbBase"></code></span><span>branch <code id="tbBranch"></code></span>
       <span>candidate <code id="tbCand"></code></span>
-      <button type="button" class="ghost small" id="tbFiles"></button>
+      <button type="button" class="ghost small" id="tbFiles"></button><button type="button" class="ghost small" id="tbPlay" title="Play or try this task's version of the game or app">▶ Play</button>
       <span class="pill" id="tbTests"></span><button type="button" class="ghost small" id="tbRunTests">▶ Run tests</button><a href="#" class="small" id="tbLog" style="display:none">log</a>
     </div>
     <div class="row"><div class="phases" id="tbPhases" role="group" aria-label="Phase"></div>
@@ -1635,6 +1664,7 @@ function paintTaskBar() {
   $('tbFiles').textContent = `📄 ${files.length} changed file${files.length === 1 ? '' : 's'}${dirty ? ' (unsaved)' : ''}`;
   $('tbFiles').title = stat || 'No changes yet';
   $('tbFiles').onclick = showTaskDiff;
+  $('tbPlay').onclick = () => openPlay(t.worktree, `task: ${t.title}`);
   const tests = t.tests;
   // Say which version the tests ran on, and whether that is the candidate being reviewed.
   const testedOther = tests && t.candidateSha && tests.sha !== t.candidateSha;

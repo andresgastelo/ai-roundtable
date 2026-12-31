@@ -459,3 +459,40 @@ test('GitHub: status says whether Git and the GitHub app are there; Sign in is a
   assert.ok(j.command || j.url, JSON.stringify(j));
   if (j.command) assert.match(j.command, /auth login --hostname github\.com --git-protocol https --web/);
 });
+
+test('▶ Play serves the project folder read-only on its own port: models load, hidden files and outside paths never do', { skip }, async () => {
+  const dir = path.join(home, 'play-game');
+  fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+  let r = await post('/api/play', { workdir: dir });
+  assert.strictEqual(r.status, 400);
+  assert.match((await r.json()).error, /no index\.html/);
+  fs.writeFileSync(path.join(dir, 'index.html'), '<h1>llama game</h1>');
+  fs.writeFileSync(path.join(dir, 'assets', 'rock.glb'), Buffer.from('glTF'));
+  fs.writeFileSync(path.join(dir, '.env'), 'SECRET=1');
+  fs.mkdirSync(path.join(dir, '.git')); fs.writeFileSync(path.join(dir, '.git', 'config'), 'x');
+  fs.writeFileSync(path.join(home, 'outside.txt'), 'private');
+  try { fs.symlinkSync(path.join(home, 'outside.txt'), path.join(dir, 'link.txt')); } catch {}
+  r = await post('/api/play', { workdir: dir });
+  assert.strictEqual(r.status, 200);
+  const { url, entry } = await r.json();
+  assert.strictEqual(entry, 'index.html');
+  const u = new URL(url);
+  assert.strictEqual(u.hostname, '127.0.0.1');
+  assert.notStrictEqual(u.port, String(PORT), 'a different origin from omniAI itself');
+  const page = await fetch(url);
+  assert.strictEqual(page.status, 200);
+  assert.match(page.headers.get('content-type'), /text\/html/);
+  assert.match(await page.text(), /llama game/);
+  const root = url.replace(/index\.html$/, '');
+  const glb = await fetch(root + 'assets/rock.glb');
+  assert.strictEqual(glb.headers.get('content-type'), 'model/gltf-binary');
+  assert.strictEqual((await fetch(root)).status, 200, 'the folder address shows index.html');
+  for (const bad of ['.env', '.git/config', '%2e%2e/outside.txt', '..%2foutside.txt', 'link.txt', 'nope.js']) {
+    assert.strictEqual((await fetch(root + bad)).status, 404, bad);
+  }
+  assert.strictEqual((await fetch(`${u.origin}/0000/index.html`)).status, 404, 'unknown play link');
+  assert.strictEqual((await fetch(url, { method: 'POST' })).status, 405, 'read only');
+  // The same project keeps the same link (Reload works); omniAI's own API is not reachable through it.
+  assert.strictEqual((await (await post('/api/play', { workdir: dir })).json()).url, url);
+  assert.strictEqual((await fetch(`${u.origin}/api/version`)).status, 404);
+});

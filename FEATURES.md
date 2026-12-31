@@ -38,7 +38,8 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 ## 4. Agents and Work mode
 - 4.1 🤖 Agents: Off / Research and make files / Also run code. The AIs work in the chat's own folder (📂 Chat files).
 - 4.2 🛠 Work mode: the AIs edit your project folder, taking turns; each AI commits under its own name (optional push).
-- 4.3 🚀 Build as a team: plan → tasks per AI → build → review and fix rounds.
+- 4.3 🚀 Build a game or app (as a team): plan → tasks per AI → build → review and fix rounds.
+- 4.3a ▶ Play: the game/app runs in a window inside omniAI (team card, Work mode bar, task header), served read-only from the project folder at http://127.0.0.1:<omniAI port + 1> (a separate origin from omniAI's page; no hidden files; never outside the folder). ↻ Reload, 🌐 Open in browser. Finds index.html, dist/, build/, public/ or web/index.html.
 
 ## 5. GitHub and Projects (📁 Projects)
 - 5.1 GitHub status: "✓ GitHub connected as <you>", or 🔑 Sign in to GitHub (installs Git and the GitHub app if needed; notices the sign-in by itself; you sign in on github.com; omniAI never sees your password).

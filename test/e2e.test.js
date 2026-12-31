@@ -430,6 +430,22 @@ test('a new chat starts with Agents Off; reviewers are listed; Copy diagnostics 
   await page.evaluate(() => document.getElementById('settings').close());
 });
 
+test('▶ Play runs the game inside omniAI; Reload and Close work (v0.8.16)', { skip }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-play-'));
+  fs.writeFileSync(path.join(dir, 'index.html'), '<canvas></canvas><script type="module">import { n } from "./score.js"; document.body.insertAdjacentHTML("beforeend", "<p id=s>score " + n + "</p>");</script>');
+  fs.writeFileSync(path.join(dir, 'score.js'), 'export const n = 1;');
+  assert.match(await page.locator('#teamBtn').innerText(), /Build a game or app/);
+  await page.evaluate((d) => openPlay(d), dir);
+  await page.waitForSelector('#playDlg[open]');
+  const frame = page.frameLocator('#playFrame');
+  assert.strictEqual(await frame.locator('#s').innerText(), 'score 1', 'JavaScript modules load (they do not from file://)');
+  fs.writeFileSync(path.join(dir, 'score.js'), 'export const n = 2;');
+  await page.click('#playReload');
+  await frame.locator('#s', { hasText: 'score 2' }).waitFor();
+  await page.click('#playClose');
+  await page.waitForFunction(() => document.getElementById('playFrame').getAttribute('src') === 'about:blank'); // stops the game's sound
+});
+
 test('discussion ends early when every AI passes; your name and the pinned brief go to every AI; live status dots', { skip }, async () => {
   await page.click('#newChat');
   for (const id of ['claude', 'chatgpt', 'gemini']) await role(id, 'reply');

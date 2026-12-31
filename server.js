@@ -1017,6 +1017,65 @@ function gitGuide(dir, runCmds) {
 }
 
 // Work mode folder must be a real, specific folder: not a drive root or the home folder itself.
+// --- ▶ Play: run a game or app the AIs made, inside omniAI, over http://127.0.0.1 ---
+// Opening index.html straight from disk (file://) breaks 3D models (GLB), JavaScript modules and fetch(), so omniAI serves
+// the project folder itself. It uses a separate port: a different web origin than omniAI's page, so code the AIs wrote
+// can't use omniAI's controls (POSTs need the x-omniai header, which another origin can't send). Read-only, GET only.
+const PLAY_TYPES = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream',
+  '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.webm': 'video/webm', '.txt': 'text/plain; charset=utf-8',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf', '.fbx': 'application/octet-stream', '.obj': 'text/plain; charset=utf-8', '.mtl': 'text/plain; charset=utf-8' };
+const PLAY_ENTRIES = ['index.html', 'dist/index.html', 'build/index.html', 'public/index.html', 'web/index.html'];
+const playSites = new Map(); // token -> real path of the project folder
+let playServer = null, playPort = 0;
+function playEntry(dir) { return PLAY_ENTRIES.find((e) => fs.existsSync(path.join(dir, e))) || ''; }
+function servePlay(req, res) {
+  const deny = (code, msg) => { res.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' }); res.end(msg); };
+  if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405, 'read only');
+  let rel;
+  try { rel = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return deny(400, 'bad address'); }
+  const [, token = '', ...rest] = rel.split('/');
+  const root = playSites.get(token);
+  if (!root) return deny(404, 'This play link has expired. Press ▶ Play in omniAI again.');
+  // Never serve hidden files or folders (.git, .env…) and never leave the project folder, even through a link.
+  if (rest.some((s) => s.startsWith('.') || s.includes('\\') || s.includes('\0'))) return deny(404, 'not found');
+  let file = path.join(root, ...rest);
+  try {
+    file = fs.realpathSync(file);
+    if (file !== root && !file.startsWith(root + path.sep)) return deny(404, 'not found');
+    if (fs.statSync(file).isDirectory()) {
+      if (!rel.endsWith('/')) { res.writeHead(302, { location: rel + '/' }); return res.end(); }
+      file = path.join(file, 'index.html');
+    }
+    const st = fs.statSync(file);
+    res.writeHead(200, { 'content-type': PLAY_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+    if (req.method === 'HEAD') return res.end();
+    fs.createReadStream(file).pipe(res);
+  } catch { deny(404, 'not found'); }
+}
+async function startPlayServer() {
+  if (playServer) return playPort;
+  const want = Number(process.env.OMNI_PLAY_PORT) || (Number(process.env.PORT) || 3000) + 1;
+  const tryListen = (port) => new Promise((resolve, reject) => {
+    const s = http.createServer(servePlay);
+    s.once('error', reject);
+    s.listen(port, '127.0.0.1', () => resolve(s));
+  });
+  playServer = await tryListen(want).catch(() => tryListen(0)); // that port taken: any free one
+  playPort = playServer.address().port;
+  return playPort;
+}
+async function playLink(workdir) {
+  const dir = fs.realpathSync(checkWorkdir(workdir) || '.');
+  const entry = playEntry(dir);
+  if (!entry) throw new BadRequest('There is nothing to play yet: the project has no index.html. Ask the AIs to make a browser version (for example: "make it run by opening index.html"). Unreal and other engine projects open in their own editor.');
+  const port = await startPlayServer();
+  let token = [...playSites].find(([, d]) => d === dir)?.[0];
+  if (!token) { token = require('crypto').randomBytes(12).toString('hex'); playSites.set(token, dir); }
+  return { url: `http://127.0.0.1:${port}/${token}/${entry}`, entry, dir };
+}
+
 function checkWorkdir(dir) {
   if (typeof dir !== 'string' || !dir.trim()) return null;
   const p = path.resolve(dir.trim());
@@ -1793,6 +1852,12 @@ const server = http
           return send(res, 200, { diff: d.out.length > max ? d.out.slice(0, max) + `\n…(${d.out.length - max} more characters not shown)` : d.out });
         } else if (action !== 'info') return send(res, 400, { error: 'unknown action' });
         return send(res, 200, await gitInfo(dir));
+      }
+      if (req.method === 'POST' && req.url === '/api/play') {
+        const { workdir, external } = await readBody(req);
+        const r = await playLink(workdir);
+        if (external && process.env.OPEN_BROWSER !== '0') openBrowser(r.url);
+        return send(res, 200, r);
       }
       if (req.method === 'POST' && req.url === '/api/project/open') {
         const { workdir, what } = await readBody(req);
