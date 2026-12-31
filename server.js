@@ -7,7 +7,10 @@ const os = require('os');
 const { spawn } = require('child_process');
 
 // --- tiny .env loader (no dependency) ---
-const envPath = path.join(__dirname, '.env');
+// When packaged as a single executable (build.js), the page is built in and settings live next to the program.
+const PACKAGED = typeof globalThis.OMNI_HTML === 'string';
+const APP_DIR = PACKAGED ? path.dirname(process.execPath) : __dirname;
+const envPath = path.join(APP_DIR, '.env');
 if (fs.existsSync(envPath)) {
   for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
@@ -95,6 +98,14 @@ function pick(replies, order, me) {
 // codex   -> OpenAI Codex CLI (sign in with ChatGPT)
 // gemini  -> Gemini CLI (sign in with Google)
 const IS_WIN = process.platform === 'win32';
+{
+  const home = os.homedir();
+  const extra = IS_WIN
+    ? [path.join(process.env.APPDATA || '', 'npm'), path.join(home, '.local', 'bin')]
+    : [path.join(home, '.local', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.bun', 'bin')];
+  const parts = (process.env.PATH || '').split(path.delimiter);
+  process.env.PATH = parts.concat(extra.filter((d) => d && !parts.includes(d))).join(path.delimiter);
+}
 const CLI = {
   claude: () => process.env.CLAUDE_CLI || 'claude',
   chatgpt: () => process.env.CODEX_CLI || 'codex',
@@ -266,6 +277,7 @@ const server = http
       }
       if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        if (PACKAGED) return res.end(globalThis.OMNI_HTML);
         return fs.createReadStream(path.join(__dirname, 'public', 'index.html')).pipe(res);
       }
       send(res, 404, { error: 'not found' });
@@ -274,6 +286,30 @@ const server = http
     }
   })
   ;
-if (require.main === module) server.listen(PORT, () => console.log(`omniAI running at http://localhost:${PORT}`));
+function openBrowser(url) {
+  const cmd = process.platform === 'win32' ? 'cmd' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+  try { spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref(); } catch {}
+}
+
+function start(port, triesLeft = 10) {
+  server.once('error', (e) => {
+    if (e.code === 'EADDRINUSE' && triesLeft > 0) return start(port + 1, triesLeft - 1);
+    console.error('Could not start omniAI:', e.message);
+    process.exit(1);
+  });
+  server.listen(port, '127.0.0.1', () => {
+    const url = `http://localhost:${port}`;
+    console.log(`\n  omniAI is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);
+    for (const [id, p] of Object.entries(PROVIDERS)) {
+      const m = modeOf(id);
+      console.log(`  ${p.label.padEnd(8)} ${m === 'account' ? 'connected (your account)' : m === 'api' ? 'connected (API key)' : 'not connected - see README'}`);
+    }
+    console.log('');
+    if (process.env.OPEN_BROWSER !== '0') openBrowser(url);
+  });
+}
+
+if (require.main === module || PACKAGED) start(Number(PORT));
 
 module.exports = { buildMessages };
