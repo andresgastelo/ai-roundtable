@@ -152,3 +152,12 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - Agentic chat: `agentic: off|look|run` + `chatId` on /api/reply; chat folder `~/.omniAI/chat-files/<chatId>`; per-app flags (Claude tools list incl. WebSearch/WebFetch, Bash only at run; Codex workspace-write sandbox in the folder; Gemini auto_edit/yolo; agy skip-permissions only at run; Muse --workspace); `/api/chatfiles` lists/opens the folder.
 - Verified: 68/68 tests (new: order/drag/keyboard/snapshot/sum-up, Retry/Continue, PDF routing, agentic flags, docx extraction, fileKind/canRead); screenshot checked.
 - Honest limits: which formats each real app opens (READS) is from their docs, not yet tried live; Codex web search not enabled (flag unverified); agentic "run" is only sandboxed for Codex.
+
+## 2026-12-31 — v0.7.0: Projects mode (phases B–D) (Claude, cloud session)
+- Did:
+  - Phase B: `worker/process.js` (no-shell spawn, cross-spawn style cmd.exe escaping for .cmd/.bat, `killTree` with taskkill /T or process groups, turn registry, `/api/turn`, `/api/turn/stop`, network replies abortable), reviewer 'read' access, `caps()` badges, `/api/workspace/test`.
+  - Phase C: `worker/projects.js` (projects.json/tasks.json, worktrees under ~/.omniAI/worktrees, fetch base, `permissionFor` enforced in `taskTurn`, checkpoints/restore/squash, `runTests` with logs, Chat-Diff Fallback `proposePatch/applyPatch`, `aiEnv()` strips GitHub credentials from AI turns).
+  - Phase D: `worker/publish.js` (target/approve/publish, approval bound to repo/base/branch/SHA, secret scan, `git push origin <sha>:refs/heads/<branch>`, `gh pr list/create` idempotent, compare URL without gh, no PR for non-GitHub remotes).
+  - UI: 📁 Projects dialog, task bar (phases, implementer, tests, restore, checkpoint, patch box), diff dialog, Push / Open PR dialog; task chats route turns to /api/task/turn.
+- Verified: 84/84 tests including Projects flow through the server and the real page with real git (local practice remote): two projects, single-driver implement, implementer swap revokes writes, read-only reviewers, squash, approval invalidation, secret block, exact push, retry.
+- Not yet verified live with real accounts: the person will test on Windows (Antigravity on their own plan as implementer); cloud Codex/Muse sign-in codes were not approved yet.

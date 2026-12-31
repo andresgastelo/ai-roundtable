@@ -2,6 +2,22 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.7.0 — 2026-12-31
+- **📁 Projects:** add a project (a folder on this computer, or owner/name from GitHub) and give your AI team tasks. Each task gets its own branch and its own copy of the project (a git worktree), made from the latest base branch, so your own folder is never changed. Tasks are saved and survive restarts.
+- **Plan → Implement → Review → Ship**, shown in the task bar:
+  - *Plan*: everyone discusses in speaking order; nobody changes files.
+  - *Implement*: only the implementer you choose works (any AI, not just Claude). Change implementer any time; the previous one loses write access at once.
+  - *Review*: the others review the candidate commit with read-only access (Claude, ChatGPT, Gemini) or from the diff (Antigravity, Muse, Ollama). Reviews are tied to that exact commit.
+  - *Ship*: 🚀 Push / Open PR.
+- **Checkpoints:** saved before and after every implementer turn; ⏪ Restore goes back; moving to Review squashes them into one clean commit, so they stay out of the pull request.
+- **Tests run by omniAI** with ▶ Run tests: the full log is kept (click "log"); the AIs only get the command, exit code and the end of the output.
+- **AIs without file tools** (Ollama, API keys) send a patch; omniAI checks it with `git apply --check` and you click Apply.
+- **🚀 Push / Open PR:** shows the repository, base branch, task branch and exact commit; you approve that version; any later change cancels the approval. Before pushing omniAI checks again, requires a clean copy, and scans for likely secrets (keys, tokens, .env files). Only the approved commit is pushed to the task branch, never forced, using your own GitHub sign-in. The pull request is opened with the GitHub app (`gh`), or reused if one exists, so retries never make a duplicate. The AIs run without your GitHub credentials and can never push.
+- **■ Stop really stops:** it ends the AI's app and everything it started, on Windows, Mac and Linux. While an AI works you see live progress.
+- **Safer on Windows:** the AI apps are no longer started through a command line that could be confused by special characters in folder names or messages.
+- **🧪 Test workspace access** (Connect AIs): runs an AI for real in a scratch folder to show whether it can edit as an implementer and is really read-only as a reviewer. Each AI shows its capability: 🛠 Native Tools or 📝 Chat-Diff Fallback.
+- Connect screen: Antigravity uses your own Google account and plan.
+
 ## 0.6.0 — 2026-12-31
 - **Speaking order you control:** ChatGPT → Gemini → Antigravity speak first by default. Drag the AIs at the top to change it (or select one and press Alt+← / Alt+→); the numbers on their pictures show who speaks when. Each chat keeps its own order, rounds and options. A round that already started keeps its order, so a change applies from the next round without skipping or repeating anyone.
 - **★ Last one sums up:** on the final discussion round, the last AI in the order writes one summary answer.
