@@ -1,0 +1,176 @@
+// Projects mode end to end through the real server: projects, task worktrees, the implementer rule,
+// swapping implementers, checkpoints, review-bound approval, secret scan and push. Git is real; the AIs are stand-ins.
+const test = require('node:test');
+const assert = require('node:assert');
+const { spawn, execFileSync } = require('node:child_process');
+const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs');
+
+const skip = process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
+const PORT = 4300 + Math.floor(Math.random() * 90);
+const base = `http://localhost:${PORT}`;
+let server, home, bare, checkout, checkout2, ollama, ollamaReply = '';
+const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' }).trim();
+const post = async (url, body) => { const r = await fetch(base + url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+const ok = async (url, body) => { const r = await post(url, body); assert.strictEqual(r.status, 200, `${url}: ${JSON.stringify(r.body)}`); return r.body; };
+
+test.before(async () => {
+  if (skip) return;
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-proj-'));
+  bare = path.join(home, 'remote.git');
+  g(home, 'init', '-q', '--bare', '-b', 'main', bare);
+  const seed = path.join(home, 'seed');
+  g(home, 'clone', '-q', bare, seed);
+  fs.writeFileSync(path.join(seed, 'README.md'), '# Sandbox\n');
+  fs.writeFileSync(path.join(seed, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'echo testing && exit 0' } }));
+  g(seed, 'add', '-A'); g(seed, 'commit', '-qm', 'start'); g(seed, 'push', '-q', 'origin', 'HEAD:main');
+  checkout = path.join(home, 'my-project'); g(home, 'clone', '-q', bare, checkout);
+  checkout2 = path.join(home, 'other-project'); g(home, 'clone', '-q', bare, checkout2);
+  // A stand-in for Ollama (no file tools: it can only answer with a diff).
+  ollama = require('node:http').createServer((req, res) => {
+    let b = ''; req.on('data', (c) => (b += c));
+    req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: 'gemma3:4b' }] } : { message: { content: ollamaReply } })); });
+  });
+  await new Promise((r) => ollama.listen(0, '127.0.0.1', r));
+  const env = { OLLAMA_HOST: `127.0.0.1:${ollama.address().port}`, ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects') };
+  for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY']) delete env[k];
+  server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
+  for (let i = 0; i < 50; i++) { try { await fetch(`${base}/api/version`); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+});
+test.after(() => { server && server.kill(); ollama && ollama.close(); });
+
+let task, p1;
+test('two projects; a task gets its own branch and worktree from the fetched base; your checkout is untouched', { skip }, async () => {
+  p1 = await ok('/api/projects/add', { path: checkout });
+  const p2 = await ok('/api/projects/add', { path: checkout2 });
+  assert.notStrictEqual(p1.id, p2.id);
+  assert.strictEqual(p1.base, 'main');
+  assert.strictEqual((await post('/api/projects/add', { path: home })).status, 400, 'not a git checkout');
+  task = await ok('/api/task/create', { projectId: p1.id, title: 'Add a greeting' });
+  assert.match(task.branch, /^omniai\/add-a-greeting-/);
+  assert.ok(fs.existsSync(path.join(task.worktree, 'README.md')));
+  assert.ok(!task.worktree.startsWith(checkout));
+  assert.strictEqual(task.baseSha, g(bare, 'rev-parse', 'main'));
+  assert.strictEqual(task.testCmd, 'npm test');
+  const list = await (await fetch(`${base}/api/projects`)).json();
+  assert.strictEqual(list.projects.length, 2);
+  assert.strictEqual(list.tasks.length, 1);
+  assert.strictEqual(g(checkout, 'status', '--porcelain'), '');
+});
+
+test('Implement is single-driver: only the implementer writes; swapping implementers revokes the old one', { skip }, async () => {
+  await ok('/api/task/set', { id: task.id, implementer: 'chatgpt' });
+  await ok('/api/task/set', { id: task.id, phase: 'implement' });
+  const r = await ok('/api/task/turn', { taskId: task.id, provider: 'chatgpt', message: 'Please EDIT:hello.txt:hello world' });
+  assert.strictEqual(r.perm, 'write');
+  assert.ok(r.checkpoint, 'a checkpoint commit was made after the turn');
+  assert.strictEqual(fs.readFileSync(path.join(task.worktree, 'hello.txt'), 'utf8').trim(), 'hello world');
+  assert.match(fs.readFileSync(path.join(home, 'codex.args'), 'utf8'), new RegExp(`-s workspace-write .*-C ${task.worktree.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  const prompt = fs.readFileSync(path.join(home, 'codex.prompt'), 'utf8');
+  assert.match(prompt, /You are the IMPLEMENTER/);
+  assert.match(prompt, /Never run git push/);
+  // Claude is not the implementer: refused.
+  assert.strictEqual((await post('/api/task/turn', { taskId: task.id, provider: 'claude', message: 'let me edit' })).status, 400);
+  // Swap: Claude implements now; ChatGPT can no longer write.
+  await ok('/api/task/set', { id: task.id, implementer: 'claude' });
+  const refused = await post('/api/task/turn', { taskId: task.id, provider: 'chatgpt', message: 'EDIT:sneaky.txt:x' });
+  assert.strictEqual(refused.status, 400);
+  assert.match(refused.body.error, /Only the implementer \(Claude\)/);
+  assert.ok(!fs.existsSync(path.join(task.worktree, 'sneaky.txt')));
+  await ok('/api/task/set', { id: task.id, implementer: 'chatgpt' });
+});
+
+test('checkpoints and restore; tests are run by omniAI with the log stored and a short tail for the AIs', { skip }, async () => {
+  fs.writeFileSync(path.join(task.worktree, 'oops.txt'), 'mistake');
+  let st = await ok('/api/task/checkpoint', { id: task.id });
+  const cps = st.task.checkpoints;
+  assert.ok(cps.length >= 2);
+  const before = cps[cps.length - 2].sha;
+  st = await ok('/api/task/restore', { id: task.id, sha: before });
+  assert.ok(!fs.existsSync(path.join(task.worktree, 'oops.txt')));
+  assert.strictEqual((await post('/api/task/restore', { id: task.id, sha: 'f'.repeat(40) })).status, 400);
+  await ok('/api/task/set', { id: task.id, testCmd: 'echo all good && exit 3' });
+  st = await ok('/api/task/test', { id: task.id });
+  assert.strictEqual(st.task.tests.code, 3);
+  assert.strictEqual(st.task.tests.passed, false);
+  assert.match(st.task.tests.tail, /all good/);
+  const log = await (await fetch(`${base}/api/task?id=${task.id}&log=${st.task.tests.log}`)).json();
+  assert.match(log.log, /exit code 3/);
+  await ok('/api/task/set', { id: task.id, testCmd: 'npm test' });
+});
+
+test('Review: checkpoints squash into one candidate; reviewers are read-only and their reviews bind to that SHA', { skip }, async () => {
+  const st = await ok('/api/task/set', { id: task.id, phase: 'review' });
+  assert.strictEqual(st.task.phase, 'review');
+  const cand = st.task.candidateSha;
+  assert.strictEqual(g(task.worktree, 'rev-list', '--count', `${task.baseSha}..HEAD`), '1', 'one clean commit');
+  assert.strictEqual(g(task.worktree, 'log', '-1', '--format=%an|%s'), 'ChatGPT (omniAI)|Add a greeting');
+  const r = await ok('/api/task/turn', { taskId: task.id, provider: 'claude', message: 'Please review' });
+  assert.strictEqual(r.perm, 'read');
+  const args = fs.readFileSync(path.join(home, 'claude.args'), 'utf8');
+  assert.ok(args.startsWith(task.worktree + '|'));
+  assert.match(args, /--tools Read,Grep,Glob/);
+  assert.doesNotMatch(args, /acceptEdits/);
+  // Codex as reviewer: read-only sandbox, so its "EDIT" does nothing.
+  await ok('/api/task/turn', { taskId: task.id, provider: 'chatgpt', message: 'review EDIT:review-wrote.txt:x' }).catch(() => {});
+  const status = await (await fetch(`${base}/api/task?id=${task.id}`)).json();
+  assert.strictEqual(status.task.reviews.at(-1).sha, cand);
+  assert.ok(!fs.existsSync(path.join(task.worktree, 'review-wrote.txt')));
+});
+
+test('Push / Open PR: approval binds to repo, base, branch and SHA; a later change cancels it; secrets block; push is exact and repeatable', { skip }, async () => {
+  let tgt = await ok('/api/task/ship/target', { id: task.id });
+  assert.strictEqual(tgt.branch, task.branch);
+  assert.strictEqual(tgt.base, 'main');
+  assert.ok(tgt.ready);
+  // No approval yet: refused. A stale "shown" target: refused.
+  assert.strictEqual((await post('/api/task/ship/publish', { id: task.id })).status, 409);
+  assert.strictEqual((await post('/api/task/ship/approve', { id: task.id, shown: { ...tgt, sha: '0'.repeat(40) } })).status, 409);
+  await ok('/api/task/ship/approve', { id: task.id, shown: tgt });
+  // A follow-up change makes a new candidate: the old approval no longer applies.
+  await ok('/api/task/set', { id: task.id, phase: 'implement' });
+  await ok('/api/task/turn', { taskId: task.id, provider: 'chatgpt', message: 'EDIT:config.js:key AKIAABCDEFGHIJKLMNOP' });
+  let st = await ok('/api/task/set', { id: task.id, phase: 'review' });
+  assert.strictEqual(st.task.approval, null);
+  const stale = await post('/api/task/ship/publish', { id: task.id });
+  assert.strictEqual(stale.status, 409);
+  assert.match(stale.body.error, /Approve this exact version first/);
+  // Secret in the new candidate: publishing stops and says where.
+  tgt = await ok('/api/task/ship/target', { id: task.id });
+  assert.strictEqual(tgt.secrets[0].kind, 'AWS access key');
+  assert.strictEqual(tgt.secrets[0].file, 'config.js');
+  await ok('/api/task/ship/approve', { id: task.id, shown: tgt });
+  const blocked = await post('/api/task/ship/publish', { id: task.id });
+  assert.strictEqual(blocked.status, 409);
+  assert.match(blocked.body.error, /Possible secrets/);
+  // The person confirms (it is a test key): only the approved commit goes to the task branch.
+  const pub = await ok('/api/task/ship/publish', { id: task.id, allowSecrets: true });
+  assert.strictEqual(pub.pushed, true);
+  assert.strictEqual(g(bare, 'rev-parse', `refs/heads/${task.branch}`), tgt.sha);
+  assert.strictEqual(g(bare, 'rev-parse', 'main'), task.baseSha, 'main is untouched');
+  // Retrying is safe.
+  const again = await ok('/api/task/ship/publish', { id: task.id, allowSecrets: true });
+  assert.strictEqual(again.pushed, true);
+  // An AI turn can never publish: there is no such permission, and the AIs run without GitHub credentials.
+  const prompt = fs.readFileSync(path.join(home, 'codex.prompt'), 'utf8');
+  assert.match(prompt, /Only the user can push or open pull requests/);
+});
+
+test('Chat-Diff Fallback: an AI without file tools sends a diff; omniAI checks it, and only your Apply changes files', { skip }, async () => {
+  const t2 = await ok('/api/task/create', { projectId: p1.id, title: 'Fix readme' });
+  await ok('/api/task/set', { id: t2.id, implementer: 'ollama' });
+  await ok('/api/task/set', { id: t2.id, phase: 'implement' });
+  ollamaReply = 'Here is the change:\n```diff\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-# Sandbox\n+# Sandbox project\n```';
+  const r = await ok('/api/task/turn', { taskId: t2.id, provider: 'ollama', message: 'Rename the title in README.md' });
+  assert.strictEqual(r.task.pendingPatch.ok, true);
+  assert.strictEqual(fs.readFileSync(path.join(t2.worktree, 'README.md'), 'utf8'), '# Sandbox\n', 'nothing changes before you apply');
+  const st = await ok('/api/task/patch/apply', { id: t2.id });
+  assert.strictEqual(fs.readFileSync(path.join(t2.worktree, 'README.md'), 'utf8'), '# Sandbox project\n');
+  assert.strictEqual(st.task.pendingPatch, null);
+  // A diff that does not fit is caught by git apply --check and cannot be applied.
+  ollamaReply = '```diff\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-# Not there\n+# x\n```';
+  const bad = await ok('/api/task/turn', { taskId: t2.id, provider: 'ollama', message: 'again' });
+  assert.strictEqual(bad.task.pendingPatch.ok, false);
+  assert.strictEqual((await post('/api/task/patch/apply', { id: t2.id })).status, 400);
+});

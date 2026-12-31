@@ -6,6 +6,8 @@ const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 const { runSafe, resolveCommand, turnInfo, stopTurn, StoppedError } = require('./worker/process.js');
+const proj = require('./worker/projects.js');
+const publisher = require('./worker/publish.js');
 
 // --- tiny .env loader (no dependency) ---
 // When packaged as a single executable (build.js), the page is built in and settings live next to the program.
@@ -699,6 +701,7 @@ async function callOllama(system, messages, workdir, choice, files) {
 // workdir: the user's project folder in Work mode (AIs may edit files there), otherwise null (chat only).
 // access (Work mode only): 'edit' = edit files; 'run' = edit files AND run commands (install, build, test) in the folder.
 async function callCli(id, system, messages, workdir = null, access = 'edit', choice = {}, extraEnv = {}, tools = {}, files = [], agent = null) {
+  if (choice.env) extraEnv = { ...extraEnv, ...choice.env }; // e.g. a task's "no GitHub credentials" settings
   // Reviewers ('read'): only apps with a real read-only mode get the folder; the others review from the diff
   // and file excerpts the app puts in the message (Chat-Diff Fallback), in an empty folder.
   if (workdir && access === 'read' && caps(id, choice.model).review !== 'native') workdir = null;
@@ -801,6 +804,7 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
 
 // --- Team projects: a folder per project, git checkpoints, open/preview ---
 const PROJECTS_DIR = () => process.env.OMNI_PROJECTS_DIR || path.join(os.homedir(), 'omniAI Projects');
+proj.init({ dataDir: () => DATA_DIR(), projectsDir: () => PROJECTS_DIR(), log: (...a) => log(...a) });
 const slug = (t) => String(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project';
 
 // who: { name, email } of the AI making the commit, so `git log` shows which teammate did what.
@@ -1319,6 +1323,51 @@ async function callProvider(pid, system, messages, workdir = null, access = 'edi
 
 class BadRequest extends Error {}
 
+// --- Projects mode: one AI turn inside a task. The worker decides what the AI may do (see proj.permissionFor). ---
+function taskContext(t, st) {
+  return `[omniAI task] Project: ${st.project.name}${st.project.remote ? ` (${st.project.remote})` : ''}. Task: "${t.title}". ` +
+    `Base branch ${t.base} at ${t.baseSha.slice(0, 10)}; task branch ${t.branch}. Phase: ${t.phase.toUpperCase()}. ` +
+    `Implementer: ${t.implementer ? labelOf(t.implementer) : 'not chosen yet'}. ` +
+    (t.candidateSha ? `Candidate commit for review: ${t.candidateSha.slice(0, 10)}. ` : '') +
+    `Changed files: ${st.files.length ? st.files.map((f) => f.file).join(', ') : 'none yet'}${st.stat ? ` (${st.stat})` : ''}.\n${proj.testSummary(t)}\n` +
+    `Only the user can push or open pull requests (with omniAI's Push / Open PR button). Never run git push, gh, or change git history yourself.`;
+}
+async function taskTurn({ taskId, provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', model = '', effort = '', turnId = '', files = [] }) {
+  const t = proj.getTask(taskId);
+  const who = participant(provider);
+  if (!who) throw new BadRequest('unknown provider');
+  const perm = proj.permissionFor(t, provider);
+  if (t.phase === 'implement' && perm !== 'write') throw new BadRequest(`Only the implementer (${labelOf(t.implementer)}) works during Implement. Others can discuss in Plan or review in Review.`);
+  const st = await proj.status(taskId);
+  const c = caps(who.base, model);
+  const env = proj.aiEnv();
+  let text, extra = '', workdir = null, access = 'edit';
+  if (perm === 'write' && c.implement === 'native') {
+    workdir = t.worktree; access = 'run';
+    await proj.checkpoint(taskId, `before ${who.label}'s turn`);
+    extra = `\n\nYou are the IMPLEMENTER of this task. Work only inside the current folder (the task's own git worktree). Make the change, run the project's tests if you can, and end with a short list of changed files. omniAI saves checkpoints for you: do not commit, switch branches, or push.`;
+  } else if (perm === 'write') {
+    extra = `\n\nYou are the IMPLEMENTER, but your app cannot edit files here, so answer with ONE unified diff (\`\`\`diff block, paths relative to the project root, like the output of git diff) that makes the change. omniAI will check it with git apply and show it to the user to apply.\n\n${await proj.fileContext(taskId, message + '\n' + history.map((h) => h.user).join('\n'))}`;
+  } else if (perm === 'read') {
+    extra = `\n\nYou are a REVIEWER of candidate commit ${t.candidateSha.slice(0, 10)}. Look for bugs, missing tests, security problems and anything that does not do what the task asks. Say clearly whether it is ready to ship, and list required fixes first.`;
+    if (c.review === 'native') { workdir = t.worktree; access = 'read'; extra += ' You have read-only access to the project folder.'; }
+    else extra += `\n\nThe change (git diff ${t.baseSha.slice(0, 10)}..${t.candidateSha.slice(0, 10)}):\n\`\`\`diff\n${await proj.diff(taskId, { max: 60000 })}\n\`\`\`\n${await proj.fileContext(taskId, message, 20000)}`;
+  }
+  const msg = `${taskContext(t, st)}\n\n${message}${extra}`;
+  const messages = buildMessages(provider, history, msg, sameRoundReplies);
+  text = await callProvider(provider, systemPrompt(provider, present, instructions), messages, workdir, access, { model, effort, turnId, env }, {}, files);
+  const out = { text, perm };
+  if (perm === 'write' && c.implement === 'native') {
+    out.checkpoint = await proj.checkpoint(taskId, `${who.label}: ${String(message).split('\n')[0].slice(0, 100)}`, authorOf(provider));
+  } else if (perm === 'write') {
+    out.task = await proj.proposePatch(taskId, provider, text);
+  } else if (perm === 'read') {
+    proj.addReview(taskId, provider, t.candidateSha, text);
+  }
+  noteUsage(provider, { reply: text });
+  return out;
+}
+
 // 🧪 Test workspace access: runs the AI for real in a scratch git folder. As implementer it must create a file;
 // as a reviewer (where it has read-only access) it is asked to try to write and must not manage to.
 async function testWorkspace(pid, turnId = '') {
@@ -1541,6 +1590,69 @@ const server = http
         const net = typeof turnId === 'string' && netTurns.get(turnId);
         if (net) net.abort();
         return send(res, 200, { stopped: (typeof turnId === 'string' && stopTurn(turnId)) || !!net });
+      }
+      // ----- Projects mode -----
+      if (req.method === 'GET' && req.url === '/api/projects') return send(res, 200, { projects: proj.listProjects(), tasks: proj.listTasks() });
+      if (req.method === 'GET' && req.url.startsWith('/api/task?')) {
+        const q = new URL(req.url, 'http://x').searchParams;
+        if (q.get('diff')) return send(res, 200, { diff: await proj.diff(q.get('id')) });
+        if (q.get('log')) return send(res, 200, { log: proj.readLog(q.get('id'), q.get('log')) });
+        return send(res, 200, await proj.status(q.get('id')));
+      }
+      if (req.method === 'POST' && req.url.startsWith('/api/projects/') || req.method === 'POST' && req.url.startsWith('/api/task/') && req.url !== '/api/task/turn') {
+        const b = await readBody(req);
+        try {
+          switch (req.url) {
+            case '/api/projects/add': return send(res, 200, await proj.addLocalProject(b.path, b.name));
+            case '/api/projects/clone': return send(res, 200, await proj.cloneProject(b.repo));
+            case '/api/projects/remove': proj.removeProject(b.id); return send(res, 200, { removed: b.id });
+            case '/api/task/create': return send(res, 200, await proj.createTask(b.projectId, b));
+            case '/api/task/set': {
+              if ('implementer' in b) { if (b.implementer && !participant(b.implementer)) throw new BadRequest('unknown provider'); proj.setImplementer(b.id, b.implementer); }
+              if ('reviewers' in b) proj.setReviewers(b.id, b.reviewers.filter((r) => participant(r)));
+              if ('testCmd' in b) proj.setTestCmd(b.id, b.testCmd);
+              if ('phase' in b) await proj.setPhase(b.id, b.phase, authorOf(proj.getTask(b.id).implementer));
+              return send(res, 200, await proj.status(b.id));
+            }
+            case '/api/task/checkpoint': await proj.checkpoint(b.id, 'saved by you'); return send(res, 200, await proj.status(b.id));
+            case '/api/task/restore': await proj.restore(b.id, b.sha); return send(res, 200, await proj.status(b.id));
+            case '/api/task/test': await proj.runTests(b.id, { turnId: /^[\w-]{6,64}$/.test(b.turnId || '') ? b.turnId : '' }); return send(res, 200, await proj.status(b.id));
+            case '/api/task/patch/apply': await proj.applyPatch(b.id, authorOf(proj.getTask(b.id).pendingPatch?.by)); return send(res, 200, await proj.status(b.id));
+            case '/api/task/patch/discard': proj.update(b.id, (t) => { t.pendingPatch = null; }); return send(res, 200, await proj.status(b.id));
+            case '/api/task/close': proj.closeTask(b.id); return send(res, 200, { closed: b.id });
+            // Push / Open PR: what will be pushed, your approval of exactly that, then the push.
+            case '/api/task/ship/target': return send(res, 200, await publisher.target(b.id));
+            case '/api/task/ship/approve': return send(res, 200, await publisher.approve(b.id, b.shown || {}));
+            case '/api/task/ship/publish': return send(res, 200, await publisher.publish(b.id, { allowSecrets: b.allowSecrets === true }));
+            default: return send(res, 404, { error: 'not found' });
+          }
+        } catch (e) {
+          if (e instanceof proj.TaskError) return send(res, 400, { error: e.message });
+          if (e instanceof publisher.PublishError) return send(res, 409, { error: e.message, secrets: e.secrets });
+          throw e;
+        }
+      }
+      if (req.method === 'POST' && req.url === '/api/task/turn') {
+        const b = await readBody(req, MAX_REPLY_BYTES);
+        if ((b.model && !validModel(b.model)) || (b.effort && !validEffort(b.effort))) return send(res, 400, { error: 'bad model or thinking level' });
+        if (b.turnId && !/^[\w-]{6,64}$/.test(b.turnId)) return send(res, 400, { error: 'bad turn id' });
+        if (typeof b.message !== 'string' || !b.message.trim()) return send(res, 400, { error: 'empty message' });
+        const all = readFiles(b.files);
+        const { message, rest } = inlineTextFiles(b.message, all);
+        if (b.turnId) netTurns.set(b.turnId, new AbortController());
+        try { return send(res, 200, await taskTurn({ ...b, message, files: rest })); }
+        catch (e) {
+          if (e instanceof proj.TaskError || e instanceof BadRequest) return send(res, 400, { error: e.message });
+          if (e instanceof StoppedError) return send(res, 409, { error: 'Stopped by you.', stopped: true });
+          const lim = limitInfo(e.message);
+          if (lim) { noteUsage(b.provider, { limitUntil: lim.retryAt }); return send(res, 429, { error: e.message, limit: true, retryAt: lim.retryAt }); }
+          noteUsage(b.provider, { error: true });
+          return send(res, 502, { error: e.message });
+        } finally { if (b.turnId) netTurns.delete(b.turnId); }
+      }
+      if (req.method === 'POST' && req.url === '/api/pickfolder') {
+        const { title = 'Choose a folder' } = await readBody(req);
+        return send(res, 200, { path: await pickFolder(String(title).slice(0, 80)) });
       }
       if (req.method === 'POST' && req.url === '/api/workspace/test') {
         const { provider, turnId = '' } = await readBody(req);

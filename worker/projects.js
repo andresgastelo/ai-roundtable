@@ -1,0 +1,347 @@
+// Projects mode: saved projects, tasks on their own branch and git worktree, checkpoints, tests, and the
+// rules about who may write. Everything is decided here, on this computer, never by what an AI says.
+//
+// Files (in the omniAI data folder, ~/.omniAI by default):
+//   projects.json         saved projects  { id, name, path, remote, base }
+//   tasks.json            tasks           { id, projectId, title, base, baseSha, branch, worktree, phase, implementer, ... }
+//   worktrees/<p>/<task>  one git worktree per task (your own checkout is never edited)
+//   logs/<task>-<n>.log   full test logs
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { runSafe, resolveCommand } = require('./process.js');
+
+let cfg = { dataDir: () => path.join(os.homedir(), '.omniAI'), projectsDir: () => path.join(os.homedir(), 'omniAI Projects'), log: () => {} };
+function init(options) { cfg = { ...cfg, ...options }; cache = null; }
+
+class TaskError extends Error {}
+const PHASES = ['plan', 'implement', 'review', 'ship'];
+const ID = /^[a-z0-9][a-z0-9-]{2,63}$/;
+const newId = (prefix) => `${prefix}-${crypto.randomBytes(4).toString('hex')}`;
+const slug = (t) => String(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'task';
+
+// ---------- storage ----------
+let cache = null;
+const file = (n) => path.join(cfg.dataDir(), n);
+function load() {
+  if (cache) return cache;
+  const read = (n) => { try { const v = JSON.parse(fs.readFileSync(file(n), 'utf8')); return Array.isArray(v) ? v : []; } catch { return []; } };
+  cache = { projects: read('projects.json'), tasks: read('tasks.json') };
+  return cache;
+}
+function save() {
+  fs.mkdirSync(cfg.dataDir(), { recursive: true });
+  for (const [n, v] of [['projects.json', cache.projects], ['tasks.json', cache.tasks]]) {
+    const tmp = file(n + '.tmp');
+    fs.writeFileSync(tmp, JSON.stringify(v, null, 2));
+    fs.renameSync(tmp, file(n)); // never leave a half-written file
+  }
+}
+
+// ---------- git, without the person's credentials for AI turns ----------
+// The env the AI apps get in a task: no GitHub token, no saved git sign-in, no password prompts, no SSH push.
+// This stops casual pushing; an app running as you could still work around it (only Codex's sandbox is a wall).
+function aiEnv() {
+  const empty = path.join(cfg.dataDir(), 'no-credentials');
+  fs.mkdirSync(path.join(empty, 'gh'), { recursive: true });
+  const gitconfig = path.join(empty, 'gitconfig');
+  if (!fs.existsSync(gitconfig)) fs.writeFileSync(gitconfig, '[credential]\n\thelper =\n[core]\n\tsshCommand = false\n');
+  return {
+    GH_CONFIG_DIR: path.join(empty, 'gh'), GH_TOKEN: '', GITHUB_TOKEN: '', GH_ENTERPRISE_TOKEN: '',
+    GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
+    GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_SSH_COMMAND: 'false',
+  };
+}
+async function git(dir, args, { who, timeoutMs = 120000, input = '' } = {}) {
+  const id = who ? ['-c', `user.name=${who.name}`, '-c', `user.email=${who.email}`] : [];
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+  try {
+    const r = await runSafe('git', [...id, ...args], { cwd: dir, env, timeoutMs, input, label: 'git' });
+    return { code: r.code, out: r.out, err: r.err };
+  } catch (e) { return { code: -1, out: '', err: e.message }; }
+}
+const gitOk = async (dir, args, opts) => {
+  const r = await git(dir, args, opts);
+  if (r.code !== 0) throw new TaskError(`git ${args[0]} failed: ${(r.err || r.out).trim().split('\n').slice(-3).join(' ').slice(0, 300)}`);
+  return r.out.trim();
+};
+const OMNI = { name: 'omniAI', email: 'omniai@localhost' };
+
+// ---------- projects ----------
+function listProjects() { return load().projects; }
+function getProject(id) {
+  const p = load().projects.find((x) => x.id === id);
+  if (!p) throw new TaskError('Project not found.');
+  return p;
+}
+async function addLocalProject(dir, name = '') {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir.trim())) throw new TaskError('Give the full path of a folder that has your project (a git checkout).');
+  dir = path.resolve(dir.trim());
+  if (!fs.existsSync(path.join(dir, '.git'))) throw new TaskError(`${dir} is not a git checkout. Use "Get from GitHub", or run "git init" there first.`);
+  const top = await gitOk(dir, ['rev-parse', '--show-toplevel']);
+  dir = path.resolve(top);
+  const existing = load().projects.find((p) => path.resolve(p.path) === dir);
+  if (existing) return existing;
+  const remote = (await git(dir, ['remote', 'get-url', 'origin'])).out.trim();
+  let base = (await git(dir, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])).out.trim().replace(/^origin\//, '');
+  if (!base) base = (await git(dir, ['rev-parse', '--abbrev-ref', 'HEAD'])).out.trim() || 'main';
+  const p = { id: newId('p'), name: String(name || path.basename(dir)).slice(0, 80), path: dir, remote, base, added: Date.now() };
+  load().projects.push(p); save();
+  cfg.log('project-added', p.id);
+  return p;
+}
+// "owner/name" or a URL. Uses the GitHub app (gh) when it's installed and signed in, otherwise git.
+async function cloneProject(spec) {
+  spec = String(spec || '').trim();
+  const short = spec.match(/^([\w.-]+)\/([\w.-]+)$/);
+  const url = short ? `https://github.com/${short[1]}/${short[2]}` : spec;
+  if (!/^(https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+?(\.git)?\/?|git@[\w.-]+:[\w.-]+\/[\w.-]+?(\.git)?)$/.test(url)) throw new TaskError('Give owner/name (like andresgastelo/omniai-sandbox) or the project address.');
+  const name = slug(url.replace(/\/$/, '').split(/[/:]/).pop().replace(/\.git$/, ''));
+  const base = cfg.projectsDir();
+  fs.mkdirSync(base, { recursive: true });
+  let dir = path.join(base, name);
+  if (fs.existsSync(path.join(dir, '.git'))) return addLocalProject(dir, name);
+  for (let n = 2; fs.existsSync(dir); n++) dir = path.join(base, `${name}-${n}`);
+  let r;
+  if (resolveCommand('gh') && /github\.com/.test(url)) r = await runSafe('gh', ['repo', 'clone', url, dir], { timeoutMs: 15 * 60000, label: 'gh' }).catch((e) => ({ code: -1, err: e.message, out: '' }));
+  if (!r || r.code !== 0) r = await git(base, ['clone', url, dir], { timeoutMs: 15 * 60000 });
+  if (r.code !== 0) throw new TaskError(/not found|could not read Username|Authentication|403/i.test(r.err + r.out)
+    ? 'GitHub did not let omniAI download it. For a private project, sign in once with the GitHub app: run "gh auth login" in a terminal.'
+    : `Download failed: ${(r.err || r.out).trim().split('\n').pop().slice(0, 200)}`);
+  return addLocalProject(dir, name);
+}
+function removeProject(id) {
+  const c = load();
+  if (c.tasks.some((t) => t.projectId === id && !t.closed)) throw new TaskError('Close this project\'s tasks first.');
+  c.projects = c.projects.filter((p) => p.id !== id); save();
+}
+
+// ---------- tasks ----------
+const pub = (t) => ({ ...t });
+function getTask(id) {
+  const t = load().tasks.find((x) => x.id === id);
+  if (!t) throw new TaskError('Task not found.');
+  return t;
+}
+function listTasks(projectId) { return load().tasks.filter((t) => !projectId || t.projectId === projectId).map(pub); }
+const worktreeOf = (p, id) => path.join(cfg.dataDir(), 'worktrees', p.id, id);
+
+// Fetch the base branch, then make a new branch + worktree for the task from it.
+async function createTask(projectId, { title, base } = {}) {
+  const p = getProject(projectId);
+  title = String(title || '').trim().slice(0, 120);
+  if (!title) throw new TaskError('Give the task a short title.');
+  base = String(base || p.base || 'main').trim();
+  if (!/^[\w./-]{1,100}$/.test(base) || base.includes('..')) throw new TaskError('That base branch name is not valid.');
+  let ref = base;
+  if (p.remote) {
+    const f = await git(p.path, ['fetch', '--quiet', 'origin', base], { timeoutMs: 300000 });
+    if (f.code === 0) ref = `origin/${base}`;
+    else if ((await git(p.path, ['rev-parse', '--verify', '--quiet', base])).code !== 0) throw new TaskError(`Could not get the base branch "${base}" from GitHub: ${(f.err || f.out).trim().split('\n').pop()}`);
+  }
+  const baseSha = await gitOk(p.path, ['rev-parse', `${ref}^{commit}`]);
+  const id = newId('t');
+  const branch = `omniai/${slug(title)}-${id.slice(2, 6)}`;
+  const worktree = worktreeOf(p, id);
+  fs.mkdirSync(path.dirname(worktree), { recursive: true });
+  await gitOk(p.path, ['worktree', 'add', '-b', branch, worktree, baseSha]);
+  const t = { id, projectId: p.id, title, base, baseSha, branch, worktree, phase: 'plan', implementer: '', reviewers: [],
+    checkpoints: [], candidateSha: '', reviews: [], approval: null, tests: null, testCmd: detectTestCmd(worktree), pendingPatch: null, pr: null, created: Date.now() };
+  load().tasks.push(t); save();
+  cfg.log('task-created', id, p.id);
+  return pub(t);
+}
+function detectTestCmd(dir) {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    if (pkg.scripts?.test && !/no test specified/.test(pkg.scripts.test)) return 'npm test';
+  } catch {}
+  if (['pytest.ini', 'pyproject.toml', 'setup.cfg', 'tox.ini'].some((f) => fs.existsSync(path.join(dir, f)))) return 'python -m pytest -q';
+  if (fs.existsSync(path.join(dir, 'Cargo.toml'))) return 'cargo test';
+  if (fs.existsSync(path.join(dir, 'go.mod'))) return 'go test ./...';
+  return '';
+}
+function update(id, fn) { const t = getTask(id); fn(t); t.updated = Date.now(); save(); return pub(t); }
+
+// Changing the work in any way makes a new candidate, so earlier reviews and approval no longer apply.
+function invalidate(t, why) {
+  if (t.approval) cfg.log('approval-cleared', t.id, why);
+  t.approval = null;
+}
+function setImplementer(id, pid) {
+  return update(id, (t) => {
+    if (t.implementer && t.implementer !== pid) invalidate(t, 'implementer changed');
+    t.implementer = String(pid || '');
+    t.reviewers = t.reviewers.filter((r) => r !== t.implementer);
+  });
+}
+function setReviewers(id, list) { return update(id, (t) => { t.reviewers = (Array.isArray(list) ? list : []).map(String).filter((r) => r && r !== t.implementer).slice(0, 8); }); }
+function setTestCmd(id, cmd) {
+  cmd = String(cmd || '').trim();
+  if (cmd.length > 300 || /[\r\n]/.test(cmd)) throw new TaskError('Test command must be one line.');
+  return update(id, (t) => { t.testCmd = cmd; });
+}
+function closeTask(id) { return update(id, (t) => { t.closed = Date.now(); }); }
+
+// What the AI with this id may do in this task, decided here (never by the page or the AI):
+// 'write' = the implementer during Implement; 'read' = reviewers during Review; 'none' otherwise.
+function permissionFor(t, pid) {
+  if (t.closed) return 'none';
+  if (t.phase === 'implement' && pid && pid === t.implementer) return 'write';
+  if (t.phase === 'review' && pid !== t.implementer) return 'read';
+  return 'none';
+}
+
+async function head(t) { return gitOk(t.worktree, ['rev-parse', 'HEAD']); }
+async function isDirty(t) { return (await gitOk(t.worktree, ['status', '--porcelain'])).length > 0; }
+
+// Save whatever is in the worktree as a checkpoint commit (no-op when nothing changed).
+async function checkpoint(id, label, who = OMNI) {
+  const t = getTask(id);
+  if (!(await isDirty(t))) return null;
+  await gitOk(t.worktree, ['add', '-A']);
+  await gitOk(t.worktree, ['commit', '-q', '--no-verify', '-m', `checkpoint: ${String(label).replace(/\s+/g, ' ').slice(0, 150)}`], { who });
+  const sha = await head(t);
+  update(id, (x) => { x.checkpoints.push({ sha, label: String(label).slice(0, 150), by: who.name, at: Date.now() }); invalidate(x, 'new checkpoint'); x.candidateSha = ''; });
+  return sha;
+}
+// Go back to a checkpoint (or the start of the task). Later changes are dropped from the worktree.
+async function restore(id, sha) {
+  const t = getTask(id);
+  const known = sha === t.baseSha || t.checkpoints.some((c) => c.sha === sha) || sha === t.candidateSha;
+  if (!/^[0-9a-f]{40}$/.test(String(sha)) || !known) throw new TaskError('That is not one of this task\'s checkpoints.');
+  await gitOk(t.worktree, ['reset', '-q', '--hard', sha]);
+  await gitOk(t.worktree, ['clean', '-qfd']);
+  return update(id, (x) => {
+    const i = x.checkpoints.findIndex((c) => c.sha === sha);
+    x.checkpoints = i >= 0 ? x.checkpoints.slice(0, i + 1) : [];
+    if (sha !== x.candidateSha) x.candidateSha = '';
+    invalidate(x, 'restored');
+  });
+}
+// Implement -> Review: all checkpoints become one clean commit by the implementer: the candidate.
+async function squashForReview(id, who) {
+  const t = getTask(id);
+  if (await isDirty(t)) await checkpoint(id, 'end of implement', who);
+  const diff = await git(t.worktree, ['diff', '--quiet', t.baseSha, 'HEAD']);
+  if (diff.code === 0) throw new TaskError('There are no changes to review yet.');
+  await gitOk(t.worktree, ['reset', '-q', '--soft', t.baseSha]);
+  await gitOk(t.worktree, ['commit', '-q', '--no-verify', '-m', t.title], { who });
+  const sha = await head(t);
+  return update(id, (x) => { x.candidateSha = sha; x.checkpoints = [{ sha, label: 'candidate for review', by: who.name, at: Date.now() }]; x.phase = 'review'; invalidate(x, 'new candidate'); });
+}
+async function setPhase(id, phase, who = OMNI) {
+  if (!PHASES.includes(phase)) throw new TaskError('Unknown phase.');
+  const t = getTask(id);
+  if (phase === 'implement' && !t.implementer) throw new TaskError('Choose who implements first.');
+  if (phase === 'review' && t.phase === 'implement') return squashForReview(id, who);
+  if (phase === 'review' && !t.candidateSha) throw new TaskError('Hand off from Implement first, so there is a candidate to review.');
+  if (phase === 'ship' && !t.candidateSha) throw new TaskError('There is nothing reviewed to ship yet.');
+  return update(id, (x) => { x.phase = phase; if (phase === 'implement') invalidate(x, 'back to implement'); });
+}
+
+// Reviews count only for the exact commit they looked at.
+function addReview(id, by, sha, text) {
+  return update(id, (t) => { t.reviews.push({ by, sha, text: String(text).slice(0, 20000), at: Date.now() }); });
+}
+
+// What the thread shows: project, base, candidate, changed files, diff, tests.
+async function status(id) {
+  const t = getTask(id);
+  const p = getProject(t.projectId);
+  const [headSha, files, stat, dirty] = await Promise.all([
+    head(t).catch(() => ''),
+    git(t.worktree, ['diff', '--name-status', t.baseSha]).then((r) => r.out.trim().split('\n').filter(Boolean).map((l) => { const [s, ...f] = l.split('\t'); return { status: s, file: f.join(' → ') }; })),
+    git(t.worktree, ['diff', '--shortstat', t.baseSha]).then((r) => r.out.trim()),
+    isDirty(t).catch(() => false),
+  ]);
+  return { task: pub(t), project: { id: p.id, name: p.name, remote: p.remote, path: p.path }, head: headSha, dirty, files, stat,
+    reviewsForCandidate: t.reviews.filter((r) => r.sha && r.sha === t.candidateSha).length };
+}
+async function diff(id, { max = 200000, against } = {}) {
+  const t = getTask(id);
+  const r = await git(t.worktree, ['diff', '--no-color', '--find-renames', against || t.baseSha]);
+  return r.out.length > max ? r.out.slice(0, max) + '\n… (diff cut here; it is longer)' : r.out;
+}
+
+// Tests are run by omniAI itself, in the worktree. Full log saved; the AIs get only the end.
+async function runTests(id, { timeoutMs = 20 * 60000, turnId = '' } = {}) {
+  const t = getTask(id);
+  if (!t.testCmd) throw new TaskError('No test command set for this task. Set one in the task header (for example: npm test).');
+  const [shell, flag] = process.platform === 'win32' ? [process.env.ComSpec || 'cmd.exe', '/d /s /c'] : ['/bin/sh', '-c'];
+  const t0 = Date.now();
+  let r;
+  try {
+    // The test command is yours (set in the task), not an AI's, so it runs through the shell like in a terminal.
+    r = process.platform === 'win32'
+      ? await runSafe(shell, ['/d', '/s', '/c', t.testCmd], { cwd: t.worktree, env: { ...process.env, ...aiEnv(), CI: '1' }, timeoutMs, turnId, label: 'tests' })
+      : await runSafe(shell, [flag, t.testCmd], { cwd: t.worktree, env: { ...process.env, ...aiEnv(), CI: '1' }, timeoutMs, turnId, label: 'tests' });
+  } catch (e) { r = { code: -1, out: '', err: e.message }; }
+  const logDir = path.join(cfg.dataDir(), 'logs');
+  fs.mkdirSync(logDir, { recursive: true });
+  const n = (t.testRuns || 0) + 1;
+  const logFile = path.join(logDir, `${t.id}-${n}.log`);
+  const full = `$ ${t.testCmd}\n${r.out}${r.err ? '\n' + r.err : ''}\n(exit code ${r.code}, ${Math.round((Date.now() - t0) / 1000)} s)\n`;
+  fs.writeFileSync(logFile, full);
+  const tail = (r.out + '\n' + r.err).trim().split('\n').slice(-40).join('\n').slice(-3000);
+  const sha = await head(t).catch(() => '');
+  return update(id, (x) => { x.testRuns = n; x.tests = { cmd: x.testCmd, code: r.code, passed: r.code === 0, at: Date.now(), sha, dirty: false, log: path.basename(logFile), tail, seconds: Math.round((Date.now() - t0) / 1000) }; });
+}
+function readLog(id, name) {
+  const t = getTask(id);
+  if (!new RegExp(`^${t.id}-\\d+\\.log$`).test(String(name))) throw new TaskError('No such log.');
+  return fs.readFileSync(path.join(cfg.dataDir(), 'logs', name), 'utf8');
+}
+const testSummary = (t) => (t.tests ? `Tests (run by omniAI): \`${t.tests.cmd}\` exited with code ${t.tests.code}${t.tests.passed ? ' (passed)' : ' (FAILED)'}.${t.tests.passed ? '' : `\nLast lines of the output:\n\`\`\`\n${t.tests.tail}\n\`\`\``}` : 'Tests: not run yet.');
+
+// ---------- Chat-Diff Fallback ----------
+// An AI without file tools answers with a unified diff. omniAI checks it with `git apply --check` and keeps it
+// for you to look at; only your Apply button changes the files.
+function extractDiff(text) {
+  const blocks = [...String(text).matchAll(/```(?:diff|patch)?[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1]).filter((b) => /^(diff --git|--- |\+\+\+ )/m.test(b));
+  return blocks.join('\n');
+}
+async function proposePatch(id, by, text) {
+  const t = getTask(id);
+  if (permissionFor(t, by) !== 'write') throw new TaskError('Only the implementer can propose changes, during Implement.');
+  let patch = extractDiff(text);
+  if (!patch.trim()) return update(id, (x) => { x.pendingPatch = { by, ok: false, error: 'The reply has no diff in it.', at: Date.now() }; });
+  if (!patch.endsWith('\n')) patch += '\n';
+  const check = await git(t.worktree, ['apply', '--check', '--recount', '-'], { input: patch });
+  return update(id, (x) => { x.pendingPatch = { by, diff: patch.slice(0, 400000), ok: check.code === 0, error: check.code === 0 ? '' : (check.err || check.out).trim().slice(0, 500), at: Date.now() }; });
+}
+async function applyPatch(id, who) {
+  const t = getTask(id);
+  if (!t.pendingPatch?.ok) throw new TaskError('There is no checked patch to apply.');
+  if (permissionFor(t, t.pendingPatch.by) !== 'write') throw new TaskError('That patch is from an AI that is no longer the implementer.');
+  await checkpoint(id, 'before applying a patch', OMNI);
+  const r = await git(t.worktree, ['apply', '--recount', '-'], { input: t.pendingPatch.diff });
+  if (r.code !== 0) throw new TaskError(`The patch no longer applies: ${(r.err || r.out).trim().slice(0, 300)}`);
+  update(id, (x) => { x.pendingPatch = null; });
+  return checkpoint(id, `patch from ${who.name}`, who);
+}
+// Files the fallback AI can see: the list of files, and the text of those named in the request (within a budget).
+async function fileContext(id, request, budget = 60000) {
+  const t = getTask(id);
+  const files = (await git(t.worktree, ['ls-files'])).out.split('\n').filter(Boolean);
+  const named = files.filter((f) => String(request).includes(path.basename(f)) || String(request).includes(f)).slice(0, 12);
+  let used = 0;
+  const parts = [];
+  for (const f of named) {
+    let text = '';
+    try { text = fs.readFileSync(path.join(t.worktree, f), 'utf8'); } catch { continue; }
+    if (text.includes('\u0000') || used + text.length > budget) continue;
+    used += text.length;
+    parts.push(`--- ${f} ---\n${text}`);
+  }
+  return `Files in the project (${files.length}):\n${files.slice(0, 400).join('\n')}${files.length > 400 ? '\n…' : ''}` +
+    (parts.length ? `\n\nContents of the files named in the request:\n${parts.join('\n\n')}` : '\n\n(Name the files you need to see and omniAI will include them next time.)');
+}
+
+module.exports = {
+  init, TaskError, PHASES, listProjects, getProject, addLocalProject, cloneProject, removeProject,
+  createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,
+  checkpoint, restore, squashForReview, addReview, status, diff, runTests, readLog, testSummary,
+  extractDiff, proposePatch, applyPatch, fileContext, aiEnv, git, gitOk, head, isDirty, update, invalidate, OMNI, ID,
+};

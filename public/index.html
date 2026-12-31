@@ -60,6 +60,28 @@
   .member .pos { position:absolute; right:-5px; bottom:-5px; min-width:15px; height:15px; border-radius:8px; background:var(--bg); border:1px solid var(--line); color:var(--text); font-size:9.5px; line-height:13px; text-align:center; font-weight:700; }
   .member.off .pos, .member.disconnected .pos { display:none; }
   .msg.waiting .tools { opacity:1; }
+  /* ---------- Projects mode ---------- */
+  #taskBar { display:none; border-bottom:1px solid var(--line); background:var(--bg2); padding:10px 22px; font-size:13px; }
+  #taskBar.show { display:block; }
+  #taskBar .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  #taskBar .row + .row { margin-top:8px; }
+  #taskBar .title { font-weight:700; font-size:14px; }
+  #taskBar code { font-size:12px; background:var(--panel); padding:1px 6px; border-radius:6px; }
+  .phases { display:flex; gap:4px; }
+  .phases button { border-radius:99px; padding:4px 12px; font-size:12.5px; }
+  .phases button.now { background:var(--grad); color:#fff; border-color:transparent; }
+  .phases button.done { color:var(--ok); }
+  .pill { font-size:12px; padding:2px 10px; border-radius:99px; background:var(--panel2); color:var(--muted); }
+  .pill.ok { color:var(--ok); background:rgba(60,207,142,.12); } .pill.bad { color:#ff8a8a; background:rgba(255,100,100,.12); } .pill.warn { color:var(--warn); background:rgba(243,197,96,.12); }
+  .patchbox { margin-top:8px; border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:10px; }
+  pre.diff { max-height:360px; overflow:auto; background:var(--bg); border-radius:10px; padding:10px; font-size:12px; line-height:1.45; white-space:pre; }
+  pre.diff .a { color:#7ee2a8; } pre.diff .d { color:#ff9a9a; } pre.diff .h { color:var(--accent2); }
+  .projlist .proj { border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-top:10px; background:var(--bg2); }
+  .projlist .proj .tasks { margin-top:6px; display:flex; flex-direction:column; gap:4px; }
+  .projlist .task { display:flex; gap:8px; align-items:center; font-size:13px; }
+  .projlist .task button { padding:3px 10px; font-size:12.5px; }
+  .shipgrid { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; font-size:13.5px; margin-top:12px; }
+  .shipgrid b { color:var(--muted); font-weight:600; }
   .body .progress { font-size:12px; color:var(--muted); margin-top:6px; font-family:ui-monospace, Menlo, Consolas, monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .member.off, .member.disconnected { opacity:.5; }
   .member .nm { font-size:13px; font-weight:600; line-height:1.1; }
@@ -222,6 +244,7 @@
   <div id="chats"></div>
   <div class="sidefoot">
     <button id="connect" class="ghost" type="button">🔌 Connect AIs</button>
+    <button id="projectsBtn" class="ghost" type="button" title="Work on your GitHub projects with your AI team: plan, implement, review, and open a pull request">📁 Projects</button>
     <button id="improve" class="ghost" type="button" title="Let your AI team change omniAI itself">🧬 Improve omniAI</button>
     <button id="settingsBtn" class="ghost" type="button">⚙️ Settings</button>
     <button id="export" class="ghost" type="button" title="Download this chat as a Markdown file">⬇️ Export chat</button>
@@ -265,6 +288,7 @@
     </div>
   </div>
   <div id="update" class="banner" role="status"></div>
+  <div id="taskBar" aria-label="Task"></div>
   <div id="teamBanner" class="banner" role="status"><span>🚀</span><div class="steps-line" id="teamSteps"></div></div>
   <div id="limitBanner" class="banner" role="status"><span id="limitText"></span><button id="limitBilling" type="button">💳 Get more usage</button></div>
   <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="gitBtn" type="button">🌿 History</button><button id="tryBtn" type="button" style="display:none">▶ Try changed omniAI</button><button id="loopBtn" type="button">🔁 Keep improving</button><button id="workOff" type="button">Turn off</button></div>
@@ -352,6 +376,42 @@
     <button id="teamCancel" type="button">Cancel</button>
     <button id="teamStart" class="primary" type="button">🚀 Start building</button>
   </div>
+</dialog>
+
+<dialog id="projDlg">
+  <h2>📁 Projects</h2>
+  <p class="sub">Connect a project, then give your AI team a task. Each task gets its own branch and its own copy of the project (a git worktree), so your folder is never changed. You choose who implements and who reviews; only your click pushes and opens the pull request.</p>
+  <div class="field">
+    <label>Add a project</label>
+    <div class="row" style="display:flex; gap:8px; flex-wrap:wrap">
+      <input id="projPath" placeholder="Folder on this computer (a git checkout)" style="flex:2; min-width:220px">
+      <button type="button" id="projBrowse">📁 Choose…</button>
+      <button type="button" id="projAdd" class="primary">Add</button>
+    </div>
+    <div class="row" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px">
+      <input id="projRepo" placeholder="Or from GitHub: owner/name, e.g. andresgastelo/omniai-sandbox" style="flex:2; min-width:220px">
+      <button type="button" id="projClone">⬇ Get from GitHub</button>
+    </div>
+    <div class="help" id="projMsg"></div>
+  </div>
+  <div class="projlist" id="projList"></div>
+  <div class="dlgfoot"><span></span><button id="projClose" class="primary" type="button">Close</button></div>
+</dialog>
+
+<dialog id="diffDlg">
+  <h2 id="diffTitle">Changes</h2>
+  <pre class="diff" id="diffBody"></pre>
+  <div class="dlgfoot"><span class="small muted" id="diffNote"></span><button id="diffClose" class="primary" type="button">Close</button></div>
+</dialog>
+
+<dialog id="shipDlg">
+  <h2>🚀 Push / Open PR</h2>
+  <p class="sub">You approve exactly this version. If anything changes afterwards (a new commit, another branch), the approval no longer applies and omniAI asks again. Pushing uses your own GitHub sign-in on this computer; the AIs never can.</p>
+  <div class="shipgrid" id="shipGrid"></div>
+  <div class="help" id="shipWarn" style="margin-top:10px"></div>
+  <label class="radio" id="shipSecretsRow" style="display:none"><input type="checkbox" id="shipSecretsOk"> I checked: these are not real secrets</label>
+  <div class="help" id="shipMsg" style="margin-top:8px"></div>
+  <div class="dlgfoot"><button id="shipCancel" type="button">Close</button><span style="display:flex; gap:8px"><button id="shipApprove" type="button">✓ Approve this version</button><button id="shipPush" class="primary" type="button">⬆ Push & open PR</button></span></div>
 </dialog>
 
 <dialog id="gitDlg">
@@ -710,7 +770,7 @@ function renderWelcome() {
 }
 
 function renderChat() {
-  applyRoom(); renderTeam();
+  applyRoom(); renderTeam(); refreshTask();
   $('log').innerHTML = '';
   const chat = current();
   if (!chat || !chat.history.length) return renderWelcome();
@@ -775,16 +835,19 @@ async function ask(id, message, prior, sameRoundReplies, roundWorkdir = '', acce
   const unwatch = watchTurn(turnId, b);
   let res;
   try {
-  res = await fetch('/api/reply', {
+  const taskId = taskOf();
+  res = await fetch(taskId ? '/api/task/turn' : '/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ provider: id, turnId, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
+    body: JSON.stringify({ provider: id, turnId, taskId, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
   });
   } finally { activeTurns.delete(turnId); unwatch(); }
   const j = await res.json();
   if (res.status === 429 && j.limit) throw Object.assign(new Error(j.error), { limit: true, retryAt: j.retryAt });
   if (j.stopped) throw Object.assign(new Error('Stopped by you.'), { stopped: true });
+  if (taskOf()) refreshTask();
   if (!res.ok) throw new Error(j.error || res.statusText);
+  if (j.task?.pendingPatch) return j.text + (j.task.pendingPatch.ok ? '\n\n_omniAI checked this diff: it applies cleanly. Look at it and click **Apply** in the task bar._' : `\n\n_omniAI could not use this diff: ${j.task.pendingPatch.error}_`);
   return j.text;
 }
 
@@ -1045,7 +1108,19 @@ async function sendMessage(msg, files = []) {
   const mentioned = omni.parseMentions(msg, mentionNames()).filter((id) => connected().includes(id));
   const offMentioned = mentioned.filter((id) => roleOf(id) === 'off');
   if (offMentioned.length) alert(`${offMentioned.map(label).join(', ')} ${offMentioned.length > 1 ? 'are' : 'is'} Off. Set ${offMentioned.length > 1 ? 'them' : 'it'} to 💬 or 👂 at the top to include ${offMentioned.length > 1 ? 'them' : 'it'}.`);
-  const ids = ordered(mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers());
+  let ids = ordered(mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers());
+  // Projects mode: Implement has one driver (the implementer); Review is everyone else, in speaking order.
+  if (taskOf() && taskState) {
+    const t = taskState.task;
+    if (t.phase === 'implement') {
+      if (!t.implementer) return alert('Choose who implements in the task bar first.');
+      if (!connected().includes(t.implementer)) return alert(`${label(t.implementer)} is not connected.`);
+      ids = [t.implementer];
+    } else if (t.phase === 'review') {
+      ids = ordered((mentioned.length ? ids : present()).filter((x) => x !== t.implementer));
+      if (!ids.length) return alert('Nobody is left to review: set at least one other AI to 💬 or 👂.');
+    }
+  }
   // Attached files: the AIs that can read them answer; the others listen this turn (unless you @mentioned them).
   let fileNote = '';
   if (files.length && !mentioned.length) {
@@ -1066,7 +1141,7 @@ async function sendMessage(msg, files = []) {
   if (!ids.length) return alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one at the top, or @mention one.');
   const listening = present().filter((id) => !ids.includes(id));
   await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}) });
-  if (ids.length > 1) {
+  if (ids.length > 1 && taskState?.task.phase !== 'implement') {
     // Each round takes the speaking order as it is when the round starts (drag during a round = applies next round).
     for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) await playRound(DISCUSS, ordered(ids), 'discuss');
     if ($('consolidate').checked && !stopRequested) {
@@ -1374,6 +1449,208 @@ $('input').addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.f
 $('f').addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); $('f').classList.add('dropping'); } });
 $('f').addEventListener('dragleave', () => $('f').classList.remove('dropping'));
 $('f').addEventListener('drop', (e) => { e.preventDefault(); $('f').classList.remove('dropping'); addFiles([...e.dataTransfer.files]); });
+
+// ---------- 📁 Projects mode: tasks with Plan → Implement → Review → Ship ----------
+let taskState = null;
+const taskOf = () => current()?.taskId || '';
+const short = (sha) => (sha ? sha.slice(0, 7) : '—');
+const PHASE_NAMES = { plan: '1 Plan', implement: '2 Implement', review: '3 Review', ship: '4 Ship' };
+const PHASE_HELP = {
+  plan: 'Everyone discusses the approach in speaking order. Nobody changes files.',
+  implement: 'Only the implementer works, in the task’s own copy of the project. Checkpoints are saved before and after each turn.',
+  review: 'Everyone else reviews the candidate commit, read-only. Their reviews are tied to that exact commit.',
+  ship: 'Approve the exact version and push it as a pull request. Only you can do this.',
+};
+async function refreshTask() {
+  const id = taskOf();
+  if (!id) { taskState = null; $('taskBar').classList.remove('show'); return; }
+  try { taskState = await (await fetch('/api/task?id=' + encodeURIComponent(id))).json(); } catch { return; }
+  if (taskState.error) { $('taskBar').innerHTML = `<div class="row">${escHtml(taskState.error)}</div>`; $('taskBar').classList.add('show'); taskState = null; return; }
+  paintTaskBar();
+}
+function paintTaskBar() {
+  const { task: t, project: p, files, stat, dirty } = taskState;
+  const bar = $('taskBar');
+  bar.classList.add('show');
+  const phaseIdx = ['plan', 'implement', 'review', 'ship'].indexOf(t.phase);
+  bar.innerHTML = `
+    <div class="row"><span class="title"></span><span class="pill" id="tbProj"></span>
+      <span>base <code id="tbBase"></code></span><span>branch <code id="tbBranch"></code></span>
+      <span>candidate <code id="tbCand"></code></span>
+      <button type="button" class="ghost small" id="tbFiles"></button>
+      <span class="pill" id="tbTests"></span><button type="button" class="ghost small" id="tbRunTests">▶ Run tests</button><a href="#" class="small" id="tbLog" style="display:none">log</a>
+    </div>
+    <div class="row"><div class="phases" id="tbPhases" role="group" aria-label="Phase"></div>
+      <label class="small">Implementer <select id="tbImpl"></select></label>
+      <label class="small">Tests <input id="tbCmd" style="width:150px" placeholder="e.g. npm test"></label>
+      <select id="tbRestore" class="small" title="Go back to a checkpoint"><option value="">⏪ Restore…</option></select>
+      <button type="button" class="ghost small" id="tbSave">💾 Checkpoint</button>
+      <button type="button" class="primary small" id="tbShip">🚀 Push / Open PR</button>
+    </div>
+    <div class="row small muted" id="tbHelp"></div>
+    <div id="tbPatch"></div>`;
+  bar.querySelector('.title').textContent = '🛠 ' + t.title;
+  $('tbProj').textContent = p.name;
+  $('tbBase').textContent = `${t.base}@${short(t.baseSha)}`;
+  $('tbBranch').textContent = t.branch;
+  $('tbCand').textContent = short(t.candidateSha);
+  $('tbFiles').textContent = `📄 ${files.length} changed file${files.length === 1 ? '' : 's'}${dirty ? ' (unsaved)' : ''}`;
+  $('tbFiles').title = stat || 'No changes yet';
+  $('tbFiles').onclick = showTaskDiff;
+  const tests = t.tests;
+  $('tbTests').textContent = !tests ? 'Tests: not run' : tests.passed ? `✓ Tests passed (${short(tests.sha)})` : `✗ Tests failed (exit ${tests.code})`;
+  $('tbTests').className = 'pill' + (!tests ? '' : tests.passed ? ' ok' : ' bad');
+  if (tests?.log) { $('tbLog').style.display = ''; $('tbLog').onclick = async (e) => { e.preventDefault(); const r = await (await fetch(`/api/task?id=${t.id}&log=${tests.log}`)).json(); openDiff('Test log', r.log || r.error, ''); }; }
+  $('tbRunTests').onclick = () => taskAction('/api/task/test', {}, $('tbRunTests'), 'Running tests…');
+  for (const ph of ['plan', 'implement', 'review', 'ship']) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = PHASE_NAMES[ph];
+    const i = ['plan', 'implement', 'review', 'ship'].indexOf(ph);
+    b.className = i === phaseIdx ? 'now' : i < phaseIdx ? 'done' : '';
+    b.title = PHASE_HELP[ph] + (ph === 'review' && t.phase === 'implement' ? ' Moving to Review turns all checkpoints into one clean commit.' : '');
+    b.onclick = () => { if (ph !== t.phase) taskAction('/api/task/set', { phase: ph }, b); };
+    $('tbPhases').appendChild(b);
+  }
+  const sel = $('tbImpl');
+  sel.innerHTML = '<option value="">Choose…</option>';
+  for (const id of connected()) { const o = document.createElement('option'); o.value = id; o.textContent = label(id); sel.appendChild(o); }
+  sel.value = t.implementer || '';
+  sel.onchange = () => taskAction('/api/task/set', { implementer: sel.value });
+  $('tbCmd').value = t.testCmd || '';
+  $('tbCmd').onchange = () => taskAction('/api/task/set', { testCmd: $('tbCmd').value });
+  const rs = $('tbRestore');
+  const start = document.createElement('option'); start.value = t.baseSha; start.textContent = `Start of the task (${short(t.baseSha)})`; rs.appendChild(start);
+  for (const c of t.checkpoints.slice().reverse()) { const o = document.createElement('option'); o.value = c.sha; o.textContent = `${short(c.sha)} · ${c.label} · ${c.by}`; rs.appendChild(o); }
+  rs.onchange = () => { if (rs.value && confirm('Go back to this checkpoint? Changes made after it are removed from the task (they stay in git history for a while).')) taskAction('/api/task/restore', { sha: rs.value }); else rs.value = ''; };
+  $('tbSave').onclick = () => taskAction('/api/task/checkpoint', {}, $('tbSave'));
+  $('tbShip').style.display = t.phase === 'review' || t.phase === 'ship' ? '' : 'none';
+  $('tbShip').onclick = openShip;
+  $('tbHelp').textContent = PHASE_HELP[t.phase] + (t.phase === 'implement' ? ` Implementer: ${t.implementer ? label(t.implementer) : 'not chosen'}.` : '') +
+    (t.phase === 'review' ? ` Reviews of this candidate: ${taskState.reviewsForCandidate}.` : '') + (t.pr ? ` · Pull request: ${t.pr.url}` : '') + (t.approval ? ` · ✓ Approved ${short(t.approval.sha)}` : '');
+  const pp = t.pendingPatch;
+  if (pp) {
+    const box = document.createElement('div'); box.className = 'patchbox';
+    box.innerHTML = `<div class="row"><b></b><span class="pill"></span><button type="button" class="primary small">Apply</button><button type="button" class="small">Discard</button></div><pre class="diff"></pre>`;
+    box.querySelector('b').textContent = `📝 Patch from ${label(pp.by)}`;
+    box.querySelector('.pill').textContent = pp.ok ? '✓ git apply --check passed' : '✗ ' + (pp.error || 'not usable');
+    box.querySelector('.pill').className = 'pill ' + (pp.ok ? 'ok' : 'bad');
+    paintDiff(box.querySelector('pre'), pp.diff || '');
+    const [apply, discard] = box.querySelectorAll('button');
+    apply.disabled = !pp.ok;
+    apply.onclick = () => taskAction('/api/task/patch/apply', {}, apply);
+    discard.onclick = () => taskAction('/api/task/patch/discard', {}, discard);
+    $('tbPatch').appendChild(box);
+  }
+}
+async function taskAction(url, body, btn, busyText) {
+  const old = btn?.textContent;
+  if (btn) { btn.disabled = true; if (busyText) btn.textContent = busyText; }
+  try { taskState = await post(url, { id: taskOf(), ...body }); paintTaskBar(); }
+  catch (e) { alert(e.message); refreshTask(); }
+  finally { if (btn) { btn.disabled = false; if (busyText) btn.textContent = old; } }
+}
+function paintDiff(pre, text) {
+  pre.innerHTML = '';
+  for (const line of String(text).split('\n')) {
+    const sp = document.createElement('span');
+    sp.className = /^\+(?!\+\+)/.test(line) ? 'a' : /^-(?!--)/.test(line) ? 'd' : /^(@@|diff --git)/.test(line) ? 'h' : '';
+    sp.textContent = line + '\n';
+    pre.appendChild(sp);
+  }
+}
+function openDiff(title, text, note) { $('diffTitle').textContent = title; paintDiff($('diffBody'), text || '(nothing)'); $('diffNote').textContent = note || ''; $('diffDlg').showModal(); }
+async function showTaskDiff() {
+  const r = await (await fetch(`/api/task?id=${taskOf()}&diff=1`)).json();
+  openDiff(`Changes in “${taskState.task.title}”`, r.diff || '(no changes yet)', `Compared with ${taskState.task.base}@${short(taskState.task.baseSha)}`);
+}
+$('diffClose').onclick = () => $('diffDlg').close();
+
+// Projects dialog
+async function openProjects() { $('projMsg').textContent = ''; await paintProjects(); $('projDlg').showModal(); }
+async function paintProjects() {
+  const { projects, tasks } = await (await fetch('/api/projects')).json();
+  const box = $('projList'); box.innerHTML = '';
+  if (!projects.length) box.innerHTML = '<p class="sub">No projects yet. Add a folder or get one from GitHub above. For a first try, use <code>andresgastelo/omniai-sandbox</code>.</p>';
+  for (const p of projects) {
+    const d = document.createElement('div'); d.className = 'proj';
+    d.innerHTML = `<div class="row" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap"><b></b><span class="small muted"></span><span style="flex:1"></span><input placeholder="New task, e.g. Add a dark mode" style="min-width:220px; flex:1"><button type="button" class="primary small">＋ New task</button></div><div class="tasks"></div>`;
+    d.querySelector('b').textContent = p.name;
+    d.querySelector('.muted').textContent = (p.remote || p.path) + ` · base ${p.base}`;
+    const input = d.querySelector('input'), add = d.querySelector('button');
+    add.onclick = async () => {
+      if (!input.value.trim()) return input.focus();
+      add.disabled = true; $('projMsg').textContent = 'Getting the latest ' + p.base + ' and making the task’s own copy…';
+      try { const t = await post('/api/task/create', { projectId: p.id, title: input.value }); $('projDlg').close(); openTask(t); }
+      catch (e) { $('projMsg').textContent = e.message; }
+      add.disabled = false;
+    };
+    input.onkeydown = (e) => { if (e.key === 'Enter') add.click(); };
+    for (const t of tasks.filter((x) => x.projectId === p.id && !x.closed).reverse()) {
+      const row = document.createElement('div'); row.className = 'task';
+      row.innerHTML = '<span class="pill"></span><span></span><span style="flex:1"></span><button type="button">Open</button><button type="button" class="ghost">Close task</button>';
+      row.querySelector('.pill').textContent = PHASE_NAMES[t.phase];
+      row.children[1].textContent = t.title + (t.pr ? ' · PR open' : '');
+      row.children[3].onclick = () => { $('projDlg').close(); openTask(t); };
+      row.children[4].onclick = async () => { if (confirm('Close this task? Its branch and copy stay on this computer.')) { await post('/api/task/close', { id: t.id }); paintProjects(); } };
+      d.querySelector('.tasks').appendChild(row);
+    }
+    box.appendChild(d);
+  }
+}
+function openTask(t) {
+  let chat = chats.find((c) => c.taskId === t.id);
+  if (!chat) {
+    chat = { id: 'c' + Date.now(), title: '🛠 ' + t.title, created: Date.now(), history: [], taskId: t.id, order: roomOrder().slice(), rounds: Number($('rounds').value), consolidate: $('consolidate').checked, agentic: 'off' };
+    chats.push(chat);
+  }
+  currentId = chat.id; saveChats(); renderChats(); renderChat();
+}
+$('projectsBtn').onclick = openProjects;
+$('projClose').onclick = () => $('projDlg').close();
+$('projBrowse').onclick = async () => { const r = await post('/api/pickfolder', { title: 'Choose your project folder' }).catch(() => ({})); if (r.path) $('projPath').value = r.path; };
+$('projAdd').onclick = async () => { try { await post('/api/projects/add', { path: $('projPath').value }); $('projPath').value = ''; $('projMsg').textContent = '✓ Added.'; paintProjects(); } catch (e) { $('projMsg').textContent = e.message; } };
+$('projClone').onclick = async () => { $('projMsg').textContent = 'Downloading…'; try { await post('/api/projects/clone', { repo: $('projRepo').value }); $('projRepo').value = ''; $('projMsg').textContent = '✓ Downloaded and added.'; paintProjects(); } catch (e) { $('projMsg').textContent = e.message; } };
+
+// Push / Open PR dialog: shows exactly what will be pushed; you approve that; omniAI re-checks it before pushing.
+let shipShown = null;
+async function openShip() {
+  $('shipMsg').textContent = ''; $('shipSecretsOk').checked = false;
+  try { shipShown = await post('/api/task/ship/target', { id: taskOf() }); } catch (e) { return alert(e.message); }
+  const s = shipShown, g = $('shipGrid');
+  const rows = [['Repository', s.repo || '(no GitHub link)'], ['Base branch', s.base], ['Task branch', s.branch], ['Commit', s.sha || '(none: hand off to Review first)'],
+    ['Reviews', s.reviews.length ? s.reviews.map((r) => label(r.by)).join(', ') : 'none yet for this commit'],
+    ['Tests', s.tests ? (s.tests.passed ? '✓ passed on this commit' : `✗ failed (exit ${s.tests.code})`) : 'not run on this commit'],
+    ['Approval', s.approval && s.approval.sha === s.sha ? `✓ approved ${new Date(s.approval.at).toLocaleString()}` : 'not yet'],
+    ['Pull request', s.pr ? s.pr.url : 'will be opened (or reused if one exists)']];
+  g.innerHTML = '';
+  for (const [k, v] of rows) { const b = document.createElement('b'); b.textContent = k; const sp = document.createElement('span'); sp.textContent = v; g.append(b, sp); }
+  const warn = [];
+  if (!s.ready) warn.push(s.dirty ? '⚠ The task has unsaved changes that are not part of this commit.' : '⚠ There is no candidate commit yet.');
+  if (s.secrets.length) warn.push('⚠ Possible secrets: ' + s.secrets.map((x) => `${x.kind} in ${x.file}${x.line ? ` (${x.line})` : ''}`).join('; '));
+  if (!s.reviews.length) warn.push('Nobody has reviewed this commit yet.');
+  $('shipWarn').textContent = warn.join(' ');
+  $('shipSecretsRow').style.display = s.secrets.length ? '' : 'none';
+  $('shipApprove').disabled = !s.ready;
+  $('shipPush').disabled = !(s.approval && s.approval.sha === s.sha);
+  $('shipDlg').showModal();
+}
+$('shipCancel').onclick = () => $('shipDlg').close();
+$('shipApprove').onclick = async () => {
+  try { await post('/api/task/ship/approve', { id: taskOf(), shown: shipShown }); await openShip(); $('shipMsg').textContent = '✓ Approved. Now push it.'; refreshTask(); }
+  catch (e) { $('shipMsg').textContent = e.message; }
+};
+$('shipPush').onclick = async () => {
+  $('shipPush').disabled = true; $('shipMsg').textContent = 'Checking again and pushing…';
+  try {
+    const r = await post('/api/task/ship/publish', { id: taskOf(), allowSecrets: $('shipSecretsOk').checked });
+    const where = r.pr ? `Pull request: ${r.pr.url}` : r.compareUrl ? `Open the pull request here: ${r.compareUrl}` : '';
+    $('shipMsg').textContent = `✓ Pushed ${short(r.sha)} to ${r.branch}. ${where}${r.prError ? ' ' + r.prError : ''}`;
+    const last = current()?.history.at(-1);
+    if (last) (last.notes ||= []).push(`The user pushed ${short(r.sha)} to ${r.branch}. ${where}`); // every AI hears about it
+    saveChats(); refreshTask();
+    if (r.pr?.url || r.compareUrl) { const a = document.createElement('a'); a.href = r.pr?.url || r.compareUrl; a.target = '_blank'; a.rel = 'noopener'; a.textContent = ' Open ↗'; $('shipMsg').appendChild(a); }
+  } catch (e) { $('shipMsg').textContent = e.message; }
+  $('shipPush').disabled = false;
+};
 
 // ---------- usage on hover: what each AI did today and its last usage limit ----------
 let usageTimer = null;

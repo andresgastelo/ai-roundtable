@@ -4,5 +4,9 @@ echo "$PWD|$*" > "$HOME/codex.args"
 if [ "$1" = "debug" ]; then echo '{"models":[{"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},{"slug":"secret","visibility":"hide"}]}'; exit 0; fi
 if [ "$1" = "login" ]; then echo "Not logged in"; exit 1; fi
 if [ -f "$HOME/limit" ]; then cat "$HOME/limit" >&2; exit 1; fi
-in=$(cat); while [ "$1" ]; do [ "$1" = "-o" ] && f=$2; shift; done
+in=$(cat); sandbox=""; dir=""; while [ "$1" ]; do [ "$1" = "-o" ] && f=$2; [ "$1" = "-s" ] && sandbox=$2; [ "$1" = "-C" ] && dir=$2; shift; done
+printf '%s' "$in" > "$HOME/codex.prompt"
+# "EDIT:name:text" in the request: write that file, like a real implementer would (only with a writable sandbox).
+edit=$(printf '%s' "$in" | grep -o 'EDIT:[A-Za-z0-9._-]*:[A-Za-z0-9 ._-]*' | head -1)
+if [ -n "$edit" ] && [ "$sandbox" = "workspace-write" ] && [ -n "$dir" ]; then name=$(echo "$edit" | cut -d: -f2); text=$(echo "$edit" | cut -d: -f3); printf '%s\n' "$text" > "$dir/$name"; fi
 echo "codex saw $(printf '%s' "$in" | grep -c 'said\]') other replies" > "$f"; echo "log noise"
