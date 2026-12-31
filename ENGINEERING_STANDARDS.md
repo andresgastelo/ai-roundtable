@@ -71,7 +71,7 @@ Status, checked against the code on 2026-12-31: ✅ done · ⚠️ partly done �
 | 41 | Reproducible builds | The Bun version is pinned in CI and in build.js | ✅ |
 | 42 | Configuration in the environment (12-factor) | All settings live in `.env` or environment variables; nothing is hard-coded per user | ✅ |
 | 43 | Logs for troubleshooting | `omniAI.log` next to the program records errors, without secrets | ✅ |
-| 44 | Update path for users | The version is visible; the update check is ready but blocked by the private repo (see HANDOFF) | ⚠️ |
+| 44 | Update path for users | The app checks GitHub Releases on start and links to the new version; maintainers publish with the "Publish release" workflow | ⚠️ (works once the repo is public and the first release is published) |
 
 ## G. User experience and accessibility
 | # | Skill | How it applies to omniAI | Status |
@@ -90,6 +90,6 @@ Status, checked against the code on 2026-12-31: ✅ done · ⚠️ partly done �
 ## Still below standard (work list)
 1. Run and fix on a real Windows and Mac machine (#23, #28).
 2. Put the browser (E2E) tests in the repo and in CI (#26, #29).
-3. Updates: the in-app update check needs a public download source (#44, see HANDOFF).
+3. Updates (#44): the person makes the repo public, then runs "Publish release".
 4. Code signing (#36): needs a paid Apple Developer account and a Windows code-signing certificate.
 5. Add a formatter (#22); split `server.js` into modules if it grows (#8, #17).

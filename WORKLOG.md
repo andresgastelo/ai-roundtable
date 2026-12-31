@@ -77,3 +77,13 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - Updates need a public release source (see HANDOFF).
   - Windows and Mac are still untested.
   - E2E browser tests are not in the repo yet; no formatter; programs unsigned.
+
+## 2026-12-31 — Claude — updates, option A (public repo plus releases)
+- Asked: the person chose option A (make the repo public, publish releases).
+- Did:
+  - Scanned the full git history before publishing: no keys, passwords or personal emails; all commits are authored as Claude <noreply@anthropic.com>.
+  - Tried to make the repo public: refused for this session type ("Repository settings writes are not permitted"). The person does it in Settings.
+  - Added .github/workflows/publish.yml, run by hand: tests, build, then publish a GitHub Release.
+  - README: download from Releases; how to publish a new version.
+- Verified: workflow YAML parses; the release-notes extraction was checked locally against CHANGELOG.md.
+- Open: the person makes the repo public and runs "Publish release" for v0.2.0; then confirm the in-app update banner against a later version.

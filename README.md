@@ -4,9 +4,14 @@ One group chat with Claude, ChatGPT, Gemini and Muse (Meta). You type once and a
 
 ## Download and run (no coding needed)
 
-Ready-made programs for Windows, Mac and Linux are built automatically on every update.
-On GitHub, open **Actions**, then the latest green **Build omniAI programs** run, and under **Artifacts** download the one for your computer.
-Unzip it and follow `START-HERE.txt`.
+Download the latest version from the **[Releases page](https://github.com/andresgastelo/ai-roundtable/releases/latest)**: pick the zip for your computer, unzip it and follow `START-HERE.txt`.
+omniAI checks for new versions each time it opens and shows a link when one is available.
+
+## Publishing a new version (maintainers)
+1. Raise `version` in `package.json` and add a section for it in `CHANGELOG.md`; push.
+2. On GitHub, open **Actions**, then **Publish release**, then **Run workflow**. It runs the tests, builds all four programs and publishes them as a Release.
+
+Every push also builds test copies (Actions, then **Build omniAI programs**, then **Artifacts**).
 
 To build them yourself: install [Bun](https://bun.sh), then run `bun build.js` (output in `dist/`).
 

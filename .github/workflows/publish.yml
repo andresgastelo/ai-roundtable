@@ -1,0 +1,49 @@
+name: Publish release
+
+# Run by hand: Actions tab > "Publish release" > "Run workflow".
+# Publishes the version in package.json as a GitHub Release with the four programs.
+# Every copy of omniAI checks this and tells its user that an update is available.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Run tests (stops here if any fail)
+        run: npm test
+      - name: Read version
+        id: v
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Stop if this version was already published
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          if gh release view "v${{ steps.v.outputs.version }}" >/dev/null 2>&1; then
+            echo "::error::v${{ steps.v.outputs.version }} is already published. Raise the version in package.json first."
+            exit 1
+          fi
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.5.0 }
+      - run: bun build.js
+      - name: Zip each program with the start guide
+        run: |
+          cd dist
+          cp ../.env.example env.example.txt
+          cp ../START-HERE.txt .
+          for f in omniAI-windows.exe omniAI-mac-apple-silicon omniAI-mac-intel omniAI-linux; do
+            zip -9 "${f%.exe}.zip" "$f" START-HERE.txt env.example.txt
+          done
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          NOTES=$(awk "/^## $V/{f=1;next} /^## /{f=0} f" CHANGELOG.md)
+          gh release create "v$V" dist/*.zip --title "omniAI $V" --notes "$NOTES
+
+          **Download the zip for your computer:** Windows, Mac with Apple chip (M1 or newer), older Intel Mac, or Linux. Unzip it and read START-HERE.txt."
