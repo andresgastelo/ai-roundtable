@@ -1420,6 +1420,30 @@ function openTerminal(command) {
 // The latest release. GitHub's API allows 60 questions an hour per network without signing in; when that runs
 // out (403/429) the release page's redirect (…/releases/latest → …/releases/tag/vX) still tells the version,
 // and the downloads have fixed addresses. Returns { status, release } (release is null when there is none).
+// --- 💡 Suggestions: users suggest features on omniAI's GitHub (with their own account); the owner's team picks them up ---
+// The suggestion opens as a filled-in GitHub form in the user's browser: they read it and press Submit themselves.
+// omniAI adds only what the user ticks (version and computer type), never chats or files.
+function suggestionUrl({ title = '', problem = '', idea = '', includeInfo = true } = {}) {
+  title = String(title).replace(/\s+/g, ' ').trim().slice(0, 120);
+  problem = String(problem).trim().slice(0, 3000);
+  idea = String(idea).trim().slice(0, 3000);
+  if (!title || !problem) throw new BadRequest('Give your suggestion a short title and say what you want to do.');
+  if (includeInfo) idea += `${idea ? '\n\n' : ''}_Sent from omniAI ${VERSION} on ${IS_WIN ? 'Windows' : process.platform === 'darwin' ? 'Mac' : 'Linux'}._`;
+  const q = new URLSearchParams({ template: 'feature_request.yml', title: `💡 ${title}`, problem, idea });
+  return `https://github.com/${REPO}/issues/new?${q}`;
+}
+// Open suggestions from users, most 👍 first. OMNI_SUGGESTIONS_FEED (tests only): a stand-in for GitHub's answer.
+async function listSuggestions() {
+  const url = process.env.OMNI_SUGGESTIONS_FEED || `https://api.github.com/repos/${REPO}/issues?labels=enhancement&state=open&per_page=50&sort=created&direction=desc`;
+  const r = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/vnd.github+json', 'user-agent': 'omniAI' } });
+  if (r.status === 403 || r.status === 429) throw new BadRequest('GitHub says to wait a bit (too many requests from this network). Try again in a few minutes, or open the list on GitHub.');
+  if (!r.ok) throw new BadRequest(`GitHub did not answer (${r.status}).`);
+  const items = (await r.json()).filter((i) => !i.pull_request);
+  return items.map((i) => ({ number: i.number, title: String(i.title || '').replace(/^💡\s*/, '').slice(0, 200), body: String(i.body || '').slice(0, 4000),
+    url: i.html_url, by: i.user?.login || '', votes: i.reactions?.['+1'] || 0, comments: i.comments || 0, created: i.created_at }))
+    .sort((a, b) => b.votes - a.votes || String(b.created).localeCompare(String(a.created)));
+}
+
 async function latestRelease(apiUrl = `https://api.github.com/repos/${REPO}/releases/latest`, pageUrl = `https://github.com/${REPO}/releases/latest`) {
   const r = await fetch(apiUrl, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/vnd.github+json', 'user-agent': 'omniAI' } });
   if (r.ok) return { status: 200, release: await r.json() };
@@ -1916,6 +1940,12 @@ const server = http
         log('try-changed-omniai', port);
         return send(res, 200, { port, url: `http://localhost:${port}` });
       }
+      if (req.method === 'POST' && req.url === '/api/suggest') {
+        const url = suggestionUrl(await readBody(req));
+        if (process.env.OPEN_BROWSER !== '0') openBrowser(url);
+        return send(res, 200, { url });
+      }
+      if (req.method === 'GET' && req.url === '/api/suggestions') return send(res, 200, { suggestions: await listSuggestions(), all: `https://github.com/${REPO}/issues?q=is%3Aopen+label%3Aenhancement` });
       if (req.method === 'POST' && req.url === '/api/self/project') {
         // omniAI's own code as a project (downloaded once, then reused). OMNI_SELF_DIR: a local checkout instead (tests, developers).
         return send(res, 200, process.env.OMNI_SELF_DIR ? await proj.addLocalProject(process.env.OMNI_SELF_DIR, 'omniAI') : await proj.cloneProject(REPO));
@@ -2210,4 +2240,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED || globalThis.OMNI_START) start(Number(PORT)); // OMNI_START: started by the installer's launch.js
 
-module.exports = { latestRelease, shareable, buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide, findCommandLines, commandLineGuide, assetsGuide, assetInventory };
+module.exports = { latestRelease, shareable, buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide, findCommandLines, commandLineGuide, assetsGuide, assetInventory, suggestionUrl };

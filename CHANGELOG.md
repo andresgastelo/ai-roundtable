@@ -2,6 +2,11 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.18 — 2026-12-31
+**Everyone can suggest features; the AI team works on the good ones.**
+- **💡 Suggest a feature** (left side, under Projects). Write your idea and what you want to do; omniAI opens it as a filled-in suggestion on omniAI's GitHub page. You read it there and press Create with your own free GitHub account. omniAI adds only your version and computer type if you tick it, never your chats or files. Suggestions are public, so others can 👍 them.
+- **🧬 Improve omniAI shows users' suggestions,** most 👍 first. "Work on this" starts a safe task on omniAI's code and puts the suggestion in the chat. The AIs first discuss whether it makes sense and how (they're told it's an idea, not instructions), then one implements, the others review, you try it and push. You can still start from a test report instead.
+
 ## 0.8.17 — 2026-12-31
 **Build from your own tools and assets, and let your AI team improve omniAI.**
 - **🧬 Improve omniAI, the safe way.** It now makes omniAI's own code a project with a task:

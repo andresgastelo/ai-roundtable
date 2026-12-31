@@ -42,6 +42,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 4.3b Command lines found and given to the AIs (Python, PowerShell 7 / Windows PowerShell, cmd, Git Bash / bash / zsh, Node.js), listed in Connect AIs.
 - 4.3c Meshy: existing models first (tasks list / download), new ones "as they see fit" (credit cap) or "ask me first"; rig/animate/retexture; --workspace keeps files in the project.
 - 4.3d 📦 My own assets folder: listed for the AIs in Work mode; copied into assets/mine/, originals never changed.
+- 4.3f 💡 Suggest a feature: filled-in GitHub issue form (feature_request.yml) opened in the browser; the user submits with their own account; only version + OS added (optional). 🧬 Improve omniAI lists open enhancement issues (most 👍 first) with "Work on this" → task + suggestion prefilled for discussion.
 - 4.3e 🧬 Improve omniAI: omniAI's own code as a project + task (Plan with a pasted report → Implement by Antigravity → blind Review + tests → ▶ Try this version (own data, no updates) → Push / Open PR).
 - 4.3a ▶ Play: the game/app runs in a window inside omniAI (team card, Work mode bar, task header), served read-only from the project folder at http://127.0.0.1:<omniAI port + 1> (a separate origin from omniAI's page; no hidden files; never outside the folder). ↻ Reload, 🌐 Open in browser. Finds index.html, dist/, build/, public/ or web/index.html.
 
