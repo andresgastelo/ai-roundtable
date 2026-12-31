@@ -99,6 +99,9 @@ const CLI = {
   claude: () => process.env.CLAUDE_CLI || 'claude',
   chatgpt: () => process.env.CODEX_CLI || 'codex',
   gemini: () => process.env.GEMINI_CLI || 'gemini',
+  // Muse Code (Meta): its one-shot command is not verified yet, so it is set in .env,
+  // e.g. MUSE_CLI_COMMAND=muse -p  (prompt goes in on stdin, reply read from stdout)
+  muse: () => (process.env.MUSE_CLI_COMMAND || '').trim().split(/\s+/)[0] || null,
 };
 
 function onPath(cmd) {
@@ -115,7 +118,7 @@ function modeOf(id) {
   const forced = (process.env[`${id.toUpperCase()}_MODE`] || '').toLowerCase();
   if (forced === 'api' || forced === 'account') return forced;
   if (PROVIDERS[id].key()) return 'api';
-  if (CLI[id] && onPath(CLI[id]())) return 'account';
+  if (CLI[id] && CLI[id]() && onPath(CLI[id]())) return 'account';
   return null;
 }
 
@@ -171,7 +174,11 @@ async function callCli(id, system, messages) {
       const out = await run(CLI.gemini(), args, prompt, cwd);
       try { return JSON.parse(out.slice(out.indexOf('{'))).response.trim(); } catch { return out.trim(); }
     }
-    throw new Error(`${PROVIDERS[id].label} has no account sign-in tool; it needs an API key.`);
+    if (id === 'muse' && process.env.MUSE_CLI_COMMAND) {
+      const [cmd, ...args] = process.env.MUSE_CLI_COMMAND.trim().split(/\s+/);
+      return (await run(cmd, args, prompt, cwd)).trim();
+    }
+    throw new Error(`${PROVIDERS[id].label} has no account sign-in tool set up.`);
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
@@ -182,7 +189,7 @@ async function callProvider(id, system, messages) {
   const mode = modeOf(id);
   if (mode === 'account') return callCli(id, system, messages);
   const key = p.key();
-  if (!key) throw new Error(CLI[id] ? `${p.label} is not set up: install and sign in to its app (see README) or add an API key to .env` : `${p.label} has no account sign-in option; it needs an API key in .env`);
+  if (!key) throw new Error(`${p.label} is not connected: install and sign in to its app (see README).`);
 
   if (id === 'claude') {
     const r = await fetch('https://api.anthropic.com/v1/messages', {

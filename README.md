@@ -1,6 +1,6 @@
 # omniAI
 
-One chat window that talks to Claude, ChatGPT, Gemini and Muse (Meta) at the same time. Every AI sees everything you type and everything the other AIs reply.
+One group chat with Claude, ChatGPT, Gemini and Muse (Meta). You type once and all of them answer. Every AI sees everything you type and everything the others say, and they can reply to each other. No API keys needed: it uses your own accounts.
 
 ## Setup
 
@@ -23,7 +23,11 @@ omniAI runs each company's official app in the background, signed in with your o
 
 Each AI whose app is installed and signed in appears checked at the top of the page.
 
-**Muse has no sign-in app**, so it needs an API key (Option B). Without one it is simply left out.
+**Muse** works through Meta's Muse Code app, which you sign into with your Meta developer account. Install it with `curl -fsSL https://dev.meta.ai/install.sh | bash` (macOS/Linux) and sign in by running `muse` once. Then tell omniAI how to run it with one message, by adding a line to `.env`:
+```
+MUSE_CLI_COMMAND=muse -p
+```
+`muse -p` is a guess based on how the other apps work. Check `muse --help` for the option that "prints a reply and exits" and use that. omniAI sends the conversation on standard input and reads the reply from the output. Muse Code may need a Muse Code plan from Meta.
 
 Good to know:
 - Replies take a little longer than with API keys, because each message starts the app fresh.
@@ -42,6 +46,8 @@ Copy `.env.example` to `.env` and paste in any keys you have:
 If an AI has an API key, omniAI uses the key. To force a choice, set `CLAUDE_MODE`, `CHATGPT_MODE` or `GEMINI_MODE` to `account` or `api` in `.env`.
 
 ## How it works
+
+- **Then discuss**: after they all answer you, the AIs can take 1–3 extra turns replying to each other (agreeing, correcting, adding), without you typing anything. **Stop** ends a discussion early. Set it to "No" if you only want their answers.
 
 - **Take turns** (the default): Claude answers first, then ChatGPT answers after reading Claude's reply, then Gemini, then Muse, each reading every reply before it. This lets them build on or correct each other.
 - **All at once**: all of them answer at the same time without seeing each other's replies for that message. They still see every earlier reply on the next turn.

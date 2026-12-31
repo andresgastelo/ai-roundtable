@@ -34,6 +34,7 @@
   form button { padding:0 22px; background:#2d6cdf; border:none; color:#fff; font-size:15px; }
   form button:disabled { opacity:.5; }
   .hint { color:var(--muted); font-size:12px; }
+  .divider { align-self:center; color:var(--muted); font-size:12px; }
 </style>
 </head>
 <body>
@@ -46,6 +47,15 @@
       <option value="parallel">All at once (faster)</option>
     </select>
   </label>
+  <label class="hint">Then discuss
+    <select id="rounds">
+      <option value="0">No (just answer me)</option>
+      <option value="1" selected>1 round</option>
+      <option value="2">2 rounds</option>
+      <option value="3">3 rounds</option>
+    </select>
+  </label>
+  <button id="stop" type="button" disabled>Stop</button>
   <button id="clear" type="button">New chat</button>
 </header>
 <div id="log"></div>
@@ -56,6 +66,8 @@
 
 <script>
 const ORDER = ['claude', 'chatgpt', 'gemini', 'muse'];
+const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, say so in one line.)";
+let stopRequested = false;
 let providers = {};
 let history = JSON.parse(localStorage.getItem('omniai-history') || '[]');
 const $ = (id) => document.getElementById(id);
@@ -73,11 +85,20 @@ function bubble(container, cls, who, text) {
   return d;
 }
 
+function userOrDivider(r, text) {
+  if (text === DISCUSS) {
+    const d = document.createElement('div');
+    d.className = 'divider';
+    d.textContent = '↻ the AIs reply to each other';
+    r.appendChild(d);
+  } else bubble(r, 'user', 'You', text);
+}
+
 function renderRound(round) {
   const r = document.createElement('div');
   r.className = 'round';
   $('log').appendChild(r);
-  bubble(r, 'user', 'You', round.user);
+  userOrDivider(r, round.user);
   for (const id of round.order || ORDER) {
     if (round.replies[id] != null) bubble(r, id, providers[id]?.label || id, round.replies[id]);
   }
@@ -104,7 +125,7 @@ async function send(message) {
   const r = document.createElement('div');
   r.className = 'round';
   $('log').appendChild(r);
-  bubble(r, 'user', 'You', message);
+  userOrDivider(r, message);
 
   const run = async (id, sameRound) => {
     const b = bubble(r, id, providers[id].label, '');
@@ -122,6 +143,7 @@ async function send(message) {
 
   if (mode === 'roundrobin') {
     for (const id of ids) {
+      if (stopRequested) break;
       const seen = Object.fromEntries(Object.entries(round.replies).filter(([, t]) => t));
       await run(id, seen);
     }
@@ -138,11 +160,17 @@ $('f').addEventListener('submit', async (e) => {
   if (!msg) return;
   $('input').value = '';
   $('send').disabled = true;
-  try { await send(msg); } finally { $('send').disabled = false; $('input').focus(); }
+  stopRequested = false;
+  $('stop').disabled = false;
+  try {
+    await send(msg);
+    for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) await send(DISCUSS);
+  } finally { $('send').disabled = false; $('stop').disabled = true; $('input').focus(); }
 });
 $('input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); }
 });
+$('stop').onclick = () => { stopRequested = true; $('stop').disabled = true; };
 $('clear').onclick = () => { if (confirm('Start a new chat?')) { history = []; save(); $('log').innerHTML = ''; } };
 
 (async () => {
@@ -151,7 +179,7 @@ $('clear').onclick = () => { if (confirm('Start a new chat?')) { history = []; s
     const p = providers[id];
     const c = document.createElement('label');
     c.className = 'chip' + (p.configured ? '' : ' off');
-    c.title = p.configured ? p.model : 'No API key in .env';
+    c.title = p.configured ? (p.mode === 'account' ? 'Using your account' : p.model) : 'Not connected: see README';
     c.innerHTML = `<input type="checkbox" id="en-${id}" ${p.configured ? 'checked' : 'disabled'}>
       <span class="dot" style="background:var(--${id})"></span>${p.label}`;
     $('chips').appendChild(c);

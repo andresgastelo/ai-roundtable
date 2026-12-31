@@ -2,21 +2,25 @@
 
 _Last updated: 2026-12-31 by Claude (Claude Code, cloud session)_
 
+**The person does not want to use API keys.** Account mode (the official CLIs signed in with their own subscriptions) is the main path. API mode stays only as a fallback.
+
 ## What this is
 omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answer the user and all see the whole conversation, including each other's replies. It is a zero-dependency Node.js app (`server.js` plus `public/index.html`).
 
 ## Current state
 - **Works (tested):** the conversation each AI receives is built correctly, so each sees the user's messages and every other AI's replies. The UI ran in a headless browser with stand-in replies. "Take turns" mode passed each AI the earlier replies in order.
+- **Discussion rounds** (tested in a browser with stand-in AIs): after answering the user, the AIs take 0–3 extra turns replying to each other. Each turn sends a fixed moderator note (`DISCUSS` in `public/index.html`) as the user message, shown as a divider in the UI. There's a Stop button.
 - **Account mode** (use the person's own subscriptions, no API keys): runs the official CLIs, `claude` (Claude Code), `codex` (OpenAI Codex, "Sign in with ChatGPT") and `gemini` (Gemini CLI, Google sign-in).
   - Claude via account mode returned a real reply (from a cloud session's own sign-in).
   - Codex and Gemini were installed but **not signed in** during testing. They returned clear "not signed in" errors. A real signed-in reply has **not been tested yet**.
 - **API mode:** code for the Anthropic, OpenAI, Gemini and Meta Model APIs exists but has **never been run with real keys**.
-- **Muse:** API key only (Meta has no account sign-in CLI). The default model `muse-spark-1.1` is from Meta's docs; other sources list newer IDs. Confirm it in the Meta dashboard.
+- **Muse:** via Meta's Muse Code CLI (Meta developer account sign-in). Its one-shot flags could not be verified (docs were blocked on the build network), so the command is set by the user in `.env` as `MUSE_CLI_COMMAND` (prompt on stdin, reply on stdout). Plumbing was tested with a stand-in. API key also possible. The default model `muse-spark-1.1` is from Meta's docs; other sources list newer IDs. Confirm it in the Meta dashboard.
 
 ## Next steps
-1. The person signs in to the three CLIs on their computer and runs omniAI (see README, Option A). Fix whatever breaks on the first real run.
-2. Check that Codex's and Gemini's real output is clean, with no extra log text in the reply.
-3. Optional: decide whether to rename the GitHub repo from `ai-roundtable` to `omniAI` (asked, not yet answered).
+1. The person signs in to the CLIs (Claude Code, Codex, Gemini CLI, and Muse Code if they have it) on their computer and runs omniAI (see README, Option A). Fix whatever breaks on the first real run.
+2. Check that the real output from Codex, Gemini and Muse Code is clean, with no extra log text in the reply. Confirm Muse Code's one-shot flag and update README/.env.example.
+3. Check that discussion rounds stay useful (they don't just agree or repeat); tune the `DISCUSS` text if needed.
+4. Optional: decide whether to rename the GitHub repo from `ai-roundtable` to `omniAI` (asked, not yet answered).
 
 ## How to run and test
 - Run: `node server.js`, then open http://localhost:3000
@@ -29,6 +33,8 @@ omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answ
 - If an AI has both an API key and a CLI, the key wins. Override with `CLAUDE_MODE`, `CHATGPT_MODE` or `GEMINI_MODE` (`account` or `api`).
 - CLIs run in an empty temporary folder with tools off or read-only, so they cannot touch files.
 - Other AIs' replies are folded into the next user turn, labelled `[Name said]:`, so every API keeps a valid user/assistant order.
+
+- Work for this project stays in this repo only (the person's instruction). Don't add files to other repos such as cabinas-strike.
 
 ## Where things live
 - Repo: https://github.com/andresgastelo/ai-roundtable (private), branch `main`

@@ -25,3 +25,15 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Did: added AGENTS.md (shared rules, read by Codex), GEMINI.md (read by Gemini CLI) and CLAUDE.md (read by Claude Code), all pointing to the same rules. Added HANDOFF.md (current state and a starter prompt) and this WORKLOG.md, backfilled from the git history.
 - Verified: files committed and pushed to main.
 - Open: none.
+
+## 2026-12-31 — Claude — keep work in this repo; AIs talk to each other; Muse via account
+- Asked: no API keys; one chat where all AIs (Claude, ChatGPT, Gemini, Muse) hear the user and communicate with each other; keep all work in the omniAI repo only.
+- Did:
+  - Reverted the handoff files I had briefly added to cabinas-strike, whose content is now identical to before.
+  - Added "Then discuss" rounds (0–3) where the AIs reply to each other, plus a Stop button.
+  - Added Muse through Muse Code, using a command set by the user (`MUSE_CLI_COMMAND`).
+  - Updated README, .env.example and HANDOFF.
+- Verified: headless browser with four stand-in CLIs. Each AI got the earlier replies in order, and the discussion round got the full history. Found and fixed a quote bug in the DISCUSS string, which had broken the page.
+- Open:
+  - Muse Code's real one-shot flag is unverified; its docs were blocked on this network.
+  - No real signed-in run of Codex, Gemini or Muse yet.
