@@ -446,6 +446,25 @@ test('▶ Play runs the game inside omniAI; Reload and Close work (v0.8.16)', { 
   await page.waitForFunction(() => document.getElementById('playFrame').getAttribute('src') === 'about:blank'); // stops the game's sound
 });
 
+test('⚙️ Settings: my own assets folder is checked and remembered; Meshy spending choice (v0.8.17)', { skip }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-myassets-'));
+  fs.writeFileSync(path.join(dir, 'tree.glb'), 'x'); fs.writeFileSync(path.join(dir, 'bark.png'), 'x');
+  await page.click('#settingsBtn');
+  await page.fill('#assetsDir', dir);
+  await page.dispatchEvent('#assetsDir', 'change');
+  await page.waitForFunction(() => /✓ 2 files/.test(document.getElementById('assetsMsg').textContent));
+  await page.selectOption('#meshyMode', 'ask');
+  await page.click('#closeSettings');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('omniai-settings')).tools);
+  assert.deepStrictEqual([saved.assetsDir, saved.meshyMode], [dir, 'ask']);
+  await page.click('#settingsBtn');
+  await page.fill('#assetsDir', '/');
+  await page.dispatchEvent('#assetsDir', 'change');
+  await page.waitForFunction(() => /✗ Pick a specific folder/.test(document.getElementById('assetsMsg').textContent));
+  await page.fill('#assetsDir', '');
+  await page.click('#closeSettings');
+});
+
 test('discussion ends early when every AI passes; your name and the pinned brief go to every AI; live status dots', { skip }, async () => {
   await page.click('#newChat');
   for (const id of ['claude', 'chatgpt', 'gemini']) await role(id, 'reply');
@@ -454,16 +473,16 @@ test('discussion ends early when every AI passes; your name and the pinned brief
   await page.fill('#briefText', 'Repo: andresgastelo/omniai-sandbox');
   await page.click('#briefSave');
   assert.match(await page.locator('#briefBtn').innerText(), /✓/);
-  await page.evaluate(() => { settings.userName = 'Percy'; });
+  await page.evaluate(() => { settings.userName = 'Sam'; });
   passDiscuss = true;
   await say('Plan the task');
   passDiscuss = false;
   const discuss = calls.filter((c) => c.message.startsWith('(No new message'));
   assert.strictEqual(discuss.length, 3, 'only one discussion round (3 AIs), not three');
   assert.match(await page.locator('#log').innerText(), /discussion ended early/);
-  assert.ok(calls.every((c) => c.brief === 'Repo: andresgastelo/omniai-sandbox' && c.userName === 'Percy'));
+  assert.ok(calls.every((c) => c.brief === 'Repo: andresgastelo/omniai-sandbox' && c.userName === 'Sam'));
   assert.strictEqual(await page.locator('.member[data-id=claude]').getAttribute('data-live'), 'done');
-  assert.match(await page.locator('.msg.user .sender').last().innerText(), /Percy/);
+  assert.match(await page.locator('.msg.user .sender').last().innerText(), /Sam/);
   await page.evaluate(() => { settings.userName = ''; });
 });
 

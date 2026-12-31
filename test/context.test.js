@@ -97,13 +97,40 @@ test('creative tools: the AIs get instructions only for tools that are on and in
   const { toolGuide } = require('../server.js');
   const all = toolGuide({ meshy: true, blender: true, unreal: true, meshyCredits: 25 });
   assert.match(all, /meshy"? make "[^"]+" -o assets\/models\/barrel\.glb --max-credits 25/);
-  assert.match(all, /blender"? --background --python/);
+  assert.match(all, /blender"? --background --factory-startup --python tools\/your_script\.py --python-exit-code 1/);
+  // v0.8.17: existing Meshy models first, files kept in the project, spending as the user chose.
+  assert.match(all, /tasks list --page-size 30 --format json/);
+  assert.match(all, /download <task-id> -o assets\/models\/<name>\/ --workspace \./);
+  assert.match(all, /as it sees fit, at most 25 credits per model/);
+  assert.match(toolGuide({ meshy: true, meshyMode: 'ask' }), /wait for the user's OK/);
+  assert.match(all, /-unattended -nosplash -nullrhi/);
   assert.match(all, /-run=pythonscript -script=/);
   assert.match(all, /PythonScriptPlugin/);
   assert.doesNotMatch(toolGuide({ meshy: true }), /Blender|Unreal/);
   assert.match(toolGuide({ meshy: true, meshyCredits: 99999 }), /--max-credits 500/, 'credit cap has a ceiling');
   assert.strictEqual(toolGuide({}), '');
   delete process.env.UNREAL_EDITOR_PATH; delete process.env.BLENDER_PATH; delete process.env.MESHY_CLI;
+});
+
+test('the AIs are told which command lines this computer has, and about the user\'s own assets folder', async () => {
+  const { findCommandLines, commandLineGuide, assetsGuide, assetInventory } = require('../server.js');
+  const cl = await findCommandLines();
+  assert.ok(cl.list.some((c) => c.id === 'node' && c.version === process.version));
+  if (process.platform !== 'win32') assert.ok(cl.list.some((c) => c.id === 'bash'), JSON.stringify(cl.list));
+  const g = commandLineGuide();
+  assert.match(g, /COMMAND LINES on the user's computer \((Windows|Linux|macOS)\): .*Node\.js/);
+  assert.match(g, /prefer Python or Node\.js/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-assets-'));
+  fs.mkdirSync(path.join(dir, 'models')); fs.mkdirSync(path.join(dir, '.secret'));
+  fs.writeFileSync(path.join(dir, 'models', 'llama.glb'), 'x'); fs.writeFileSync(path.join(dir, 'grass.png'), 'x'); fs.writeFileSync(path.join(dir, '.secret', 'k'), 'x');
+  const inv = assetInventory(dir);
+  assert.deepStrictEqual([inv.total, inv.sample.sort()], [2, ['grass.png', 'models/llama.glb']], 'hidden folders are skipped');
+  const a = assetsGuide({ assetsDir: dir });
+  assert.match(a, /THE USER'S OWN ASSETS .* 2 files/);
+  assert.match(a, /- models\/llama\.glb/);
+  assert.match(a, /never change, move or delete/);
+  assert.strictEqual(assetsGuide({ assetsDir: os.homedir() }), '', 'not the whole home folder');
+  assert.strictEqual(assetsGuide({ assetsDir: 'relative/path' }), '');
 });
 
 test('AI app errors are cleaned up and explained', () => {
@@ -127,9 +154,9 @@ test('every AI is told what omniAI is and what it may do this turn, plus the pin
 });
 
 test('messages carry the sender name; trimmed history says so', () => {
-  const msgs = buildMessages('claude', [{ user: 'hi', by: 'Alfred', replies: { claude: 'hey' } }], 'next', {}, 'Percy');
+  const msgs = buildMessages('claude', [{ user: 'hi', by: 'Alfred', replies: { claude: 'hey' } }], 'next', {}, 'Sam');
   assert.match(msgs[0].content, /^\[User: Alfred\]:/);
-  assert.match(msgs.at(-1).content, /\[User: Percy\]:\nnext/);
+  assert.match(msgs.at(-1).content, /\[User: Sam\]:\nnext/);
   assert.match(buildMessages('claude', [], 'x', {})[0].content, /^\[User\]:/);
   const many = Array.from({ length: 40 }, (_, i) => ({ user: `u${i}`, replies: {} }));
   assert.match(buildMessages('claude', many, 'last', {})[0].content, /10 oldest rounds of this chat are not shown/);

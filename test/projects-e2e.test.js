@@ -11,7 +11,7 @@ let chromium;
 try { ({ chromium } = require('playwright')); } catch {}
 const skip = !chromium ? 'playwright not installed' : process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
 const PORT = 4500 + Math.floor(Math.random() * 90);
-let server, browser, page, home, bare, checkout;
+let server, browser, page, home, bare, checkout, selfDir;
 const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' }).trim();
 
 test.before(async () => {
@@ -24,7 +24,17 @@ test.before(async () => {
   fs.writeFileSync(path.join(seed, 'README.md'), '# Sandbox\n');
   g(seed, 'add', '-A'); g(seed, 'commit', '-qm', 'start'); g(seed, 'push', '-q', 'origin', 'HEAD:main');
   checkout = path.join(home, 'my-project'); g(home, 'clone', '-q', bare, checkout);
-  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects') };
+  // A stand-in for omniAI's own code (🧬 Improve omniAI): a server.js that answers, and a page.
+  const selfBare = path.join(home, 'ai-roundtable.git');
+  g(home, 'init', '-q', '--bare', '-b', 'main', selfBare);
+  const selfSeed = path.join(home, 'self-seed'); g(home, 'clone', '-q', selfBare, selfSeed);
+  fs.mkdirSync(path.join(selfSeed, 'public'));
+  fs.writeFileSync(path.join(selfSeed, 'public', 'index.html'), '<h1>omniAI</h1>');
+  fs.writeFileSync(path.join(selfSeed, 'server.js'), "require('http').createServer((q, s) => s.end('changed omniAI')).listen(process.env.PORT, '127.0.0.1'); setTimeout(() => process.exit(0), 20000);\n");
+  fs.writeFileSync(path.join(selfSeed, 'package.json'), '{"name":"omniai","scripts":{"test":"node -e 0"}}');
+  g(selfSeed, 'add', '-A'); g(selfSeed, 'commit', '-qm', 'start'); g(selfSeed, 'push', '-q', 'origin', 'HEAD:main');
+  selfDir = path.join(home, 'ai-roundtable'); g(home, 'clone', '-q', selfBare, selfDir);
+  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_SELF_DIR: selfDir };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY']) delete env[k];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${PORT}/api/version`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
@@ -100,4 +110,33 @@ test('Plan → Implement (ChatGPT only) → Review (others, read-only) → appro
   assert.ok(g(bare, 'rev-parse', `refs/heads/${branch}`).startsWith(cand));
   assert.strictEqual(g(checkout, 'status', '--porcelain'), '', 'your own checkout was never changed');
   if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'projects.png') });
+});
+
+test('🧬 Improve omniAI: omniAI’s own code becomes a task (Antigravity implements), the report goes to Plan, and ▶ Try runs that version', { skip }, async () => {
+  const asked = [];
+  page.removeAllListeners('dialog');
+  page.on('dialog', (d) => { asked.push(d.message()); d.accept(d.type() === 'prompt' ? 'Fixes from the Muse report' : undefined); });
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  await page.click('#improve');
+  await page.waitForFunction(() => /Fixes from the Muse report/.test(document.querySelector('#taskBar')?.textContent || ''), null, { timeout: 30000 });
+  assert.match(asked[0], /Antigravity when it is connected/);
+  assert.strictEqual(await page.inputValue('#tbImpl'), 'antigravity');
+  assert.match(await page.locator('#log').innerText(), /Step 1 Plan: paste the test report/);
+  assert.match(await page.getAttribute('#input', 'placeholder'), /Paste the test report/);
+  const brief = await page.evaluate(() => current().brief);
+  assert.match(brief, /AGENTS\.md and HANDOFF\.md/);
+  assert.ok(await page.isVisible('#tbTry'));
+  assert.ok(!(await page.isVisible('#tbPlay')));
+  // Plan: everyone discusses the pasted report.
+  await say('Muse report: the Copy button gives no feedback.');
+  const names = await page.locator('.round').last().locator('.msg .name').allInnerTexts();
+  assert.ok(names.length >= 2, JSON.stringify(names));
+  // ▶ Try this version: the task's copy runs next to this omniAI, with its own data.
+  await page.click('#tbTry');
+  await page.waitForFunction(() => /Running at localhost:\d+/.test(document.getElementById('tbTry').textContent));
+  const port = (await page.locator('#tbTry').innerText()).match(/localhost:(\d+)/)[1];
+  let text = '';
+  for (let i = 0; i < 50 && !text; i++) { try { text = await (await fetch(`http://127.0.0.1:${port}/`)).text(); } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  assert.strictEqual(text, 'changed omniAI');
+  assert.strictEqual(g(selfDir, 'status', '--porcelain'), '', 'the omniAI checkout itself is untouched');
 });

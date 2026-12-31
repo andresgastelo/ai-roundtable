@@ -2,6 +2,20 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.17 — 2026-12-31
+**Build from your own tools and assets, and let your AI team improve omniAI.**
+- **🧬 Improve omniAI, the safe way.** It now makes omniAI's own code a project with a task:
+  1. Plan: paste a test report (for example from Muse). Every AI discusses it and they agree on the fixes.
+  2. Implement: one AI makes the fixes. Antigravity is chosen when it is connected.
+  3. Review: the others review on their own, and omniAI runs the tests.
+
+  **▶ Try this version of omniAI** starts the changed omniAI next to yours (its own chats and data, no self-update). **🚀 Push / Open PR** sends it to GitHub for you to merge. The omniAI you use never changes until a release is published and you update. The AIs are told to follow AGENTS.md and HANDOFF.md, run the tests and keep the logs.
+- **Command lines.** omniAI finds Python, PowerShell 7, Windows PowerShell, Command Prompt, Git Bash (or bash/zsh on Mac and Linux) and Node.js on your computer. It tells the AIs exactly which ones you have and how to call each, so their scripts run on your machine. Connect AIs shows the list.
+- **Meshy: your account, your models.** The AIs now check the models already in your Meshy account first and download the ones that fit (free to reuse), before making new ones. They can also rig, animate and retexture. In ⚙️ Settings, choose whether they make new models as they see fit (within your credit limit) or ask you first, listing each model and its cost. Meshy files always stay inside the project.
+- **📦 My own assets.** Point omniAI at a folder of your models, textures, sounds or pictures (⚙️ Settings). In Work mode the AIs see what's in it and build with it first. They copy what they use into the project and never change your originals.
+- **Blender and Unreal from the command line.** Blender scripts report failure properly (exit code), and Unreal uses UnrealEditor-Cmd without a window when it's there.
+- Fixed: checkboxes in ⚙️ Settings sat on their own line above their words.
+
 ## 0.8.16 — 2026-12-31
 **Build games and apps, and play them inside omniAI.**
 - **▶ Play.** A window inside omniAI runs the game or app your AIs are building, straight from the project folder. ↻ Reload shows their latest changes; 🌐 Open in browser opens it full size (for sound, controllers and full screen). Find it in three places: on the "Team project ready" card, in the Work mode bar, and in a project task's header (it plays that task's version).
