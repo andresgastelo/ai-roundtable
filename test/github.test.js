@@ -22,7 +22,16 @@ test.before(() => {
 });
 test.after(() => { process.env.PATH = oldPath; process.env.HOME = oldHome; delete process.env.GIT_CONFIG_COUNT; });
 
-const withPath = (dirs) => { process.env.PATH = [...dirs, '/usr/bin', '/bin'].join(path.delimiter); };
+// Only git, sh and cat on PATH, so a real gh on the test machine is never found.
+let onlyGit;
+const withPath = (dirs) => {
+  if (!onlyGit) {
+    onlyGit = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-bin-'));
+    const { execFileSync } = require('node:child_process');
+    for (const c of ['git', 'sh', 'cat']) fs.symlinkSync(execFileSync('sh', ['-c', `command -v ${c}`], { encoding: 'utf8', env: { PATH: oldPath } }).trim(), path.join(onlyGit, c));
+  }
+  process.env.PATH = [...dirs, onlyGit].join(path.delimiter);
+};
 const ghBin = path.join(__dirname, 'fixtures', 'gh-bin');
 
 test('no GitHub app: status says so, and the clone error points to "Sign in to GitHub"', { skip }, async () => {
