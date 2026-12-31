@@ -8,49 +8,72 @@
   :root { --bg:#0f1115; --panel:#181b22; --text:#e8e8ea; --muted:#9097a3; --line:#2a2f3a;
           --claude:#d97757; --chatgpt:#10a37f; --gemini:#4b8bf5; --muse:#a970ff; --user:#3a3f4b; }
   * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text);
-         display:flex; flex-direction:column; height:100vh; }
-  header { padding:12px 18px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
-  header h1 { font-size:17px; margin:0 12px 0 0; }
-  .chip { font-size:13px; padding:3px 10px; border-radius:99px; border:1px solid var(--line); display:flex; gap:6px; align-items:center; }
-  .chip input { margin:0; }
-  .dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; height:100vh; }
+  header { padding:10px 18px; border-bottom:1px solid var(--line); display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0 8px 0 0; }
+  .chip { font-size:13px; padding:2px 4px 2px 10px; border-radius:99px; border:1px solid var(--line); display:flex; gap:6px; align-items:center; }
+  .chip select { padding:2px 4px; border-radius:99px; font-size:12px; }
+  .chip.listen { border-style:dashed; } .chip.offrole { opacity:.5; }
+  .dot { width:8px; height:8px; border-radius:50%; display:inline-block; flex:none; }
   .off { opacity:.45; }
   select, button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; font-size:13px; }
-  button { cursor:pointer; }
+  button { cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
+  .main { flex:1; display:flex; min-height:0; }
+  aside { width:220px; border-right:1px solid var(--line); display:flex; flex-direction:column; padding:10px; gap:8px; }
+  #chats { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:2px; }
+  .chatitem { display:flex; align-items:center; border-radius:8px; }
+  .chatitem.active { background:var(--panel); }
+  .chatitem .t { flex:1; padding:7px 8px; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+  .chatitem .x { border:none; background:none; color:var(--muted); padding:2px 6px; visibility:hidden; }
+  .chatitem:hover .x { visibility:visible; }
+  .col { flex:1; display:flex; flex-direction:column; min-width:0; }
   #log { flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:14px; }
   .round { display:flex; flex-direction:column; gap:10px; }
-  .msg { padding:10px 14px; border-radius:10px; background:var(--panel); border-left:4px solid var(--line); white-space:pre-wrap; max-width:900px; }
-  .msg.user { background:var(--user); align-self:flex-end; border-left:none; }
-  .who { font-size:12px; font-weight:600; margin-bottom:4px; }
+  .msg { padding:10px 14px; border-radius:10px; background:var(--panel); border-left:4px solid var(--line); max-width:900px; overflow-wrap:anywhere; }
+  .msg.user { background:var(--user); align-self:flex-end; border-left:none; white-space:pre-wrap; }
+  .who { font-size:12px; font-weight:600; margin-bottom:4px; display:flex; gap:8px; align-items:center; }
+  .who .meta { font-weight:400; color:var(--muted); }
+  .who .tools { margin-left:auto; display:flex; gap:4px; }
+  .who .tools button { padding:1px 8px; font-size:11px; }
+  .body p { margin:0 0 8px; } .body p:last-child { margin-bottom:0; }
+  .body ul, .body ol { margin:4px 0 8px; padding-left:22px; }
+  .body h3, .body h4, .body h5, .body h6 { margin:8px 0 4px; font-size:15px; }
+  .body pre { background:#0b0d11; padding:10px; border-radius:8px; overflow-x:auto; }
+  .body code { background:#0b0d11; padding:1px 5px; border-radius:4px; font-size:13px; }
+  .body pre code { padding:0; }
+  .body a { color:#8ab4ff; }
   .msg.claude { border-left-color:var(--claude); } .msg.claude .who { color:var(--claude); }
   .msg.chatgpt { border-left-color:var(--chatgpt); } .msg.chatgpt .who { color:var(--chatgpt); }
   .msg.gemini { border-left-color:var(--gemini); } .msg.gemini .who { color:var(--gemini); }
   .msg.muse { border-left-color:var(--muse); } .msg.muse .who { color:var(--muse); }
-  .msg.err { color:#ff8a80; }
+  .msg.combined { border:1px solid #c9a227; border-left-width:4px; }
+  .msg.err .body { color:#ff8a80; }
   .thinking { color:var(--muted); font-style:italic; }
-  form { display:flex; gap:10px; padding:14px 18px; border-top:1px solid var(--line); }
+  .divider { align-self:center; color:var(--muted); font-size:12px; }
+  .roundtools { display:flex; gap:6px; align-items:center; }
+  .roundtools button { font-size:12px; padding:3px 10px; }
+  form { display:flex; gap:10px; padding:12px 18px; border-top:1px solid var(--line); }
   textarea { flex:1; resize:none; height:56px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; }
   form button { padding:0 22px; background:#2d6cdf; border:none; color:#fff; font-size:15px; }
-  form button:disabled { opacity:.5; }
   .hint { color:var(--muted); font-size:12px; }
   dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:14px; padding:22px; width:min(640px, 94vw); }
   dialog::backdrop { background:rgba(0,0,0,.6); }
   dialog h2 { margin:0 0 4px; font-size:18px; }
+  dialog textarea { width:100%; height:110px; margin-top:6px; }
   .card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-top:12px; display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
   .card .name { font-weight:600; min-width:80px; display:flex; gap:8px; align-items:center; }
   .badge { font-size:12px; padding:2px 8px; border-radius:99px; background:#2a2f3a; }
   .badge.ok { background:#16432f; color:#7ee2a8; } .badge.warn { background:#4a3a12; color:#f3d27a; }
   .card .actions { margin-left:auto; display:flex; gap:6px; }
   .card .msgline { flex-basis:100%; font-size:12px; color:var(--muted); }
-  .card code { background:#0f1115; padding:1px 5px; border-radius:4px; }
-  .divider { align-self:center; color:var(--muted); font-size:12px; }
+  code { background:#0f1115; padding:1px 5px; border-radius:4px; }
+  @media (max-width: 760px) { aside { display:none; } }
 </style>
 </head>
 <body>
 <header>
   <h1>omniAI <span id="ver" class="hint" style="font-weight:400"></span></h1>
-  <div id="chips" style="display:flex;gap:8px" title="Tick the AIs you want in this chat: any one, two, three or all four"></div>
+  <div id="chips" style="display:flex;gap:8px;flex-wrap:wrap" title="For each AI: Replies, Listens only (sees everything, stays quiet), or Off"></div>
   <button id="connect" type="button">Connect AIs</button>
   <label class="hint">Mode
     <select id="mode">
@@ -67,11 +90,12 @@
     </select>
   </label>
   <button id="stop" type="button" disabled>Stop</button>
-  <button id="clear" type="button">New chat</button>
+  <button id="settingsBtn" type="button">Settings</button>
 </header>
+
 <dialog id="setup">
   <h2>Connect your AIs</h2>
-  <div class="hint">Sign in with your own accounts, no API keys. Connect as many as you like; you can chat with any one, two, three or all four.</div>
+  <div class="hint">Sign in with your own accounts, no API keys. Connect as many as you like.</div>
   <div id="cards"></div>
   <div id="nodeNote" class="hint" style="margin-top:12px; display:none">To install Claude, ChatGPT or Gemini you first need Node.js (free): <a href="https://nodejs.org" target="_blank" style="color:#8ab4ff">nodejs.org</a>. Install it, then quit and reopen omniAI.</div>
   <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:16px">
@@ -79,135 +103,323 @@
     <button id="closeSetup" type="button" style="background:#2d6cdf;border:none">Done</button>
   </div>
 </dialog>
-<div id="update" role="status" style="display:none; padding:8px 18px; background:#16432f; color:#d7f7e4; font-size:14px"></div>
-<div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
-<form id="f">
-  <textarea id="input" aria-label="Message to all AIs" placeholder="Message all AIs… (Enter to send, Shift+Enter for new line)"></textarea>
-  <button id="send">Send</button>
-</form>
 
+<dialog id="settings">
+  <h2>Settings</h2>
+  <label class="hint" for="instructions">Group instructions: every AI follows these in every chat (for example, "Answer in Spanish", "Be brief", or what your project is about).</label>
+  <textarea id="instructions" maxlength="4000"></textarea>
+  <div style="margin-top:12px" class="hint">
+    <label>"Combine answers" is written by
+      <select id="combiner"></select>
+    </label>
+  </div>
+  <div style="margin-top:14px" class="hint">
+    <b>Tips</b><br>
+    Type <code>@claude</code>, <code>@chatgpt</code>, <code>@gemini</code> or <code>@muse</code> to ask only those AIs; everyone else keeps listening.<br>
+    Set an AI to <b>Listens only</b> at the top to keep it in the conversation without it replying.
+  </div>
+  <div style="display:flex; gap:8px; justify-content:space-between; margin-top:16px">
+    <button id="diag" type="button">Copy diagnostics</button>
+    <button id="closeSettings" type="button" style="background:#2d6cdf;border:none">Save</button>
+  </div>
+</dialog>
+
+<div class="main">
+  <aside aria-label="Chats">
+    <button id="newChat" type="button">+ New chat</button>
+    <div id="chats"></div>
+    <button id="export" type="button" title="Download this chat as a Markdown file">Export chat</button>
+  </aside>
+  <div class="col">
+    <div id="update" role="status" style="display:none; padding:8px 18px; background:#16432f; color:#d7f7e4; font-size:14px"></div>
+    <div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
+    <form id="f">
+      <textarea id="input" aria-label="Message to the AIs" placeholder="Message the AIs… (@claude to ask only Claude · Enter to send · Shift+Enter for new line)"></textarea>
+      <button id="send">Send</button>
+    </form>
+  </div>
+</div>
+
+<script src="/lib.js"></script>
 <script>
 const ORDER = ['claude', 'chatgpt', 'gemini', 'muse'];
 const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, say so in one line.)";
-let stopRequested = false;
-let providers = {};
-let history = JSON.parse(localStorage.getItem('omniai-history') || '[]');
+const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong, and finish with a short note on any points where the assistants disagreed and which view you think is right.)";
+const ROLE_LABEL = { reply: 'Replies', listen: 'Listens only', off: 'Off' };
 const $ = (id) => document.getElementById(id);
-const save = () => localStorage.setItem('omniai-history', JSON.stringify(history));
-const enabled = () => ORDER.filter((id) => providers[id]?.configured && $('en-' + id)?.checked);
+let providers = {};
+let stopRequested = false;
+let busy = false;
 
-function bubble(container, cls, who, text) {
+// ---------- storage: chats, roles, settings ----------
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const store = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+let chats = load('omniai-chats', null);
+if (!chats) { // migrate the single chat from v0.2
+  const old = load('omniai-history', []);
+  chats = old.length ? [{ id: 'c' + Date.now(), title: omni.chatTitle(old[0].user), created: Date.now(), history: old }] : [];
+  store('omniai-chats', chats);
+}
+let currentId = load('omniai-current', chats[0]?.id || null);
+const current = () => chats.find((c) => c.id === currentId);
+const saveChats = () => { store('omniai-chats', chats); store('omniai-current', currentId); };
+let roles = load('omniai-roles', null) || (() => { // migrate v0.2 checkbox choice
+  const on = load('omniai-enabled', null);
+  return on ? Object.fromEntries(ORDER.map((id) => [id, on.includes(id) ? 'reply' : 'off'])) : {};
+})();
+const roleOf = (id) => roles[id] || 'reply';
+const settings = Object.assign({ instructions: '', combiner: '' }, load('omniai-settings', {}));
+
+const connected = () => ORDER.filter((id) => providers[id]?.configured);
+const present = () => connected().filter((id) => roleOf(id) !== 'off');
+const repliers = () => connected().filter((id) => roleOf(id) === 'reply');
+const label = (id) => providers[id]?.label || id;
+
+// ---------- rendering ----------
+function bubble(container, id, text, opts = {}) {
   const d = document.createElement('div');
-  d.className = 'msg ' + cls;
-  d.innerHTML = '<div class="who"></div><div class="body"></div>';
-  d.querySelector('.who').textContent = who;
-  d.querySelector('.body').textContent = text;
+  d.className = 'msg ' + id + (opts.combined ? ' combined' : '');
+  d.innerHTML = '<div class="who"><span class="name"></span><span class="meta"></span><span class="tools"></span></div><div class="body"></div>';
+  d.querySelector('.name').textContent = (opts.combined ? '★ ' : '') + label(id) + (opts.combined ? ' · combined answer' : '');
+  setBody(d, text, opts);
   container.appendChild(d);
   $('log').scrollTop = $('log').scrollHeight;
   return d;
 }
 
-function userOrDivider(r, text) {
-  if (text === DISCUSS) {
-    const d = document.createElement('div');
-    d.className = 'divider';
-    d.textContent = '↻ the AIs reply to each other';
-    r.appendChild(d);
-  } else bubble(r, 'user', 'You', text);
-}
-
-function renderRound(round) {
-  const r = document.createElement('div');
-  r.className = 'round';
-  $('log').appendChild(r);
-  userOrDivider(r, round.user);
-  for (const id of round.order || ORDER) {
-    if (round.replies[id] != null) bubble(r, id, providers[id]?.label || id, round.replies[id]);
+function setBody(d, text, { ms, error, onRetry } = {}) {
+  const body = d.querySelector('.body');
+  const tools = d.querySelector('.tools');
+  tools.innerHTML = '';
+  d.classList.toggle('err', !!error);
+  d.querySelector('.meta').textContent = ms ? (ms / 1000).toFixed(1) + ' s' : '';
+  if (text == null && !error) { body.innerHTML = '<span class="thinking">thinking…</span>'; return; }
+  if (error) {
+    body.textContent = 'Error: ' + error;
+    if (onRetry) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Retry'; b.onclick = onRetry; tools.appendChild(b); }
+    return;
   }
-  return r;
+  body.innerHTML = omni.renderMarkdown(text);
+  const copy = document.createElement('button');
+  copy.type = 'button'; copy.textContent = 'Copy';
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; setTimeout(() => (copy.textContent = 'Copy'), 1200); } catch {} };
+  tools.appendChild(copy);
 }
 
-async function ask(id, message, priorHistory, sameRoundReplies) {
+function header(r, round) {
+  const div = (t) => { const d = document.createElement('div'); d.className = 'divider'; d.textContent = t; r.appendChild(d); };
+  if (round.kind === 'discuss' || round.user === DISCUSS) return div('↻ the AIs reply to each other');
+  if (round.kind === 'combine') return div('★ combining the answers');
+  const d = document.createElement('div');
+  d.className = 'msg user';
+  d.innerHTML = '<div class="who" style="color:var(--muted)">You</div><div class="body"></div>';
+  d.querySelector('.body').textContent = round.user;
+  r.appendChild(d);
+  if (round.listening?.length) div('listening: ' + round.listening.map(label).join(', '));
+}
+
+function roundTools(r, roundIndex) {
+  const chat = current();
+  const round = chat.history[roundIndex];
+  const answered = Object.values(round.replies).filter(Boolean).length;
+  if (round.kind === 'combine' || answered < 2) return;
+  const t = document.createElement('div');
+  t.className = 'roundtools';
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = '★ Combine answers';
+  b.title = 'One AI merges everyone’s answers into a single final answer';
+  b.onclick = () => runTurn(() => combine());
+  t.appendChild(b);
+  r.appendChild(t);
+}
+
+function renderChat() {
+  $('log').innerHTML = '';
+  const chat = current();
+  if (!chat) return;
+  chat.history.forEach((round, i) => {
+    const r = document.createElement('div');
+    r.className = 'round';
+    $('log').appendChild(r);
+    header(r, round);
+    for (const id of round.order || Object.keys(round.replies)) {
+      const text = round.replies[id];
+      if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], combined: round.kind === 'combine', error: round.errors?.[id] });
+    }
+    if (i === chat.history.length - 1) roundTools(r, i);
+  });
+}
+
+function renderChats() {
+  $('chats').innerHTML = '';
+  for (const c of [...chats].sort((a, b) => b.created - a.created)) {
+    const it = document.createElement('div');
+    it.className = 'chatitem' + (c.id === currentId ? ' active' : '');
+    it.innerHTML = '<span class="t"></span><button class="x" type="button" title="Delete chat" aria-label="Delete chat">✕</button>';
+    it.querySelector('.t').textContent = c.title;
+    it.querySelector('.t').onclick = () => { if (busy) return; currentId = c.id; saveChats(); renderChats(); renderChat(); };
+    it.querySelector('.x').onclick = () => {
+      if (busy || !confirm(`Delete "${c.title}"?`)) return;
+      chats = chats.filter((x) => x.id !== c.id);
+      if (currentId === c.id) currentId = null;
+      saveChats(); renderChats(); renderChat();
+    };
+    $('chats').appendChild(it);
+  }
+}
+
+// ---------- talking to the AIs ----------
+async function ask(id, message, prior, sameRoundReplies) {
   const res = await fetch('/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ provider: id, history: priorHistory, message, sameRoundReplies }),
+    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, present: present(), instructions: settings.instructions }),
   });
   const j = await res.json();
   if (!res.ok) throw new Error(j.error || res.statusText);
   return j.text;
 }
 
-async function send(message) {
-  const ids = enabled();
-  if (!ids.length) { if (!ORDER.some((x) => providers[x]?.configured)) $('connect').click(); else alert('Tick at least one AI at the top.'); return; }
-  const prior = history.slice();
-  const mode = $('mode').value;
-  const round = { user: message, replies: {}, ...(mode === 'roundrobin' ? { order: ids } : {}) };
+// One round: `ids` reply (in order, or all at once); everyone present can see it later.
+async function playRound(message, ids, kind, extra = {}) {
+  let chat = current();
+  if (!chat) {
+    chat = { id: 'c' + Date.now(), title: omni.chatTitle(message), created: Date.now(), history: [] };
+    chats.push(chat); currentId = chat.id; saveChats(); renderChats();
+  }
+  const prior = chat.history.slice();
+  const mode = kind === 'combine' ? 'roundrobin' : $('mode').value;
+  const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids, ...extra };
+  chat.history.push(round);
   const r = document.createElement('div');
   r.className = 'round';
+  $('log').querySelectorAll('.roundtools').forEach((x) => x.remove());
   $('log').appendChild(r);
-  userOrDivider(r, message);
+  header(r, round);
 
-  const run = async (id, sameRound) => {
-    const b = bubble(r, id, providers[id].label, '');
-    b.querySelector('.body').innerHTML = '<span class="thinking">thinking…</span>';
+  const run = async (id, b) => {
+    const sameRound = mode === 'roundrobin'
+      ? Object.fromEntries(ids.slice(0, ids.indexOf(id)).filter((x) => round.replies[x]).map((x) => [x, round.replies[x]]))
+      : {};
+    setBody(b, null);
+    const t0 = performance.now();
     try {
-      const text = await ask(id, message, prior, sameRound);
-      round.replies[id] = text;
-      b.querySelector('.body').textContent = text;
+      round.replies[id] = await ask(id, message, prior, sameRound);
+      delete round.errors[id];
+      round.ms[id] = Math.round(performance.now() - t0);
+      setBody(b, round.replies[id], { ms: round.ms[id] });
     } catch (e) {
       round.replies[id] = null;
-      b.classList.add('err');
-      b.querySelector('.body').textContent = 'Error: ' + e.message;
+      round.errors[id] = e.message;
+      setBody(b, null, { error: e.message, onRetry: () => { if (!busy) runTurn(() => run(id, b)); } });
     }
+    saveChats();
   };
 
   if (mode === 'roundrobin') {
     for (const id of ids) {
       if (stopRequested) break;
-      const seen = Object.fromEntries(Object.entries(round.replies).filter(([, t]) => t));
-      await run(id, seen);
+      await run(id, bubble(r, id, null, { combined: kind === 'combine' }));
     }
   } else {
-    await Promise.all(ids.map((id) => run(id, {})));
+    await Promise.all(ids.map((id) => run(id, bubble(r, id, null))));
   }
-  history.push(round);
-  save();
+  saveChats();
+  roundTools(r, chat.history.length - 1);
 }
 
-$('f').addEventListener('submit', async (e) => {
+async function combine() {
+  const pick = settings.combiner && connected().includes(settings.combiner) && roleOf(settings.combiner) !== 'off'
+    ? settings.combiner : (repliers()[0] || present()[0]);
+  if (!pick) return alert('Connect at least one AI first.');
+  await playRound(COMBINE, [pick], 'combine');
+}
+
+async function runTurn(fn) {
+  if (busy) return;
+  busy = true; stopRequested = false;
+  $('send').disabled = true; $('stop').disabled = false;
+  try { await fn(); } finally { busy = false; $('send').disabled = false; $('stop').disabled = true; $('input').focus(); }
+}
+
+async function sendMessage(msg) {
+  if (!connected().length) return $('connect').click();
+  const mentioned = omni.parseMentions(msg).filter((id) => connected().includes(id));
+  const offMentioned = mentioned.filter((id) => roleOf(id) === 'off');
+  if (offMentioned.length) alert(`${offMentioned.map(label).join(', ')} ${offMentioned.length > 1 ? 'are' : 'is'} Off. Set ${offMentioned.length > 1 ? 'them' : 'it'} to Replies or Listens only to include ${offMentioned.length > 1 ? 'them' : 'it'}.`);
+  const ids = mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers();
+  if (!ids.length) return alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to "Replies". Change one at the top, or @mention one.');
+  const listening = present().filter((id) => !ids.includes(id));
+  await playRound(msg, ids, 'user', listening.length ? { listening } : {});
+  if (ids.length > 1) {
+    for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) await playRound(DISCUSS, ids, 'discuss');
+  }
+}
+
+// ---------- controls ----------
+$('f').addEventListener('submit', (e) => {
   e.preventDefault();
   const msg = $('input').value.trim();
-  if (!msg) return;
+  if (!msg || busy) return;
   $('input').value = '';
-  $('send').disabled = true;
-  stopRequested = false;
-  $('stop').disabled = false;
-  try {
-    await send(msg);
-    for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) await send(DISCUSS);
-  } finally { $('send').disabled = false; $('stop').disabled = true; $('input').focus(); }
+  runTurn(() => sendMessage(msg));
 });
-$('input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); }
-});
+$('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); } });
 $('stop').onclick = () => { stopRequested = true; $('stop').disabled = true; };
-$('clear').onclick = () => { if (confirm('Start a new chat?')) { history = []; save(); $('log').innerHTML = ''; } };
+$('newChat').onclick = () => { if (busy) return; currentId = null; saveChats(); renderChats(); renderChat(); $('input').focus(); };
+$('export').onclick = () => {
+  const chat = current();
+  if (!chat) return alert('Open a chat first.');
+  const labels = Object.fromEntries(ORDER.map((id) => [id, label(id)]));
+  const md = omni.chatToMarkdown(chat, labels, { DISCUSS, COMBINE_PREFIX: COMBINE });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
+  a.download = chat.title.replace(/[^\w\- ]+/g, '').trim().slice(0, 40) + '.md';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$('settingsBtn').onclick = () => {
+  $('instructions').value = settings.instructions;
+  $('combiner').innerHTML = '<option value="">First AI that replies</option>' + connected().map((id) => `<option value="${id}">${label(id)}</option>`).join('');
+  $('combiner').value = settings.combiner;
+  $('settings').showModal();
+};
+$('closeSettings').onclick = () => {
+  settings.instructions = $('instructions').value.slice(0, 4000);
+  settings.combiner = $('combiner').value;
+  store('omniai-settings', settings);
+  $('settings').close();
+};
+$('diag').onclick = async () => {
+  const d = await (await fetch('/api/diagnostics')).json();
+  const text = `omniAI diagnostics\nversion ${d.version} · ${d.platform} · packaged ${d.packaged} · node ${d.node}\n` +
+    Object.entries(d.ais).map(([k, v]) => `${k}: ${v}`).join('\n') + '\n\nrecent log:\n' + d.logTail;
+  try { await navigator.clipboard.writeText(text); $('diag').textContent = 'Copied: paste it to whoever is helping you'; } catch { alert(text); }
+};
 
 async function loadProviders() {
   providers = await (await fetch('/api/providers')).json();
-  const savedChoice = JSON.parse(localStorage.getItem('omniai-enabled') || 'null');
   $('chips').innerHTML = '';
   for (const id of ORDER) {
     const p = providers[id];
     const c = document.createElement('label');
-    c.className = 'chip' + (p.configured ? '' : ' off');
-    c.title = p.configured ? 'Tick to include in the chat' : 'Not connected yet: click "Connect AIs"';
-    const on = p.configured && (savedChoice ? savedChoice.includes(id) : true);
-    c.innerHTML = `<input type="checkbox" id="en-${id}" ${on ? 'checked' : ''} ${p.configured ? '' : 'disabled'}>
-      <span class="dot" style="background:var(--${id})"></span>${p.label}`;
-    c.querySelector('input').onchange = () => localStorage.setItem('omniai-enabled', JSON.stringify(ORDER.filter((x) => $('en-' + x)?.checked)));
+    c.className = 'chip';
+    c.innerHTML = `<span class="dot" style="background:var(--${id})"></span><span></span><select aria-label="${p.label} setting"></select>`;
+    c.querySelector('span:nth-child(2)').textContent = p.label;
+    const sel = c.querySelector('select');
+    if (!p.configured) {
+      c.classList.add('off');
+      c.title = 'Not connected yet: click "Connect AIs"';
+      sel.innerHTML = '<option>Not connected</option>';
+      sel.disabled = true;
+    } else {
+      sel.innerHTML = Object.entries(ROLE_LABEL).map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+      sel.value = roleOf(id);
+      const paint = () => { c.classList.toggle('listen', sel.value === 'listen'); c.classList.toggle('offrole', sel.value === 'off'); };
+      paint();
+      sel.onchange = () => { roles[id] = sel.value; store('omniai-roles', roles); paint(); };
+    }
     $('chips').appendChild(c);
   }
 }
@@ -226,20 +438,20 @@ async function loadSetup() {
     else { badge = 'Installed'; cls = 'warn'; }
     const card = document.createElement('div');
     card.className = 'card';
-    card.innerHTML = `<div class="name"><span class="dot" style="background:var(--${id})"></span>${a.label}</div>
-      <span class="badge ${cls}">${badge}</span>
-      <div class="actions"></div><div class="msgline"></div>`;
+    card.innerHTML = `<div class="name"><span class="dot" style="background:var(--${id})"></span><span></span></div>
+      <span class="badge ${cls}"></span><div class="actions"></div><div class="msgline"></div>`;
+    card.querySelector('.name span:last-child').textContent = a.label;
+    card.querySelector('.badge').textContent = badge;
     const actions = card.querySelector('.actions');
     const msg = card.querySelector('.msgline');
-    const btn = (label, action) => {
+    const btn = (text, action) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.textContent = label;
+      b.type = 'button'; b.textContent = text;
       b.onclick = async () => {
         const r = await (await fetch('/api/setup/action', { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify({ id, action }) })).json();
-        if (r.needNode) msg.innerHTML = 'Install Node.js first (see below), then reopen omniAI.';
-        else if (r.opened) msg.textContent = (action === 'install' ? 'Installing in a new window. When it finishes, click "Check again".' : (r.hint || '') + ' Then click "Check again".');
-        else msg.innerHTML = 'Could not open a terminal window. Open one yourself and run: <code></code>';
-        const code = msg.querySelector('code'); if (code) code.textContent = r.command;
+        if (r.needNode) msg.textContent = 'Install Node.js first (see below), then reopen omniAI.';
+        else if (r.opened) msg.textContent = action === 'install' ? 'Installing in a new window. When it finishes, click "Check again".' : (r.hint || '') + ' Then click "Check again".';
+        else { msg.innerHTML = 'Could not open a terminal window. Open one yourself and run: <code></code>'; msg.querySelector('code').textContent = r.command; }
       };
       actions.appendChild(b);
     };
@@ -253,7 +465,6 @@ async function loadSetup() {
     $('cards').appendChild(card);
   }
 }
-
 $('connect').onclick = () => { $('setup').showModal(); loadSetup(); };
 $('refresh').onclick = loadSetup;
 $('closeSetup').onclick = async () => { $('setup').close(); await loadProviders(); };
@@ -275,8 +486,9 @@ async function loadVersion() {
 (async () => {
   loadVersion();
   await loadProviders();
-  history.forEach(renderRound);
-  if (!ORDER.some((id) => providers[id].configured)) $('connect').click();
+  renderChats();
+  renderChat();
+  if (!connected().length) $('connect').click();
 })();
 </script>
 </body>

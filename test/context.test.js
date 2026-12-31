@@ -25,10 +25,10 @@ test('messages alternate user/assistant and end with the user', () => {
   assert.match(msgs.at(-1).content, /\[Claude said\]:\nx/);
 });
 
-test('an AI that skipped a round still gets that round', () => {
+test('a listening AI still gets every round it sat out, and knows it was listening', () => {
   const r = { user: 'Hi', replies: { claude: 'C1' }, order: ['claude'] };
   const msgs = buildMessages('gemini', [r], 'Next?', {});
-  assert.strictEqual(msgs[1].content, '(no reply)');
+  assert.match(msgs[1].content, /listening and did not reply/);
   assert.match(msgs[2].content, /\[Claude said\]:\nC1/);
 });
 

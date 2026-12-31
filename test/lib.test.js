@@ -1,0 +1,48 @@
+// Unit tests for public/lib.js (formatting, @mentions, export).
+const test = require('node:test');
+const assert = require('node:assert');
+const { parseMentions, renderMarkdown, chatTitle, chatToMarkdown } = require('../public/lib.js');
+
+test('@mentions pick who replies; aliases work; @all means everyone', () => {
+  assert.deepStrictEqual(parseMentions('@claude what do you think?'), ['claude']);
+  assert.deepStrictEqual(parseMentions('hey @GPT and @gemini, compare'), ['chatgpt', 'gemini']);
+  assert.deepStrictEqual(parseMentions('@meta @muse'), ['muse']);
+  assert.deepStrictEqual(parseMentions('@all please'), []);
+  assert.deepStrictEqual(parseMentions('email me at a@claude.com'), []);
+  assert.deepStrictEqual(parseMentions('no mentions here'), []);
+});
+
+test('AI text can never inject HTML', () => {
+  const html = renderMarkdown('<img src=x onerror=alert(1)> **bold** <script>alert(2)</script>');
+  assert.doesNotMatch(html, /<img|<script/);
+  assert.match(html, /&lt;img/);
+  assert.match(html, /<strong>bold<\/strong>/);
+  assert.doesNotMatch(renderMarkdown('[x](javascript:alert(1))'), /href="javascript/);
+});
+
+test('formats headings, lists, code and links', () => {
+  const html = renderMarkdown('# Title\n\n- one\n- two\n\n1. first\n\n```\nconst a = 1 < 2;\n```\n\nSee [docs](https://example.com) and `code`.');
+  assert.match(html, /<h3>Title<\/h3>/);
+  assert.match(html, /<ul><li>one<\/li><li>two<\/li><\/ul>/);
+  assert.match(html, /<ol><li>first<\/li><\/ol>/);
+  assert.match(html, /<pre><code>const a = 1 &lt; 2;<\/code><\/pre>/);
+  assert.match(html, /<a href="https:\/\/example.com" target="_blank" rel="noopener noreferrer">docs<\/a>/);
+  assert.match(html, /<code>code<\/code>/);
+});
+
+test('chat titles are short', () => {
+  assert.strictEqual(chatTitle('  hello   world '), 'hello world');
+  assert.ok(chatTitle('x'.repeat(100)).length <= 41);
+});
+
+test('export includes the user and every reply, and marks discussions', () => {
+  const chat = { title: 'T', history: [
+    { user: 'Q?', replies: { claude: 'A1', chatgpt: null }, order: ['claude', 'chatgpt'] },
+    { user: 'DISC', replies: { gemini: 'G2' }, order: ['gemini'] },
+  ] };
+  const md = chatToMarkdown(chat, { claude: 'Claude', gemini: 'Gemini' }, { DISCUSS: 'DISC' });
+  assert.match(md, /\*\*You:\*\*\n\nQ\?/);
+  assert.match(md, /\*\*Claude:\*\*\n\nA1/);
+  assert.match(md, /The AIs reply to each other/);
+  assert.match(md, /\*\*Gemini:\*\*\n\nG2/);
+});
