@@ -195,6 +195,98 @@ async function callCli(id, system, messages) {
   }
 }
 
+
+// --- Connect screen: install / sign in / sign out, and status for each AI ---
+const MUSE_CMD = () => CLI.muse() || 'muse';
+const SETUP = {
+  claude: {
+    install: () => 'npm install -g @anthropic-ai/claude-code',
+    login: () => `${CLI.claude()} auth login`,
+    logout: () => `${CLI.claude()} auth logout`,
+    status: async () => {
+      const r = await check(CLI.claude(), ['auth', 'status']);
+      try { return JSON.parse(r.out.slice(r.out.indexOf('{'))).loggedIn === true; } catch { return r.code === 0 ? null : false; }
+    },
+  },
+  chatgpt: {
+    install: () => 'npm install -g @openai/codex',
+    login: () => `${CLI.chatgpt()} login`,
+    logout: () => `${CLI.chatgpt()} logout`,
+    status: async () => (await check(CLI.chatgpt(), ['login', 'status'])).code === 0,
+  },
+  gemini: {
+    install: () => 'npm install -g @google/gemini-cli',
+    login: () => CLI.gemini(),
+    loginHint: 'Choose "Sign in with Google". When it is done, type /quit and close the window.',
+    logout: null,
+    status: async () => fs.existsSync(path.join(os.homedir(), '.gemini', 'oauth_creds.json')),
+  },
+  muse: {
+    install: () => (IS_WIN ? 'powershell -NoProfile -Command "irm https://dev.meta.ai/install.ps1 | iex"' : 'curl -fsSL https://dev.meta.ai/install.sh | bash'),
+    login: () => MUSE_CMD(),
+    loginHint: 'Sign in with your Meta developer account in the browser. When it is done, exit Muse Code and close the window.',
+    logout: () => `${MUSE_CMD()} logout`,
+    status: async () => null, // Muse Code's sign-in check is not verified yet
+  },
+};
+
+function check(cmd, args) {
+  return new Promise((resolve) => {
+    let out = '';
+    let child;
+    try { child = spawn(cmd, args, { shell: IS_WIN, windowsHide: true }); } catch { return resolve({ code: -1, out }); }
+    const t = setTimeout(() => { child.kill(); resolve({ code: -1, out }); }, 15000);
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (out += d));
+    child.on('error', () => { clearTimeout(t); resolve({ code: -1, out }); });
+    child.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
+  });
+}
+
+async function setupStatus() {
+  const entries = await Promise.all(Object.keys(SETUP).map(async (id) => {
+    const cmd = id === 'muse' ? MUSE_CMD() : CLI[id]();
+    const installed = onPath(cmd);
+    const signedIn = installed ? await SETUP[id].status().catch(() => null) : false;
+    return [id, {
+      label: PROVIDERS[id].label,
+      installed,
+      signedIn, // true, false, or null = can't tell
+      hasKey: !!PROVIDERS[id].key(),
+      ready: !!modeOf(id),
+      needsMuseCommand: id === 'muse' && installed && !process.env.MUSE_CLI_COMMAND,
+      canSignOut: !!SETUP[id].logout,
+    }];
+  }));
+  return { npm: onPath('npm'), platform: process.platform, ais: Object.fromEntries(entries) };
+}
+
+// Open a new terminal window running `command`, so the person can install or sign in there.
+function openTerminal(command) {
+  const done = 'echo. & echo Done. You can close this window and go back to omniAI.';
+  try {
+    if (IS_WIN) {
+      spawn('cmd.exe', ['/c', `start "omniAI" cmd /k "${command} & ${done}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
+      return true;
+    }
+    const sh = `${command}; echo; echo 'Done. You can close this window and go back to omniAI.'`;
+    if (process.platform === 'darwin') {
+      const esc = sh.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      spawn('osascript', ['-e', `tell application "Terminal" to do script "${esc}"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
+      return true;
+    }
+    for (const [term, args] of [
+      ['x-terminal-emulator', ['-e', 'bash', '-c', `${sh}; exec bash`]],
+      ['gnome-terminal', ['--', 'bash', '-c', `${sh}; exec bash`]],
+      ['konsole', ['-e', 'bash', '-c', `${sh}; exec bash`]],
+      ['xterm', ['-e', 'bash', '-c', `${sh}; exec bash`]],
+    ]) {
+      if (onPath(term)) { spawn(term, args, { detached: true, stdio: 'ignore' }).unref(); return true; }
+    }
+  } catch {}
+  return false;
+}
+
 async function callProvider(id, system, messages) {
   const p = PROVIDERS[id];
   const mode = modeOf(id);
@@ -262,6 +354,20 @@ const server = http
         return send(res, 200, Object.fromEntries(
           Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, mode: modeOf(id), model: modeOf(id) === 'account' ? 'your account' : p.model(), configured: !!modeOf(id) }])
         ));
+      }
+      // Only omniAI's own page may POST (blocks other websites from driving this local server).
+      if (req.method === 'POST' && req.headers['x-omniai'] !== '1') return send(res, 403, { error: 'forbidden' });
+      if (req.method === 'GET' && req.url === '/api/setup') return send(res, 200, await setupStatus());
+      if (req.method === 'POST' && req.url === '/api/setup/action') {
+        const { id, action } = await readBody(req);
+        const step = SETUP[id]?.[action];
+        if (!['install', 'login', 'logout'].includes(action) || typeof step !== 'function') return send(res, 400, { error: 'unknown action' });
+        const command = step();
+        if (action === 'install' && command.startsWith('npm ') && !onPath('npm')) {
+          return send(res, 200, { opened: false, needNode: true, command });
+        }
+        const opened = openTerminal(command);
+        return send(res, 200, { opened, command, hint: action === 'login' ? SETUP[id].loginHint || 'Finish signing in in your browser, then close the window.' : '' });
       }
       if (req.method === 'POST' && req.url === '/api/reply') {
         const { provider, history = [], message, sameRoundReplies = {} } = await readBody(req);

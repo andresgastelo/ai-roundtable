@@ -1,23 +1,25 @@
-omniAI - one chat with Claude, ChatGPT, Gemini and Muse
+omniAI - one group chat with Claude, ChatGPT, Gemini and Muse
+Use any combination: just one AI, two, three, or all four.
 
-1. Install the AI apps you want, and sign in to each once (uses your own accounts, no API keys):
-   - Install Node.js from https://nodejs.org (needed for the installs below)
-   - In a terminal (Mac: Terminal app. Windows: PowerShell), run:
-       npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
-   - Sign in, one time each:
-       claude        (sign in, then type /exit)
-       codex login   (choose "Sign in with ChatGPT")
-       gemini        (choose "Sign in with Google", then type /quit)
-   - Muse (optional): see "Muse" in the README on GitHub.
-
-2. Start omniAI:
+1. Start omniAI
    - Windows: double-click omniAI-windows.exe
        If "Windows protected your PC" appears: click "More info", then "Run anyway".
    - Mac: right-click (or Control-click) the omniAI file, choose "Open", then "Open" again.
        (Needed once, because the app is not from the App Store.)
        If it still won't open: System Settings > Privacy & Security > "Open Anyway".
+   Your browser opens omniAI. A black window also opens; keep it open while you chat, close it to quit.
 
-3. Your browser opens omniAI automatically. A black window also opens and shows which AIs are
-   connected. Keep it open while you chat; close it to quit.
+2. Connect your AIs (your own accounts, no API keys)
+   Click "Connect AIs". For each AI you want:
+   - Click "Install" if needed, wait for the new window to finish, then click "Check again".
+   - Click "Sign in" and sign in with your account in the browser, then click "Check again".
+   Installing Claude, ChatGPT or Gemini needs Node.js first (free): https://nodejs.org
+   You only do this once per computer.
 
-Optional settings go in a file named .env in the same folder as omniAI (see .env.example on GitHub).
+3. Chat
+   Tick the AIs you want at the top, type your message and press Enter.
+   "Then discuss" lets the AIs reply to each other after they answer you.
+
+Muse note: after installing Muse Code, omniAI needs one setting. Create a file named .env next to
+omniAI containing MUSE_CLI_COMMAND=muse -p  (check `muse --help` for the right option; see README).
+Other optional settings: env.example.txt

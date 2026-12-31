@@ -16,6 +16,10 @@ You can connect each AI in one of two ways. You can mix them.
 
 ### Option A: use your paid accounts (no API keys)
 
+Easiest: open omniAI and click **Connect AIs**. Each AI has **Install**, **Sign in** and **Sign out** buttons, and a status (Connected / Needs sign-in / Not installed). The buttons open a terminal window that runs the steps below for you. Tick any combination of connected AIs at the top of the chat; omniAI remembers your choice.
+
+By hand:
+
 omniAI runs each company's official app in the background, signed in with your own account, so it uses your existing ChatGPT, Claude and Gemini subscriptions.
 
 1. Install Node.js 18 or newer.

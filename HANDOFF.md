@@ -18,6 +18,10 @@ omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answ
 
 - **Packaged programs:** `bun build.js` builds single-file programs for Windows, macOS (Apple chip and Intel) and Linux into `dist/`. The page is built in, `.env` is read from next to the program, the browser opens on start, and a free port is picked. The Linux build was tested (browser test plus a real Claude reply); the Windows and Mac builds have **not** been run on real machines. `.github/workflows/build.yml` rebuilds them on every push to main as downloadable Actions artifacts (this session may not create GitHub Releases). The programs are unsigned, so Windows SmartScreen and macOS Gatekeeper will warn (see START-HERE.txt).
 
+- **Connect AIs screen** (tested in a browser): shows each AI's status: Claude via `claude auth status`, ChatGPT via `codex login status`, Gemini via the file `~/.gemini/oauth_creds.json`. Muse's sign-in can't be checked yet. Install, Sign in and Sign out buttons open a terminal window (Windows cmd, macOS Terminal through osascript, Linux x-terminal-emulator, gnome-terminal, konsole or xterm). If no window opens, the screen shows the command to run by hand. Install needs Node.js for npm.
+- **Any combination of AIs:** the checkboxes choose which AIs are in the chat, and the choice is saved in localStorage (`omniai-enabled`).
+- **Security:** the server listens only on 127.0.0.1, and every POST must carry the header `x-omniai: 1`, so other websites can't drive it.
+
 ## Next steps
 1. The person (home after 5 p.m. on 2026-12-31) downloads the program for their computer, signs in to the CLIs (Claude Code, Codex, Gemini CLI, and Muse Code if they have it) on their computer and runs omniAI (see README, Option A). Fix whatever breaks on the first real run.
 2. Check that the real output from Codex, Gemini and Muse Code is clean, with no extra log text in the reply. Confirm Muse Code's one-shot flag and update README/.env.example.

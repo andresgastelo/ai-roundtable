@@ -47,3 +47,19 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - Creating a GitHub Release was refused for this session type, so the zips were also sent to the person directly in the chat.
 - Verified: the Linux program, run from its own folder with .env beside it, passed the browser test with stand-in AIs and returned a real Claude reply.
 - Open: the Windows and Mac programs are untested on real machines, and unsigned (expect security warnings). The first Actions run needs checking.
+
+## 2026-12-31 — Claude — sign-in screen and any combination of AIs
+- Asked: anyone who downloads the app must be able to sign in with their own ChatGPT, Gemini, Claude and Muse accounts, and use any combination of them.
+- Did:
+  - Added a "Connect AIs" screen (status, Install, Sign in, Sign out, opened in a terminal window) with /api/setup endpoints.
+  - The chosen AIs are remembered.
+  - POSTs require the x-omniai header.
+  - Updated START-HERE.txt and README, and rebuilt the programs.
+- Verified (headless browser, real CLIs installed in the cloud box):
+  - The statuses were correct: Claude connected, ChatGPT needs sign-in, Muse not installed.
+  - The Sign in button responded.
+  - Chatting with only Claude and ChatGPT asked only those two. The choice survived a reload. A POST without the header was refused.
+  - Fixed a bug where the checkboxes reset to all AIs after closing the Connect screen.
+- Open:
+  - Terminal windows opening on real Windows and Mac is untested.
+  - Muse sign-in status is unknown.

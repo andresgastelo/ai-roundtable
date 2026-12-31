@@ -34,13 +34,24 @@
   form button { padding:0 22px; background:#2d6cdf; border:none; color:#fff; font-size:15px; }
   form button:disabled { opacity:.5; }
   .hint { color:var(--muted); font-size:12px; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:14px; padding:22px; width:min(640px, 94vw); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  dialog h2 { margin:0 0 4px; font-size:18px; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-top:12px; display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+  .card .name { font-weight:600; min-width:80px; display:flex; gap:8px; align-items:center; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:99px; background:#2a2f3a; }
+  .badge.ok { background:#16432f; color:#7ee2a8; } .badge.warn { background:#4a3a12; color:#f3d27a; }
+  .card .actions { margin-left:auto; display:flex; gap:6px; }
+  .card .msgline { flex-basis:100%; font-size:12px; color:var(--muted); }
+  .card code { background:#0f1115; padding:1px 5px; border-radius:4px; }
   .divider { align-self:center; color:var(--muted); font-size:12px; }
 </style>
 </head>
 <body>
 <header>
   <h1>omniAI</h1>
-  <div id="chips" style="display:flex;gap:8px"></div>
+  <div id="chips" style="display:flex;gap:8px" title="Tick the AIs you want in this chat: any one, two, three or all four"></div>
+  <button id="connect" type="button">Connect AIs</button>
   <label class="hint">Mode
     <select id="mode">
       <option value="roundrobin">Take turns (each AI sees the earlier replies)</option>
@@ -58,6 +69,16 @@
   <button id="stop" type="button" disabled>Stop</button>
   <button id="clear" type="button">New chat</button>
 </header>
+<dialog id="setup">
+  <h2>Connect your AIs</h2>
+  <div class="hint">Sign in with your own accounts, no API keys. Connect as many as you like; you can chat with any one, two, three or all four.</div>
+  <div id="cards"></div>
+  <div id="nodeNote" class="hint" style="margin-top:12px; display:none">To install Claude, ChatGPT or Gemini you first need Node.js (free): <a href="https://nodejs.org" target="_blank" style="color:#8ab4ff">nodejs.org</a>. Install it, then quit and reopen omniAI.</div>
+  <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:16px">
+    <button id="refresh" type="button">Check again</button>
+    <button id="closeSetup" type="button" style="background:#2d6cdf;border:none">Done</button>
+  </div>
+</dialog>
 <div id="log"></div>
 <form id="f">
   <textarea id="input" placeholder="Message all AIs… (Enter to send, Shift+Enter for new line)"></textarea>
@@ -108,7 +129,7 @@ function renderRound(round) {
 async function ask(id, message, priorHistory, sameRoundReplies) {
   const res = await fetch('/api/reply', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-omniai': '1' },
     body: JSON.stringify({ provider: id, history: priorHistory, message, sameRoundReplies }),
   });
   const j = await res.json();
@@ -118,7 +139,7 @@ async function ask(id, message, priorHistory, sameRoundReplies) {
 
 async function send(message) {
   const ids = enabled();
-  if (!ids.length) return alert('No AI is enabled. Add API keys to .env and tick at least one.');
+  if (!ids.length) { if (!ORDER.some((x) => providers[x]?.configured)) $('connect').click(); else alert('Tick at least one AI at the top.'); return; }
   const prior = history.slice();
   const mode = $('mode').value;
   const round = { user: message, replies: {}, ...(mode === 'roundrobin' ? { order: ids } : {}) };
@@ -173,18 +194,73 @@ $('input').addEventListener('keydown', (e) => {
 $('stop').onclick = () => { stopRequested = true; $('stop').disabled = true; };
 $('clear').onclick = () => { if (confirm('Start a new chat?')) { history = []; save(); $('log').innerHTML = ''; } };
 
-(async () => {
+async function loadProviders() {
   providers = await (await fetch('/api/providers')).json();
+  const savedChoice = JSON.parse(localStorage.getItem('omniai-enabled') || 'null');
+  $('chips').innerHTML = '';
   for (const id of ORDER) {
     const p = providers[id];
     const c = document.createElement('label');
     c.className = 'chip' + (p.configured ? '' : ' off');
-    c.title = p.configured ? (p.mode === 'account' ? 'Using your account' : p.model) : 'Not connected: see README';
-    c.innerHTML = `<input type="checkbox" id="en-${id}" ${p.configured ? 'checked' : 'disabled'}>
+    c.title = p.configured ? 'Tick to include in the chat' : 'Not connected yet: click "Connect AIs"';
+    const on = p.configured && (savedChoice ? savedChoice.includes(id) : true);
+    c.innerHTML = `<input type="checkbox" id="en-${id}" ${on ? 'checked' : ''} ${p.configured ? '' : 'disabled'}>
       <span class="dot" style="background:var(--${id})"></span>${p.label}`;
+    c.querySelector('input').onchange = () => localStorage.setItem('omniai-enabled', JSON.stringify(ORDER.filter((x) => $('en-' + x)?.checked)));
     $('chips').appendChild(c);
   }
+}
+
+async function loadSetup() {
+  $('cards').innerHTML = '<div class="hint" style="margin-top:12px">Checking…</div>';
+  const s = await (await fetch('/api/setup')).json();
+  $('cards').innerHTML = '';
+  $('nodeNote').style.display = s.npm ? 'none' : 'block';
+  for (const id of ORDER) {
+    const a = s.ais[id];
+    let badge, cls;
+    if (!a.installed && !a.hasKey) { badge = 'Not installed'; cls = ''; }
+    else if (a.signedIn === true || (a.hasKey && !a.installed)) { badge = 'Connected'; cls = 'ok'; }
+    else if (a.signedIn === false) { badge = 'Needs sign-in'; cls = 'warn'; }
+    else { badge = 'Installed'; cls = 'warn'; }
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `<div class="name"><span class="dot" style="background:var(--${id})"></span>${a.label}</div>
+      <span class="badge ${cls}">${badge}</span>
+      <div class="actions"></div><div class="msgline"></div>`;
+    const actions = card.querySelector('.actions');
+    const msg = card.querySelector('.msgline');
+    const btn = (label, action) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label;
+      b.onclick = async () => {
+        const r = await (await fetch('/api/setup/action', { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify({ id, action }) })).json();
+        if (r.needNode) msg.innerHTML = 'Install Node.js first (see below), then reopen omniAI.';
+        else if (r.opened) msg.textContent = (action === 'install' ? 'Installing in a new window. When it finishes, click "Check again".' : (r.hint || '') + ' Then click "Check again".');
+        else msg.innerHTML = 'Could not open a terminal window. Open one yourself and run: <code></code>';
+        const code = msg.querySelector('code'); if (code) code.textContent = r.command;
+      };
+      actions.appendChild(b);
+    };
+    if (!a.installed) btn('Install', 'install');
+    else {
+      btn(a.signedIn === true ? 'Sign in again' : 'Sign in', 'login');
+      if (a.canSignOut && a.signedIn !== false) btn('Sign out', 'logout');
+    }
+    if (a.needsMuseCommand) msg.innerHTML = 'Installed. One more step: add <code>MUSE_CLI_COMMAND=…</code> to omniAI’s settings (see START-HERE / README).';
+    else if (id === 'muse' && a.installed) msg.textContent = 'omniAI can’t check Muse’s sign-in yet. If Muse replies with an error in the chat, click Sign in.';
+    $('cards').appendChild(card);
+  }
+}
+
+$('connect').onclick = () => { $('setup').showModal(); loadSetup(); };
+$('refresh').onclick = loadSetup;
+$('closeSetup').onclick = async () => { $('setup').close(); await loadProviders(); };
+
+(async () => {
+  await loadProviders();
   history.forEach(renderRound);
+  if (!ORDER.some((id) => providers[id].configured)) $('connect').click();
 })();
 </script>
 </body>
