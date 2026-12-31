@@ -138,6 +138,30 @@ jobs:
       - name: Node.js install check (fresh install, shortcut, blocked update, good update, rollback)
         shell: bash
         run: node test/install-check.js
+      - name: The real one-line install, as a user runs it (downloads from GitHub)
+        shell: cmd
+        env:
+          OMNI_NO_START: '1'
+          OMNI_INSTALL_ROOT: ${{ runner.temp }}\omni-real
+          OMNI_DESKTOP: ${{ runner.temp }}\desk
+        run: |
+          mkdir "%OMNI_DESKTOP%"
+          curl -fsSLo "%TEMP%\omniai-install.cmd" https://raw.githubusercontent.com/andresgastelo/ai-roundtable/main/install/install.cmd && "%TEMP%\omniai-install.cmd" < NUL
+          if errorlevel 1 exit /b 1
+          if not exist "%OMNI_DESKTOP%\omniAI.cmd" (echo no desktop shortcut & exit /b 1)
+          type "%OMNI_INSTALL_ROOT%\current.txt"
+      - name: The installed omniAI starts and answers
+        shell: pwsh
+        run: |
+          $root = "${{ runner.temp }}\omni-real"
+          $want = (Get-Content "$root\current.txt").Trim()
+          $env:PORT = '3999'; $env:OPEN_BROWSER = '0'; $env:OMNI_DATA_DIR = "${{ runner.temp }}\omni-data"
+          $p = Start-Process node -ArgumentList "`"$root\launch.js`"" -PassThru -NoNewWindow
+          $got = $null
+          for ($i = 0; $i -lt 60 -and -not $got; $i++) { Start-Sleep 1; try { $got = (Invoke-RestMethod http://127.0.0.1:3999/api/version -TimeoutSec 2).version } catch {} }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Write-Output "installed $want, answered $got"
+          if ($got -ne $want) { throw "the installed omniAI did not start" }
 
   release:
     needs: [build, sign, windows-update-check, windows-install-check]

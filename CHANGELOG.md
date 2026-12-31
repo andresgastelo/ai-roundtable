@@ -2,6 +2,11 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.8 — 2026-12-31
+- **Update checks and the installer keep working when GitHub limits them.** GitHub answers only 60 anonymous questions an hour per network (shared by everyone at home or the office). When that runs out, omniAI and the installer now find the latest version from the release page instead of failing with "HTTP 403".
+- **The Windows installer updates a Node.js that is too old.** omniAI needs Node.js 18 or newer. If an older one is on the PC, the installer updates it with winget; if that's not possible, it says so clearly instead of crashing.
+- **Release checklist:** before each release, a clean Windows machine runs the exact one-line install a user pastes (downloading from GitHub), then starts the installed omniAI and checks that it answers.
+
 ## 0.8.7 — 2026-12-31
 - **Code signing has an on/off switch, and it is off.** Signing now starts only when a maintainer flips the switch in `.github/signing.json` after SignPath approves the project, even if the secrets are already in GitHub. If the switch is on but the secrets are missing, the release stops instead of quietly publishing an unsigned program.
 - **A second switch decides which Windows download is recommended.** The signed .exe becomes the first choice only after it passes a Smart App Control ON test on a real PC. Until then the Node.js install stays first, and the .exe is labelled "Smart App Control may block it".

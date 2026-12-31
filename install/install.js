@@ -49,6 +49,18 @@ async function installZip(zipFile) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+// The latest release's tag. GitHub's API allows 60 questions an hour per network without signing in; when that
+// runs out (403/429) the release page's redirect (…/releases/latest → …/releases/tag/vX) still tells it.
+async function latestTag(apiUrl = `https://api.github.com/repos/${REPO}/releases/latest`, pageUrl = `https://github.com/${REPO}/releases/latest`) {
+  const r = await fetch(apiUrl, { headers: { 'user-agent': 'omniAI-installer', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30000) });
+  if (r.ok) return { tag_name: (await r.json()).tag_name };
+  if (r.status !== 403 && r.status !== 429) throw new Error(`HTTP ${r.status}`);
+  const p = await fetch(pageUrl, { redirect: 'manual', headers: { 'user-agent': 'omniAI-installer' }, signal: AbortSignal.timeout(30000) });
+  const tag = (String(p.headers.get('location') || '').match(/\/releases\/tag\/([^/?#]+)$/) || [])[1];
+  if (!tag) throw new Error(`HTTP ${r.status}`);
+  return { tag_name: decodeURIComponent(tag) };
+}
+
 async function download(url, file) {
   const r = await fetch(url, { headers: { 'user-agent': 'omniAI-installer' }, signal: AbortSignal.timeout(10 * 60000) });
   if (!r.ok) throw new Error(`download failed (HTTP ${r.status}) from ${url}`);
@@ -103,9 +115,7 @@ function makeShortcuts() {
   let zip = process.env.OMNI_INSTALL_ZIP;
   if (!zip) {
     say('  Finding the latest version…');
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'user-agent': 'omniAI-installer', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30000) });
-    if (!r.ok) stop(`Could not reach GitHub (HTTP ${r.status}). Check your internet connection and try again.`);
-    const rel = await r.json();
+    const rel = await latestTag().catch((e) => stop(`Could not reach GitHub (${e.message}). Check your internet connection and try again.`));
     say(`  Downloading omniAI ${rel.tag_name}…`);
     zip = path.join(os.tmpdir(), `omniAI-${rel.tag_name}-${Date.now()}.zip`);
     await download(`https://codeload.github.com/${REPO}/zip/refs/tags/${rel.tag_name}`, zip);

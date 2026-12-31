@@ -1243,15 +1243,28 @@ function openTerminal(command) {
 }
 
 // --- Updates: compare this version with the latest published release ---
+// The latest release. GitHub's API allows 60 questions an hour per network without signing in; when that runs
+// out (403/429) the release page's redirect (…/releases/latest → …/releases/tag/vX) still tells the version,
+// and the downloads have fixed addresses. Returns { status, release } (release is null when there is none).
+async function latestRelease(apiUrl = `https://api.github.com/repos/${REPO}/releases/latest`, pageUrl = `https://github.com/${REPO}/releases/latest`) {
+  const r = await fetch(apiUrl, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/vnd.github+json', 'user-agent': 'omniAI' } });
+  if (r.ok) return { status: 200, release: await r.json() };
+  if (r.status !== 403 && r.status !== 429) return { status: r.status, release: null };
+  const p = await fetch(pageUrl, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'omniAI' } });
+  const tag = (String(p.headers.get('location') || '').match(/\/releases\/tag\/([^/?#]+)$/) || [])[1];
+  if (!tag) return { status: r.status, release: null };
+  const t = decodeURIComponent(tag), dl = (name) => ({ name, browser_download_url: `https://github.com/${REPO}/releases/download/${t}/${name}` });
+  const names = ['omniAI-windows.exe', 'omniAI-mac-apple-silicon', 'omniAI-mac-intel', 'omniAI-linux'];
+  return { status: 200, viaPage: true, release: { tag_name: t, html_url: `https://github.com/${REPO}/releases/tag/${t}`, body: '',
+    zipball_url: `https://codeload.github.com/${REPO}/zip/refs/tags/${t}`, assets: names.flatMap((n) => [dl(n), dl(n.replace(/\.exe$/, '') + '.zip')]) } };
+}
+
 async function checkForUpdate() {
   try {
     // OMNI_UPDATE_FEED (tests only): a stand-in for GitHub's "latest release" answer, to test updating end to end.
-    const r = await fetch(process.env.OMNI_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases/latest`, {
-      signal: AbortSignal.timeout(8000),
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'omniAI' },
-    });
-    if (!r.ok) return { current: VERSION, available: false, reason: r.status === 404 ? 'no public releases yet' : `HTTP ${r.status}` };
-    const j = await r.json();
+    const got = await latestRelease(process.env.OMNI_UPDATE_FEED || undefined, process.env.OMNI_RELEASE_PAGE || undefined);
+    if (!got.release) return { current: VERSION, available: false, reason: got.status === 404 ? 'no public releases yet' : `HTTP ${got.status}` };
+    const j = got.release;
     const latest = String(j.tag_name || '').replace(/^v/, '');
     const asset = (j.assets || []).find((a) => a.name === ASSET_NAME);
     const zip = (j.assets || []).find((a) => a.name === ASSET_NAME.replace(/\.exe$/, '') + '.zip');
@@ -1990,4 +2003,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED || globalThis.OMNI_START) start(Number(PORT)); // OMNI_START: started by the installer's launch.js
 
-module.exports = { shareable, buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide };
+module.exports = { latestRelease, shareable, buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide };
