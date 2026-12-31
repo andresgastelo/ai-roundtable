@@ -124,11 +124,28 @@ const IS_WIN = process.platform === 'win32';
 {
   const home = os.homedir();
   const extra = IS_WIN
-    ? [path.join(process.env.APPDATA || '', 'npm'), path.join(home, '.local', 'bin')]
-    : [path.join(home, '.local', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.bun', 'bin')];
+    ? [path.join(process.env.APPDATA || '', 'npm'), path.join(home, '.local', 'bin'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs')]
+    : [path.join(home, '.local', 'bin'), path.join(home, '.omniAI', 'node', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.bun', 'bin')];
   const parts = (process.env.PATH || '').split(path.delimiter);
   process.env.PATH = parts.concat(extra.filter((d) => d && !parts.includes(d))).join(path.delimiter);
 }
+// Install an npm package even when Node.js is not installed yet, so people only double-click omniAI:
+// Windows uses winget (built into Windows 10 and 11); Mac and Linux get a private copy of Node.js
+// in ~/.omniAI/node (no administrator password needed).
+function npmInstall(pkg) {
+  if (onPath('npm')) return `npm install -g ${pkg}`;
+  if (IS_WIN) {
+    return `winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements & "%ProgramFiles%\\nodejs\\npm.cmd" install -g ${pkg}`;
+  }
+  const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
+  const plat = process.platform === 'darwin' ? 'darwin' : 'linux';
+  const dist = 'https://nodejs.org/dist/latest-v22.x';
+  return `mkdir -p ~/.omniAI && cd ~/.omniAI && ` +
+    `{ [ -x ~/.omniAI/node/bin/npm ] || { f=$(curl -fsSL ${dist}/SHASUMS256.txt | grep -o "node-v[0-9.]*-${plat}-${arch}.tar.gz" | head -1) && ` +
+    `echo "Getting Node.js ($f)..." && curl -fsSLO ${dist}/$f && tar xzf "$f" && rm "$f" && ln -sfn ~/.omniAI/"\${f%.tar.gz}" ~/.omniAI/node; }; } && ` +
+    `PATH="$HOME/.omniAI/node/bin:$PATH" ~/.omniAI/node/bin/npm install -g ${pkg}`;
+}
+
 const CLI = {
   claude: () => process.env.CLAUDE_CLI || 'claude',
   chatgpt: () => process.env.CODEX_CLI || 'codex',
@@ -264,7 +281,7 @@ const TOOLS = {
   meshy: {
     label: 'Meshy', what: 'makes 3D models from a description or picture, with your Meshy account',
     find: () => (onPath(MESHY()) ? MESHY() : null),
-    install: () => 'npm install -g @meshy-ai/cli',
+    install: () => npmInstall('@meshy-ai/cli'),
     login: () => `${MESHY()} auth login`,
     logout: () => `${MESHY()} auth logout`,
     loginHint: 'Approve the sign-in in your browser. When the window says you are signed in, close it.',
@@ -504,7 +521,8 @@ const validEffort = (e) => typeof e === 'string' && /^[a-z]{2,8}$/.test(e);
 const MUSE_CMD = () => CLI.muse() || 'muse';
 const SETUP = {
   claude: {
-    install: () => 'npm install -g @anthropic-ai/claude-code',
+    // Anthropic's own installer: no Node.js needed.
+    install: () => (IS_WIN ? 'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"' : 'curl -fsSL https://claude.ai/install.sh | bash'),
     login: () => `${CLI.claude()} auth login`,
     logout: () => `${CLI.claude()} auth logout`,
     status: async (env) => {
@@ -513,13 +531,13 @@ const SETUP = {
     },
   },
   chatgpt: {
-    install: () => 'npm install -g @openai/codex',
+    install: () => npmInstall('@openai/codex'),
     login: () => `${CLI.chatgpt()} login`,
     logout: () => `${CLI.chatgpt()} logout`,
     status: async (env) => (await check(CLI.chatgpt(), ['login', 'status'], env)).code === 0,
   },
   gemini: {
-    install: () => 'npm install -g @google/gemini-cli',
+    install: () => npmInstall('@google/gemini-cli'),
     login: () => CLI.gemini(),
     loginHint: 'Choose "Sign in with Google". When it is done, type /quit and close the window.',
     logout: null,
@@ -586,7 +604,7 @@ function openTerminal(command) {
       spawn('cmd.exe', ['/c', `start "omniAI" cmd /k "${command} & ${done}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
       return true;
     }
-    const sh = `${command}; echo; echo 'Done. You can close this window and go back to omniAI.'`;
+    const sh = `export PATH='${(process.env.PATH || '').replace(/'/g, '')}'; ${command}; echo; echo 'Done. You can close this window and go back to omniAI.'`;
     if (process.platform === 'darwin') {
       const esc = sh.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
       spawn('osascript', ['-e', `tell application "Terminal" to do script "${esc}"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
@@ -805,7 +823,6 @@ const server = http
         if (action === 'install' && t.installUrl) { openBrowser(t.installUrl); return send(res, 200, { opened: true, command: t.installUrl, hint: 'The download page opened in your browser. Install it, then click "Check again".' }); }
         if (!t[action]) return send(res, 400, { error: 'unknown action' });
         const command = t[action]();
-        if (action === 'install' && !onPath('npm')) return send(res, 200, { opened: false, needNode: true, command });
         return send(res, 200, { opened: openTerminal(command), command, hint: action === 'login' ? t.loginHint : '' });
       }
       if (req.method === 'POST' && req.url === '/api/accounts/add') {
@@ -829,9 +846,6 @@ const server = http
           return send(res, 200, { opened: true, command: SETUP[id].installUrl, hint: 'The download page opened in your browser. Install it, then click "Check again".' });
         }
         const command = withEnv(who.env, step());
-        if (action === 'install' && command.startsWith('npm ') && !onPath('npm')) {
-          return send(res, 200, { opened: false, needNode: true, command });
-        }
         const opened = openTerminal(command);
         return send(res, 200, { opened, command, hint: action === 'login' ? SETUP[id].loginHint || 'Finish signing in in your browser, then close the window.' : '' });
       }
@@ -897,4 +911,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED) start(Number(PORT));
 
-module.exports = { buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide };
+module.exports = { buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall };

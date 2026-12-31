@@ -105,3 +105,19 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Open:
   - Real `agy`, real Work-mode runs, and Windows/Mac are untested.
   - The update banner needs the repo public plus a release.
+
+## 2026-12-31 — v0.4.0: accounts, creative tools, usage limits, easier install (Claude, cloud session)
+- Asked:
+  - Enterprise-ready polish; several accounts per AI (mine, my brother's, a company's).
+  - Blender, Unreal Engine and Meshy integration so "make a game" makes assets and uses those tools.
+  - Pause when a usage limit hits, keep everyone informed, resume by itself; option to buy more usage; double-click and it works.
+- Did:
+  - Extra accounts with separate sign-in folders (CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME), UI in Connect AIs, @name mentions.
+  - Meshy (official CLI, browser sign-in, credit cap), Blender and Unreal detection, tool cards, Settings switches, tool instructions in the Work-mode prompt, Unreal option for team projects.
+  - Usage-limit pause/resume/hand-off with notes to every AI; billing-page buttons (no card handling in omniAI, by design).
+  - Install without Node.js (winget / private Node in ~/.omniAI); Claude via Anthropic's installer.
+  - Version 0.4.0; CHANGELOG, README, START-HERE, HANDOFF, SOLUTION_DESIGN updated.
+- Verified:
+  - 50/50 tests: unit, server with stand-in CLIs (including Meshy and Blender stand-ins, limit errors and extra accounts), 14 browser tests.
+  - The private Node install ran on a clean Linux home and installed the real Meshy CLI.
+- Open: see HANDOFF "Next steps" item 0 (real-machine checks).

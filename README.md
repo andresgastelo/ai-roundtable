@@ -72,6 +72,11 @@ If an AI has an API key, omniAI uses the key. To force a choice, set `CLAUDE_MOD
 - **@mention** to ask just one or a few: `@claude`, `@chatgpt`, `@gemini`, `@antigravity`, `@muse`. The others keep listening.
 - **★ Combine answers** turns several answers into one final answer, noting where the AIs disagreed.
 - **🛠 Work mode** (off by default): Claude Code, Codex (ChatGPT) and Gemini can read and edit files in one project folder you choose in Settings. They take turns so they never edit at the same time. Use a folder in git or backed up.
+- **🚀 Build as a team:** one goal, and the AIs plan, build, review and fix it together in a project folder (see the Build as a team button).
+- **Model and thinking level** per AI: click the model name under each AI.
+- **More accounts:** Connect AIs > More accounts adds someone else's Claude, ChatGPT or Gemini (a family member, a coworker, another company). Each keeps its own sign-in in `~/.omniAI/accounts` and shows up as its own AI, e.g. "Claude (Brother)". Antigravity and Muse support one account for now.
+- **🎨 Creative tools:** with Work mode set to "edit files and run commands", the AIs can use Meshy (`meshy make` with your Meshy account, capped by "credits per model" in Settings), Blender (background Python) and Unreal Engine 5 (editor Python via `UnrealEditor-Cmd -run=pythonscript`). omniAI finds Blender and Unreal in their usual install folders; otherwise set `BLENDER_PATH` or `UNREAL_EDITOR_PATH` in `.env`.
+- **⏸ Usage limits:** omniAI pauses, resumes by itself when the limit resets (read from the AI's message, or every 15 minutes), and tells every AI. Settings can switch to "hand its part to another AI". "Get more usage" opens the company's own billing page; turning on paid extra usage there lets the AI keep going. omniAI never handles payment details.
 - **Saved chats** in the sidebar, **export** to Markdown, **team instructions** in Settings (for example, "answer in Spanish").
 
 ## How it works

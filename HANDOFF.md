@@ -1,6 +1,6 @@
 # omniAI — handoff
 
-_Last updated: 2026-12-31 by Claude (Claude Code, cloud session)_
+_Last updated: 2026-12-31 (v0.4.0) by Claude (Claude Code, cloud session)_
 
 **The person does not want to use API keys.** Account mode (the official CLIs signed in with their own subscriptions) is the main path. API mode stays only as a fallback.
 
@@ -33,7 +33,16 @@ omniAI is one chat window where Claude, ChatGPT, Gemini and Muse (Meta) all answ
   - 🛠 Work mode: the folder is validated server-side; Claude uses `--permission-mode acceptEdits`, Codex `-s workspace-write -C <dir>`, Gemini `--approval-mode auto_edit`; AIs always take turns; 15-minute limit. Antigravity in Work mode keeps agy's default (review) permissions, so it may not be able to edit.
   - 29 tests: unit, server and browser. CI installs Playwright so the browser tests run there too.
 
+- **v0.4.0 (this session, later the same day):**
+  - 🚀 Team projects (plan → build → review → fix → wrap-up) and per-AI model/thinking choice (`/api/models`).
+  - **Multiple accounts per AI:** `~/.omniAI/accounts.json` (override `OMNI_DATA_DIR`) lists extra accounts `{id: "claude:brother", provider, name}`. Each has its own folder `~/.omniAI/accounts/<provider>-<slug>`, passed as `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `GEMINI_CLI_HOME` (variable names found in the installed CLIs' code; **not yet tested with a real second sign-in**). Participant ids like `claude:brother` go everywhere a provider id went; `participant()` in server.js resolves them. Antigravity and Muse: one account only (no known separate-sign-in setting).
+  - **Creative tools** (`TOOLS` in server.js): Meshy via the official `@meshy-ai/cli` (`meshy auth login` browser device-code sign-in, `meshy auth status --format json`, `meshy make "<prompt>" -o file.glb --max-credits N`; checked against the real CLI's help). Blender and Unreal are found in standard install folders (or `BLENDER_PATH`, `UNREAL_EDITOR_PATH`). `toolGuide()` adds instructions to the Work-mode prompt only with run access and only for tools that are on and installed. **Blender/Unreal/Meshy have not been run end-to-end by an AI yet.** Codex's sandbox blocks network, so it should hand Meshy jobs to Claude or Gemini (the prompt says so).
+  - **Usage limits:** `limitInfo()` recognises limit errors and reads the reset time (epoch, "try again in 2 hours", "resets 3pm", "retry in 41s"; else 15 minutes). `/api/reply` answers 429 `{limit, retryAt}`. The page pauses (banner + bubble, Wake Lock), retries, and adds `round.notes`, which `buildMessages` passes to every AI as `[omniAI note]`. Setting `onLimit: handoff` gives the part to a free AI. Billing links in `BILLING` (index.html) are best guesses at each company's usage page; **check them**. The real wording of each CLI's limit message is not verified.
+  - **Install without Node.js:** `npmInstall()` uses winget on Windows, or downloads Node 22 into `~/.omniAI/node` on Mac/Linux (tested on a clean Linux home: Node + Meshy CLI installed). Claude uses `claude.ai/install.sh|ps1`.
+  - 50 tests (unit, server, 14 browser tests).
+
 ## Next steps
+0. Real-machine checks for v0.4.0: a second Claude/Codex/Gemini account signing in separately; Meshy sign-in and one `meshy make`; Blender and Unreal detection on Windows; winget Node install; a real usage-limit message from each CLI (update `limitInfo` if the wording differs); the billing links.
 1. The person (home after 5 p.m. on 2026-12-31) downloads the program for their computer, signs in to the CLIs (Claude Code, Codex, Gemini CLI, and Muse Code if they have it) on their computer and runs omniAI (see README, Option A). Fix whatever breaks on the first real run.
 2. Check that the real output from Codex, Gemini and Muse Code is clean, with no extra log text in the reply. Confirm Muse Code's one-shot flag and update README/.env.example.
 3. Try Antigravity with the real `agy` and Work mode with the real Claude Code, Codex and Gemini on a test project.

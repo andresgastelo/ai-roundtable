@@ -2,6 +2,15 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.4.0 — 2026-12-31
+- **🚀 Build as a team:** give one goal ("make a game"). The lead AI plans it and assigns tasks, each AI builds its part in a shared project folder, another AI reviews, and the team fixes what it finds. Each step is saved as a git checkpoint.
+- **Model and thinking level per AI:** for example Opus or Sonnet for Claude, a GPT model for ChatGPT, or Gemini Flash, each with low to max thinking. The lists come from each app.
+- **More than one account per AI:** add your brother's Claude, a coworker's ChatGPT or another company's Gemini next to yours. Each signs in separately and appears as its own team member, like "Claude (Brother)"; `@brother` reaches it.
+- **🎨 Creative tools:** the AI team can use **Meshy** (3D models with your Meshy account, with a credit limit per model), **Blender** (build, fix and convert models) and **Unreal Engine 5** (set up the project, import assets, script the editor). Set them up in Connect AIs and turn each on or off in Settings.
+- **⏸ Usage limits:** when an AI hits its limit, omniAI pauses, shows when it will continue, keeps the screen awake, and resumes by itself. Every AI is told what happened. You can also hand its part to another free AI, or open the company's page to buy more usage (omniAI never asks for your card).
+- **Run commands** access level for Work mode (install, build, test inside the project folder).
+- **Easier install:** Install now sets up everything itself. Claude uses Anthropic's own installer. If Node.js is missing, omniAI gets it: winget on Windows, or a private copy in `~/.omniAI` on Mac and Linux (no administrator password).
+
 ## 0.3.0 — 2026-12-31
 - **New look:** redesigned interface with a welcome screen, a team bar with avatars, saved chats in a sidebar, readable formatted answers and a live "who's replying" line.
 - **Listening AIs:** each AI can be set to 💬 Replies, 👂 Listening (present and aware of everything, but quiet) or ✕ Off.

@@ -149,7 +149,7 @@
   .field { margin-top:16px; }
   .field > label { font-weight:600; font-size:13.5px; display:block; margin-bottom:4px; }
   .field .help { color:var(--muted); font-size:12.5px; margin-bottom:6px; }
-  .field textarea, .field input { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:9px 12px; font-size:13.5px; outline:none; }
+  .field textarea, .field input, .addacct input { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:9px 12px; font-size:13.5px; outline:none; }
   .field textarea { height:96px; resize:vertical; }
   .field textarea:focus, .field input:focus { border-color:#3a4260; }
   .dlgfoot { display:flex; gap:8px; justify-content:space-between; margin-top:20px; align-items:center; }
@@ -166,6 +166,7 @@
   .accounts { margin-top:22px; border-top:1px solid var(--line); padding-top:14px; }
   .accounts h3 { margin:0 0 4px; font-size:15px; }
   .addacct select, .addacct input { width:auto; flex:1; min-width:120px; }
+  .msg.paused .tools { opacity:1; }
   .tips { margin-top:16px; background:var(--bg2); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:13px; color:var(--muted); }
   .tips b { color:var(--text); }
 
@@ -410,7 +411,7 @@ const label = (id) => providers[id]?.label || id;
 const baseOf = (id) => providers[id]?.base || String(id).split(':')[0];
 const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // Extra accounts show the first letter of their name, e.g. "Cl·B" for Claude (Brother).
-const avatar = (id) => { const acc = providers[id]?.account; return `<div class="avatar" style="background:var(--${baseOf(id)})" aria-hidden="true">${SHORT[baseOf(id)] || '?'}${acc ? '<small>·' + escHtml(acc.trim()[0].toUpperCase()) + '</small>' : ''}</div>`; };
+const avatar = (id) => { const acc = providers[id]?.account; return `<div class="avatar" style="background:var(--${baseOf(id)})" aria-hidden="true"><span>${SHORT[baseOf(id)] || '?'}${acc ? '<small>·' + escHtml(acc.trim()[0].toUpperCase()) + '</small>' : ''}</span></div>`; };
 
 // ---------- team bar ----------
 function renderTeam() {
@@ -668,7 +669,7 @@ function pauseForLimit(id, b, round, err) {
       if (stopRequested) return done('stop');
       const left = err.retryAt - Date.now();
       if (left <= 0) return done('retry');
-      const text = `⏸ ${label(id)} hit its usage limit. omniAI paused and will continue by itself at ${fmtTime(err.retryAt)} (in ${fmtLeft(left)}). Keep this computer on and awake.`;
+      const text = `⏳ ${label(id)} hit its usage limit. omniAI paused and will continue by itself at ${fmtTime(err.retryAt)} (in ${fmtLeft(left)}). Keep this computer on and awake.`;
       body.textContent = text;
       $('limitText').textContent = text;
     };
@@ -1076,7 +1077,7 @@ async function loadSetup() {
   $('cards').innerHTML = '<div class="muted small" style="margin-top:12px">Checking your computer…</div>';
   const s = await (await fetch('/api/setup')).json();
   $('cards').innerHTML = '';
-  $('nodeNote').style.display = s.npm ? 'none' : 'block';
+  $('nodeNote').style.display = 'none'; // Install sets up Node.js by itself when it is missing
   for (const id of BASE_ORDER) {
     const a = s.ais[id];
     let badge, cls;
@@ -1086,8 +1087,8 @@ async function loadSetup() {
     else { badge = 'Installed'; cls = 'warn'; }
     const card = document.createElement('div');
     card.className = 'card';
-    card.innerHTML = `<div class="name">${avatar(id)}<span></span></div><span class="badge ${cls}"></span><div class="actions"></div><div class="msgline"></div>`;
-    card.querySelector('.name span').textContent = a.label;
+    card.innerHTML = `<div class="name">${avatar(id)}<span class="lbl"></span></div><span class="badge ${cls}"></span><div class="actions"></div><div class="msgline"></div>`;
+    card.querySelector('.name .lbl').textContent = a.label;
     card.querySelector('.badge').textContent = badge;
     const actions = card.querySelector('.actions');
     const msg = card.querySelector('.msgline');
@@ -1125,8 +1126,8 @@ function renderTools(tools) {
     const card = document.createElement('div');
     card.className = 'card tool';
     const badge = !t.installed ? ['Not installed', ''] : t.signedIn === false ? ['Needs sign-in', 'warn'] : t.signedIn === null ? ['Installed', 'warn'] : ['✓ Ready', 'ok'];
-    card.innerHTML = `<div class="name"><div class="avatar tool-${id}" aria-hidden="true">${{ meshy: '🧊', blender: '🟠', unreal: '🎮' }[id] || '🛠'}</div><div><span></span><div class="small muted what"></div></div></div><span class="badge ${badge[1]}"></span><div class="actions"></div><div class="msgline"></div>`;
-    card.querySelector('.name span').textContent = t.label;
+    card.innerHTML = `<div class="name"><div class="avatar tool-${id}" aria-hidden="true">${{ meshy: '🧊', blender: '🟠', unreal: '🎮' }[id] || '🛠'}</div><div><span class="lbl"></span><div class="small muted what"></div></div></div><span class="badge ${badge[1]}"></span><div class="actions"></div><div class="msgline"></div>`;
+    card.querySelector('.name .lbl').textContent = t.label;
     card.querySelector('.what').textContent = t.what + (t.path ? ` · found at ${t.path}` : '');
     card.querySelector('.badge').textContent = badge[0];
     const actions = card.querySelector('.actions'), msg = card.querySelector('.msgline');
@@ -1155,8 +1156,8 @@ function accountCard(a) {
   const card = document.createElement('div');
   card.className = 'card account';
   const badge = !a.installed ? ['Install the main app first', ''] : a.signedIn === true ? ['✓ Connected', 'ok'] : a.signedIn === false ? ['Needs sign-in', 'warn'] : ['Added', 'warn'];
-  card.innerHTML = `<div class="name"><div class="avatar" style="background:var(--${a.provider})" aria-hidden="true">${SHORT[a.provider]}<small>·${escHtml(a.name.trim()[0].toUpperCase())}</small></div><span></span></div><span class="badge ${badge[1]}"></span><div class="actions"></div><div class="msgline"></div>`;
-  card.querySelector('.name span').textContent = a.label;
+  card.innerHTML = `<div class="name"><div class="avatar" style="background:var(--${a.provider})" aria-hidden="true"><span>${SHORT[a.provider]}<small>·${escHtml(a.name.trim()[0].toUpperCase())}</small></span></div><span class="lbl"></span></div><span class="badge ${badge[1]}"></span><div class="actions"></div><div class="msgline"></div>`;
+  card.querySelector('.name .lbl').textContent = a.label;
   card.querySelector('.badge').textContent = badge[0];
   const actions = card.querySelector('.actions'), msg = card.querySelector('.msgline');
   const btn = (text, fn, primary) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (primary) b.className = 'primary'; b.onclick = fn; actions.appendChild(b); };
@@ -1196,7 +1197,7 @@ function renderAccounts(s) {
       try {
         const a = await post('/api/accounts/add', { provider: form.querySelector('#acctAi').value, name });
         await loadSetup();
-        const card = [...document.querySelectorAll('.card.account')].find((c) => c.querySelector('.name span').textContent.includes(a.name));
+        const card = [...document.querySelectorAll('.card.account')].find((c) => c.querySelector('.name .lbl').textContent.includes(a.name));
         if (card) card.querySelector('.msgline').textContent = `Added. Now click Sign in and sign in with ${a.name}’s account.`;
       } catch (e) { form.querySelector('.msgline').textContent = e.message; }
     };

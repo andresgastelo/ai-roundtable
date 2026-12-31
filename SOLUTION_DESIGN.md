@@ -69,7 +69,7 @@ Priority: **P0** = in v0.3.0 (built now) · **P1** = next · **P2** = later.
 | 1 | **Vendor terms of service** | Automating a consumer website can get an account banned | We use only the vendors' official CLIs, which are designed for this use, and never scrape websites | ✅ |
 | 2 | **CLI changes break omniAI** | A vendor renames a flag or changes the output | Adapter per AI; tests with stand-in CLIs; clear error text; MUSE_CLI_COMMAND and *_CLI overrides | ✅, plus a P1 nightly test against real CLIs |
 | 3 | **Sign-in expires** | Errors that look like bugs | The Connect AIs screen shows "Needs sign-in"; the error text says "Is it signed in?" | ✅ |
-| 4 | **Subscription usage limits** | An AI stops answering mid-chat | Its error appears in its own bubble, and the other AIs continue; untick it or use @mentions to save its quota | ✅ |
+| 4 | **Subscription usage limits** | An AI stops answering mid-chat | omniAI pauses, shows when it resumes, retries by itself, tells every AI; optional hand-off to another AI; link to buy more usage | ✅ |
 | 5 | **Slow replies** (CLIs start fresh) | Waiting 10–60 s per AI | "All at once" mode; the response time is shown; Stop button; P1 streaming | ⚠️ |
 | 6 | **Context-window limits** | Long chats fail | Only the last 30 rounds are sent (`MAX_HISTORY_ROUNDS`); P2 automatic summary of older rounds | ✅ |
 | 7 | **AIs repeat or agree endlessly** | Wasted time and quota | Discussion capped at 3 rounds; the prompt says "say so in one line if nothing new"; Stop; Combine answers | ✅ |
@@ -82,10 +82,24 @@ Priority: **P0** = in v0.3.0 (built now) · **P1** = next · **P2** = later.
 | 14 | **Supportability** | Remote users can't describe problems | Diagnostics button, omniAI.log, version shown | ✅ |
 | 15 | **Muse uncertainty** | Muse Code's options weren't verified | A configurable command; the README explains it | ⚠️ |
 
+## 5b. Enterprise and cross-company use (v0.4.0 design)
+| Need | Today (v0.4.0) | Next |
+|---|---|---|
+| Several people's AIs in one chat | Extra accounts on one computer, each with its own sign-in folder, shown by name | Invite links so a second person joins from their own computer |
+| Cross-company collaboration | One host computer runs the chat; each company signs in its own account there | A relay service (end-to-end encrypted) so each company keeps its sign-in on its own machine; per-company data rules |
+| Admin control | Settings per computer | Policy file (allowed AIs, tools, Work-mode access, credit caps), SSO for a hosted version |
+| Audit | `omniAI.log` (no message text), git checkpoints of every team step | Exportable audit log per project with who did what |
+| Deployment | Single-file program, unsigned | Signed MSI/PKG installers, silent install for IT, auto-update |
+| Cost control | Meshy credit cap per model; pause on usage limits; optional hand-off | Per-project budgets and a usage dashboard |
+| Long unattended runs | Pause and resume on usage limits; screen wake lock | Resume after a restart (save the team plan's progress and continue) |
+
+Payment: omniAI never takes card details. Buying more usage happens on each company's own site (for example, turning on paid extra usage), and the AI apps then simply keep working.
+
 ## 6. Roadmap
 - **v0.3.0 (now):** the P0 features above.
-- **v0.4.0:** streaming answers, file attachments, roles per AI, end-to-end browser tests in CI, first real Windows and Mac runs.
-- **v0.5.0:** voting and confidence, chat search, automatic summaries of long chats.
+- **v0.4.0 (now):** team projects, model choice, multiple accounts, creative tools (Meshy, Blender, Unreal), usage-limit pause/resume, install without Node.js.
+- **v0.5.0:** streaming answers, file attachments, roles per AI, end-to-end browser tests in CI, first real Windows and Mac runs.
+- **v0.6.0:** voting and confidence, chat search, automatic summaries of long chats.
 - **v1.0.0:** signed installers, a polished first-run wizard, optional encrypted sync.
 
 ## 7. Success measures
