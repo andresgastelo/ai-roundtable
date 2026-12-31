@@ -2,6 +2,13 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.6.0 — 2026-12-31
+- **Speaking order you control:** ChatGPT → Gemini → Antigravity speak first by default. Drag the AIs at the top to change it (or select one and press Alt+← / Alt+→); the numbers on their pictures show who speaks when. Each chat keeps its own order, rounds and options. A round that already started keeps its order, so a change applies from the next round without skipping or repeating anyone.
+- **★ Last one sums up:** on the final discussion round, the last AI in the order writes one summary answer.
+- **When an AI fails mid-round** the round waits for you: **↻ Retry** runs it again, **→ Continue with …** goes on without it. Retry stays on the failed answer for later.
+- **Files go to the AIs that can read them:** Word, Excel and PowerPoint (and OpenDocument) files are read out by omniAI itself so every AI can read them; pictures, PDFs, audio and video go to the AIs whose apps open them (e.g. a PDF to Claude, Gemini and Antigravity), and the others listen that turn. The chat says who could read what.
+- **🤖 Agents in chat** (per chat): *Research and make files* lets the AIs use their own tools where their app allows it: search the web, open your files, and make files in the chat's own folder (📂 Chat files). *Also run code* lets them run code there too (ChatGPT/Codex in its sandbox; the others run it as you, which the app says).
+
 ## 0.5.1 — 2026-12-31
 - **Fixed: Connect screen said "Installed" for everything.** Signed-in AIs now show ✓ Connected again; Gemini shows "Moved to Antigravity" only when that's true.
 - **Fixed: Muse on Windows said "Install" after installing.** omniAI now looks where Muse's Windows installer puts it (`%LOCALAPPDATA%\Programs\muse`) and re-reads the saved Windows PATH, so apps installed while omniAI is open are found without restarting. Then **Sign in** works.

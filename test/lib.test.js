@@ -70,3 +70,20 @@ test('@mentions reach extra accounts by their name', () => {
   assert.deepStrictEqual(parseMentions('@claude hi', extra), ['claude']);
   assert.deepStrictEqual(parseMentions('email me@brother.com'), [], 'not a mention without a space before @');
 });
+
+test('attached files: which AI can read which kind', () => {
+  const { fileKind, canRead } = require('../public/lib.js');
+  assert.strictEqual(fileKind('a.PNG', ''), 'image');
+  assert.strictEqual(fileKind('r.pdf', 'application/pdf'), 'pdf');
+  assert.strictEqual(fileKind('deck.pptx', ''), 'office');
+  assert.strictEqual(fileKind('song.mp3', 'audio/mpeg'), 'audio');
+  assert.strictEqual(fileKind('data.csv', 'text/csv'), 'text');
+  assert.strictEqual(fileKind('x.zip', 'application/zip'), 'other');
+  assert.ok(canRead('chatgpt', 'account', 'office'), 'documents are read out for everyone');
+  assert.ok(canRead('claude', 'account', 'pdf'));
+  assert.ok(!canRead('chatgpt', 'account', 'pdf'));
+  assert.ok(canRead('gemini', 'account', 'video'));
+  assert.ok(!canRead('claude', 'api', 'pdf'));
+  assert.ok(canRead('claude', 'api', 'image'));
+  assert.ok(!canRead('ollama', 'local', 'pdf'));
+});

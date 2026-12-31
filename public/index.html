@@ -53,6 +53,13 @@
   .teamlabel { font-size:12px; color:var(--muted); margin-right:4px; }
   .member { display:flex; align-items:center; gap:8px; padding:4px 4px 4px 6px; background:var(--panel); border:1px solid var(--line); border-radius:14px; transition:opacity .2s, border-color .2s; }
   .member.listen { border-style:dashed; }
+  .member[draggable=true] { cursor:grab; }
+  .member.dragging { opacity:.35; }
+  .member.drop-before { box-shadow:-3px 0 0 var(--accent2); } .member.drop-after { box-shadow:3px 0 0 var(--accent2); }
+  .member .avatar { position:relative; }
+  .member .pos { position:absolute; right:-5px; bottom:-5px; min-width:15px; height:15px; border-radius:8px; background:var(--bg); border:1px solid var(--line); color:var(--text); font-size:9.5px; line-height:13px; text-align:center; font-weight:700; }
+  .member.off .pos, .member.disconnected .pos { display:none; }
+  .msg.waiting .tools { opacity:1; }
   .member.off, .member.disconnected { opacity:.5; }
   .member .nm { font-size:13px; font-weight:600; line-height:1.1; }
   .member .st { display:none; }
@@ -238,6 +245,18 @@
           <option value="3">3 rounds</option>
         </select>
       </label>
+      <label title="Let the AIs use their own tools in this chat (where their app allows it): search the web, open your files, and make files in this chat's own folder. They never touch your other files.">🤖 Agents
+        <select id="agentic">
+          <option value="off">Off (just chat)</option>
+          <option value="look">Research and make files</option>
+          <option value="run">Also run code</option>
+        </select>
+      </label>
+      <button type="button" id="chatFiles" class="ghost small" style="display:none" title="Open the folder with the files the AIs made in this chat">📂 Chat files</button>
+      <label title="On the last round, the last AI in the speaking order sums up the discussion into one answer">
+        <input type="checkbox" id="consolidate"> ★ Last one sums up
+      </label>
+      <span class="small muted" id="orderHint" title="Drag the AIs at the top (or select one and press Alt+← / Alt+→) to change who speaks first. Saved for this chat.">↔ Drag the AIs to change who speaks first</span>
       <label title="Let the AIs read and edit files in your project folder (set it in Settings)">
         <span class="switch"><input type="checkbox" id="work" aria-label="Work mode"><span></span></span>
         <span id="workLabel">🛠 Work mode</span>
@@ -400,9 +419,12 @@
 <script src="/lib.js"></script>
 <script>
 const BASE_ORDER = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse', 'ollama'];
+// Who speaks first, by default. Each chat (room) keeps its own order; drag the AIs at the top to change it.
+const DEFAULT_SPEAKING = ['chatgpt', 'gemini', 'antigravity', 'claude', 'muse', 'ollama'];
 let ORDER = BASE_ORDER.slice(); // main AIs, each followed by its extra accounts (e.g. claude:brother)
 const SHORT = { claude: 'Cl', chatgpt: 'GPT', gemini: 'Ge', antigravity: 'AG', muse: 'Mu', ollama: 'Ol' };
 const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, say so in one line.)";
+const CONSOLIDATE = "(Final step of the discussion, requested by the user: you speak last, so sum up. Write the single best answer to the user's latest question using everything said above: keep what is right, fix what is wrong, and end with one short line on any remaining disagreement.)";
 const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong, and finish with a short note on any points where the assistants disagreed and which view you think is right.)";
 const ROLES = [
   { v: 'reply', icon: '💬', t: 'Replies', tip: 'Replies to your messages' },
@@ -446,6 +468,36 @@ function modelText(id) {
   return m + (c.effort ? ` · ${c.effort}` : '');
 }
 
+// ---------- speaking order (per chat) ----------
+const roomOrder = () => current()?.order || settings.order || DEFAULT_SPEAKING;
+function applyOrder() {
+  const pref = roomOrder();
+  const rank = (id) => { const i = pref.indexOf(id); if (i >= 0) return i; const b = pref.indexOf(baseOf(id)); return b >= 0 ? b + 0.5 : 999; };
+  ORDER = BASE_ORDER.flatMap((b) => Object.keys(providers).filter((id) => baseOf(id) === b)).sort((a, b) => rank(a) - rank(b));
+}
+// Saved for this chat, and as the starting order of new chats. A round that already started keeps its own copy.
+function setOrder(list) {
+  if (current()) { current().order = list.slice(); saveChats(); }
+  settings.order = list.slice(); store('omniai-settings', settings);
+  applyOrder(); renderTeam();
+}
+function moveMember(id, targetId, after) {
+  const list = ORDER.filter((x) => x !== id);
+  let at = targetId ? list.indexOf(targetId) : list.length;
+  if (at < 0) at = list.length;
+  list.splice(after ? at + 1 : at, 0, id);
+  setOrder(list);
+}
+// Room settings: number of discussion rounds and "last one sums up" belong to the chat too.
+function applyRoom() {
+  const c = current();
+  $('rounds').value = String(c?.rounds ?? settings.rounds ?? 1);
+  $('consolidate').checked = !!(c?.consolidate ?? settings.consolidate);
+  $('agentic').value = c?.agentic ?? settings.agentic ?? 'off';
+  paintAgentic();
+  applyOrder();
+}
+const ordered = (ids) => ORDER.filter((id) => ids.includes(id)).concat(ids.filter((id) => !ORDER.includes(id)));
 const connected = () => ORDER.filter((id) => providers[id]?.configured);
 const present = () => connected().filter((id) => roleOf(id) !== 'off');
 const repliers = () => connected().filter((id) => roleOf(id) === 'reply');
@@ -466,6 +518,26 @@ function renderTeam() {
     m.dataset.id = id;
     m.innerHTML = `${avatar(id)}<div><div class="nm"></div><div class="st"></div></div>`;
     m.querySelector('.nm').textContent = p.label;
+    if (p.configured) {
+      const pos = present().indexOf(id);
+      if (pos >= 0) { const n = document.createElement('span'); n.className = 'pos'; n.textContent = pos + 1; n.title = `Speaks ${['first', 'second', 'third'][pos] || '#' + (pos + 1)}`; m.querySelector('.avatar').appendChild(n); }
+      m.draggable = true; m.tabIndex = 0;
+      m.setAttribute('aria-label', `${p.label}, speaks ${pos >= 0 ? 'number ' + (pos + 1) : 'not at all'}. Alt+Left or Alt+Right moves it.`);
+      m.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/omni-member', id); e.dataTransfer.effectAllowed = 'move'; m.classList.add('dragging'); });
+      m.addEventListener('dragend', () => { m.classList.remove('dragging'); document.querySelectorAll('.drop-before,.drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after')); });
+      const side = (e) => { const b = m.getBoundingClientRect(); return e.clientX > b.left + b.width / 2; };
+      m.addEventListener('dragover', (e) => { if (![...e.dataTransfer.types].includes('text/omni-member')) return; e.preventDefault(); const a = side(e); m.classList.toggle('drop-after', a); m.classList.toggle('drop-before', !a); });
+      m.addEventListener('dragleave', () => m.classList.remove('drop-before', 'drop-after'));
+      m.addEventListener('drop', (e) => { const from = e.dataTransfer.getData('text/omni-member'); if (!from) return; e.preventDefault(); if (from !== id) moveMember(from, id, side(e)); });
+      m.addEventListener('keydown', (e) => {
+        if (!e.altKey || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target !== m) return;
+        e.preventDefault();
+        const i = ORDER.indexOf(id), j = i + (e.key === 'ArrowLeft' ? -1 : 1);
+        if (j < 0 || j >= ORDER.length) return;
+        moveMember(id, ORDER[j], e.key === 'ArrowRight');
+        document.querySelector(`.member[data-id="${CSS.escape(id)}"]`)?.focus();
+      });
+    }
     if (p.configured && baseOf(id) !== 'muse') {
       const mb = document.createElement('button');
       mb.type = 'button'; mb.className = 'modelbtn'; mb.textContent = modelText(id);
@@ -489,7 +561,7 @@ function renderTeam() {
         const b = document.createElement('button');
         b.type = 'button'; b.dataset.role = r.v; b.textContent = r.icon; b.title = r.tip;
         b.setAttribute('role', 'radio'); b.setAttribute('aria-label', `${p.label}: ${r.t}`);
-        b.onclick = () => { roles[id] = r.v; store('omniai-roles', roles); paint(); };
+        b.onclick = () => { roles[id] = r.v; store('omniai-roles', roles); renderTeam(); };
         seg.appendChild(b);
       }
       m.appendChild(seg);
@@ -525,7 +597,7 @@ function bubble(container, id, text, opts = {}) {
   const d = document.createElement('div');
   d.className = 'msg ' + id + (opts.combined ? ' combined' : '');
   d.innerHTML = `${avatar(id)}<div class="bubble"><div class="who"><span class="name"></span><span class="meta"></span><span class="tools"></span></div><div class="body"></div></div>`;
-  d.querySelector('.name').textContent = (opts.combined ? '★ Combined answer · ' : '') + label(id);
+  d.querySelector('.name').textContent = (opts.combined === 'sum' ? '★ Sum-up · ' : opts.combined ? '★ Combined answer · ' : '') + label(id);
   d.querySelector('.name').style.color = `var(--${id})`;
   setBody(d, text, opts);
   container.appendChild(d);
@@ -558,6 +630,7 @@ function header(r, round) {
   if (round.kind === 'discuss' || round.user === DISCUSS) return divider(r, '↻ The AIs reply to each other');
   if (round.kind === 'review') return divider(r, '🔍 Reviewers give feedback');
   if (round.kind === 'combine') return divider(r, '★ Combining the answers');
+  if (round.kind === 'consolidate') return divider(r, '★ The last speaker sums up');
   if (round.team) {
     if (round.team.goal) {
       const d = document.createElement('div');
@@ -582,8 +655,10 @@ function header(r, round) {
     d.querySelector('.bubble').appendChild(t);
   }
   r.appendChild(d);
-  if (round.listening?.length) divider(r, '👂 Listening: ' + round.listening.map(label).join(', '));
+  if (round.fileNote) divider(r, round.fileNote);
+  else if (round.listening?.length) divider(r, '👂 Listening: ' + round.listening.map(label).join(', '));
   if (round.workdir) divider(r, '🛠 Work mode: may edit files in ' + round.workdir);
+  if (round.agentic) divider(r, round.agentic === 'run' ? '🤖 Agents: may research, make files and run code in this chat’s folder' : '🤖 Agents: may research and make files in this chat’s folder');
 }
 
 function roundTools(r, roundIndex) {
@@ -634,6 +709,7 @@ function renderWelcome() {
 }
 
 function renderChat() {
+  applyRoom(); renderTeam();
   $('log').innerHTML = '';
   const chat = current();
   if (!chat || !chat.history.length) return renderWelcome();
@@ -644,7 +720,7 @@ function renderChat() {
     header(r, round);
     for (const id of round.order || Object.keys(round.replies)) {
       const text = round.replies[id];
-      if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], combined: round.kind === 'combine', error: round.errors?.[id] });
+      if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], combined: round.kind === 'consolidate' ? 'sum' : round.kind === 'combine', error: round.errors?.[id] });
     }
     if (i === chat.history.length - 1) roundTools(r, i);
   });
@@ -674,7 +750,7 @@ async function ask(id, message, prior, sameRoundReplies, roundWorkdir = '', acce
   const res = await fetch('/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
+    body: JSON.stringify({ provider: id, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: modelChoice[id]?.effort || '', tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
   });
   const j = await res.json();
   if (res.status === 429 && j.limit) throw Object.assign(new Error(j.error), { limit: true, retryAt: j.retryAt });
@@ -820,8 +896,8 @@ async function paintHistory(g) {
 async function playRound(message, ids, kind, extra = {}) {
   let chat = current();
   if (!chat) {
-    chat = { id: 'c' + Date.now(), title: omni.chatTitle(message), created: Date.now(), history: [] };
-    chats.push(chat); currentId = chat.id; saveChats(); renderChats();
+    chat = { id: 'c' + Date.now(), title: omni.chatTitle(message), created: Date.now(), history: [], order: roomOrder().slice(), rounds: Number($('rounds').value), consolidate: $('consolidate').checked, agentic: $('agentic').value };
+    chats.push(chat); currentId = chat.id; saveChats(); renderChats(); paintAgentic();
   }
   if (!chat.history.length) $('log').innerHTML = '';
   const prior = chat.history.slice();
@@ -832,6 +908,7 @@ async function playRound(message, ids, kind, extra = {}) {
   const { workdir: _w, access: _a, files = [], ...rest } = extra;
   const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids.slice(), ...(wd ? { workdir: wd, access } : {}), ...rest };
   if (files.length) { round.files = files.map((f) => f.name); round.thumbs = files.map((f) => f.thumb || ''); }
+  if (!wd && kind === 'user' && $('agentic').value !== 'off') round.agentic = $('agentic').value;
   chat.history.push(round);
   const r = document.createElement('div');
   r.className = 'round';
@@ -857,15 +934,26 @@ async function playRound(message, ids, kind, extra = {}) {
     } catch (e) {
       round.replies[id] = null;
       round.errors[id] = e.message;
-      setBody(b, null, { error: e.message, onRetry: () => { if (!busy) runTurn(() => run(id, b)); } });
+      b._retry = () => { if (!busy) runTurn(() => run(id, b)); };
+      setBody(b, null, { error: e.message, onRetry: b._retry });
     }
     saveChats();
   };
 
+  // A chat turn that fails waits for you: ↻ Retry it, or → Continue the round without it (never hangs, never skips silently).
+  const interactive = ['user', 'discuss', 'consolidate'].includes(kind) && !round.team;
   if (mode === 'roundrobin') {
-    for (const id of ids) {
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
       if (stopRequested) break;
-      await run(id, bubble(r, id, null, { combined: kind === 'combine' }));
+      const b = bubble(r, id, null, { combined: kind === 'consolidate' ? 'sum' : kind === 'combine' });
+      for (;;) {
+        await run(id, b);
+        if (!round.errors[id] || !interactive || stopRequested) break;
+        const next = ids.slice(i + 1).find((x) => !round.replies[x]);
+        const choice = await retryOrContinue(b, id, round.errors[id], next);
+        if (choice !== 'retry') break;
+      }
     }
   } else {
     await Promise.all(ids.map((id) => run(id, bubble(r, id, null))));
@@ -873,6 +961,23 @@ async function playRound(message, ids, kind, extra = {}) {
   saveChats();
   roundTools(r, chat.history.length - 1);
   return round;
+}
+
+// Waits for the person: ↻ Retry (run this AI again) or → Continue (go on with the next AI). Stop ends the wait.
+function retryOrContinue(b, id, error, next) {
+  return new Promise((resolve) => {
+    b.classList.add('waiting');
+    const tools = b.querySelector('.tools');
+    tools.innerHTML = '';
+    const done = (v) => { clearInterval(t); b.classList.remove('waiting'); resolve(v); };
+    const btn = (text, v, primary) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = text; if (primary) x.className = 'primary'; x.onclick = () => done(v); tools.appendChild(x); };
+    btn('↻ Retry', 'retry', true);
+    btn(next ? `→ Continue with ${label(next)}` : '→ Continue', 'continue');
+    const t = setInterval(() => { if (stopRequested) done('stop'); }, 300);
+  }).then((v) => {
+    if (v !== 'retry') setBody(b, null, { error, onRetry: b._retry });
+    return v;
+  });
 }
 
 async function combine() {
@@ -910,12 +1015,34 @@ async function sendMessage(msg, files = []) {
   const mentioned = omni.parseMentions(msg, mentionNames()).filter((id) => connected().includes(id));
   const offMentioned = mentioned.filter((id) => roleOf(id) === 'off');
   if (offMentioned.length) alert(`${offMentioned.map(label).join(', ')} ${offMentioned.length > 1 ? 'are' : 'is'} Off. Set ${offMentioned.length > 1 ? 'them' : 'it'} to 💬 or 👂 at the top to include ${offMentioned.length > 1 ? 'them' : 'it'}.`);
-  const ids = mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers();
+  const ids = ordered(mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers());
+  // Attached files: the AIs that can read them answer; the others listen this turn (unless you @mentioned them).
+  let fileNote = '';
+  if (files.length && !mentioned.length) {
+    const kinds = [...new Set(files.map((f) => omni.fileKind(f.name, f.type)))].filter((k) => k !== 'text' && k !== 'office');
+    if (kinds.length) {
+      const able = (id) => kinds.some((k) => omni.canRead(baseOf(id), providers[id]?.mode, k));
+      const readers = ids.filter(able);
+      const candidates = readers.length ? readers : present().filter(able);
+      if (candidates.length) {
+        const left = ids.filter((id) => !candidates.includes(id));
+        ids.splice(0, ids.length, ...ordered(candidates));
+        fileNote = `📎 ${kinds.map((k) => omni.KIND_NAMES[k]).join(', ')}: ${ids.map(label).join(', ')} can read ${files.length === 1 ? 'it' : 'them'}` + (left.length ? `; ${left.map(label).join(', ')} listen${left.length === 1 ? 's' : ''} this turn.` : '.');
+      } else {
+        fileNote = `📎 None of your connected AIs can open this kind of file (${kinds.map((k) => omni.KIND_NAMES[k]).join(', ')}). They'll answer from its name only. Tip: Gemini/Antigravity open PDFs, audio and video; Claude opens PDFs.`;
+      }
+    }
+  }
   if (!ids.length) return alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one at the top, or @mention one.');
   const listening = present().filter((id) => !ids.includes(id));
-  await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}) });
+  await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}) });
   if (ids.length > 1) {
-    for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) await playRound(DISCUSS, ids, 'discuss');
+    // Each round takes the speaking order as it is when the round starts (drag during a round = applies next round).
+    for (let i = 0; i < Number($('rounds').value) && !stopRequested; i++) await playRound(DISCUSS, ordered(ids), 'discuss');
+    if ($('consolidate').checked && !stopRequested) {
+      const last = ordered(ids).filter((id) => connected().includes(id)).at(-1);
+      if (last) await playRound(CONSOLIDATE, [last], 'consolidate');
+    }
   }
   const revs = reviewers().filter((id) => !ids.includes(id));
   if (revs.length && !stopRequested) await reviewRound(revs, ids, chatRoundsSince(ids));
@@ -1251,6 +1378,17 @@ document.addEventListener('mouseover', (e) => {
 });
 document.addEventListener('mouseout', (e) => { const el = e.target.closest?.('.member[data-id], .card[data-id]'); if (el && !el.contains(e.relatedTarget)) hideUsage(); });
 $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); } });
+$('rounds').addEventListener('change', () => { const v = Number($('rounds').value); if (current()) { current().rounds = v; saveChats(); } settings.rounds = v; store('omniai-settings', settings); });
+function paintAgentic() {
+  const v = $('agentic').value;
+  $('chatFiles').style.display = v !== 'off' && current() ? '' : 'none';
+  $('agentic').title = v === 'run'
+    ? 'The AIs may also run code in this chat\'s folder. ChatGPT (Codex) runs it in a sandbox; Claude, Gemini, Antigravity and Muse run it as you, so only use this with requests you trust.'
+    : v === 'look' ? 'The AIs may search the web (where their app can), open attached files, and make files in this chat\'s own folder (📂 Chat files).' : 'Just chat: the AIs only write replies.';
+}
+$('agentic').addEventListener('change', () => { const v = $('agentic').value; if (current()) { current().agentic = v; saveChats(); } settings.agentic = v; store('omniai-settings', settings); paintAgentic(); });
+$('chatFiles').onclick = async () => { if (!current()) return; try { const r = await post('/api/chatfiles', { chatId: current().id, open: true }); if (!r.files.length) alert('The AIs haven\'t made any files in this chat yet. Folder: ' + r.dir); } catch (e) { alert(e.message); } };
+$('consolidate').addEventListener('change', () => { const v = $('consolidate').checked; if (current()) { current().consolidate = v; saveChats(); } settings.consolidate = v; store('omniai-settings', settings); });
 $('stop').onclick = () => { stopRequested = true; $('stop').disabled = true; };
 $('newChat').onclick = () => { if (busy) return; currentId = null; saveChats(); renderChats(); renderChat(); $('input').focus(); };
 $('export').onclick = () => {
@@ -1402,7 +1540,7 @@ async function loadTools() { try { toolsAvail = await (await fetch('/api/tools')
 
 async function loadProviders() {
   providers = await (await fetch('/api/providers')).json();
-  ORDER = BASE_ORDER.flatMap((b) => Object.keys(providers).filter((id) => baseOf(id) === b));
+  applyRoom();
   renderTeam();
   loadModels().then(renderTeam);
   loadTools();

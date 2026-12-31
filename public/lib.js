@@ -113,7 +113,33 @@
       .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project';
   }
 
-  const api = { parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify };
+  // ---------- attached files: which AI can read which kind of file ----------
+  // text: plain text, code, CSV, and Word/Excel/PowerPoint (omniAI reads their text out itself) -> every AI.
+  function fileKind(name, type) {
+    const n = String(name || '').toLowerCase(), t = String(type || '').toLowerCase();
+    if (/^image\/(png|jpe?g|gif|webp)$/.test(t) || /\.(png|jpe?g|gif|webp)$/.test(n)) return 'image';
+    if (t === 'application/pdf' || n.endsWith('.pdf')) return 'pdf';
+    if (/\.(docx|docm|xlsx|xlsm|pptx|odt|ods|odp)$/.test(n)) return 'office';
+    if (/^audio\//.test(t) || /\.(mp3|wav|m4a|ogg|flac|aac)$/.test(n)) return 'audio';
+    if (/^video\//.test(t) || /\.(mp4|mov|webm|mkv|avi)$/.test(n)) return 'video';
+    if (/^text\/|json|xml|javascript|yaml|csv/.test(t) || /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|conf|log|html?|css|s[ac]ss|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|hpp|cs|php|sh|bash|ps1|bat|sql|lua|gd|glsl|hlsl|shader|vue|svelte|r|m|tex|srt)$/.test(n)) return 'text';
+    return 'other';
+  }
+  // What each AI's app can open (account mode). API keys: pictures only, besides text.
+  // Claude Code's Read opens pictures and PDFs; Gemini CLI's read_file opens pictures, PDFs, audio and video;
+  // Codex takes pictures with -i; Muse with --image; Ollama takes pictures (with a vision model such as gemma3).
+  const READS = {
+    claude: ['image', 'pdf'], chatgpt: ['image'], gemini: ['image', 'pdf', 'audio', 'video'],
+    antigravity: ['image', 'pdf', 'audio', 'video'], muse: ['image'], ollama: ['image'],
+  };
+  function canRead(base, mode, kind) {
+    if (kind === 'text' || kind === 'office') return true;
+    if (mode === 'api') return kind === 'image' && base !== 'antigravity' && base !== 'ollama';
+    return (READS[base] || []).includes(kind);
+  }
+  const KIND_NAMES = { image: 'picture', pdf: 'PDF', audio: 'audio file', video: 'video', other: 'file', text: 'text file', office: 'document' };
+
+  const api = { parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

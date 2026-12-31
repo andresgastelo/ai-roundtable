@@ -142,3 +142,13 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - Blender/Unreal detection via LauncherInstalled.dat, Builds registry key, .blend file association, drives C–J, Steam, Store; `/api/tools/path` with a native folder picker (PowerShell / osascript / zenity) saved in `tool-paths.json`.
 - Verified: 63/63 tests (new: attachments, usage, Blender location, Ollama with a stub server, Connect badges, 📎 in the browser, usage hover); screenshots of composer/tooltip and Connect checked.
 - Not verified live: Ollama on a real PC, Muse sign-in on Windows, Blender/Unreal detection on the person's PC, image reading by each real app.
+
+## 2026-12-31 — v0.6.0: Phase A (speaking order), files to the AIs that can read them, agentic chat (Claude, cloud session)
+- Asked: approve Projects-mode phases A–E (drag to reorder; create the sandbox repo; verify on cloud and PC); "upload files and whichever AI can read it responds" (enterprise use); "chat agentic if the AIs allow it".
+- Did:
+  - Created private `andresgastelo/omniai-sandbox` (for Milestone 1 live checks).
+  - Phase A: `DEFAULT_SPEAKING`, per-chat `order/rounds/consolidate/agentic`, `applyOrder/setOrder/moveMember`, drag + Alt+arrows, `ordered(ids)` per round (snapshot), `CONSOLIDATE` round (kind 'consolidate'), `retryOrContinue()` for interactive rounds.
+  - Files: `omni.fileKind/canRead/READS` in lib.js; sendMessage routes non-text files to capable AIs; server `officeText()` (own zip reader `unzipEntries`, zip-bomb budget) for docx/xlsx/pptx/odt/ods/odp.
+  - Agentic chat: `agentic: off|look|run` + `chatId` on /api/reply; chat folder `~/.omniAI/chat-files/<chatId>`; per-app flags (Claude tools list incl. WebSearch/WebFetch, Bash only at run; Codex workspace-write sandbox in the folder; Gemini auto_edit/yolo; agy skip-permissions only at run; Muse --workspace); `/api/chatfiles` lists/opens the folder.
+- Verified: 68/68 tests (new: order/drag/keyboard/snapshot/sum-up, Retry/Continue, PDF routing, agentic flags, docx extraction, fileKind/canRead); screenshot checked.
+- Honest limits: which formats each real app opens (READS) is from their docs, not yet tried live; Codex web search not enabled (flag unverified); agentic "run" is only sandboxed for Codex.

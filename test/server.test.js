@@ -359,3 +359,33 @@ test('Ollama: free models on this computer, with pictures, and found by the Conn
     assert.ok(w.status >= 400);
   } finally { s3.kill(); stub.close(); }
 });
+
+test('agentic chat: the AI works in the chat\'s own folder with its tools; Word/Excel/PowerPoint text is read out for every AI', { skip }, async () => {
+  let r = await post('/api/reply', { provider: 'claude', message: 'research this', agentic: 'look', chatId: 'c123' });
+  assert.strictEqual(r.status, 200);
+  const dir = path.join(home, 'omni-data', 'chat-files', 'c123');
+  let args = fs.readFileSync(path.join(home, 'claude.args'), 'utf8');
+  assert.ok(args.startsWith(dir + '|'), 'runs in the chat folder');
+  assert.match(args, /--permission-mode acceptEdits --tools Read,Grep,Glob,WebSearch,WebFetch,Write,Edit(?!,Bash)/);
+  assert.match(fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8'), /AGENT MODE \(chat\)[\s\S]*Do not run commands/);
+  await post('/api/reply', { provider: 'claude', message: 'compute', agentic: 'run', chatId: 'c123' });
+  assert.match(fs.readFileSync(path.join(home, 'claude.args'), 'utf8'), /Edit,Bash/);
+  await post('/api/reply', { provider: 'chatgpt', message: 'x', agentic: 'run', chatId: 'c123' });
+  assert.match(fs.readFileSync(path.join(home, 'codex.args'), 'utf8'), new RegExp(`-s workspace-write .*-C ${dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.strictEqual((await post('/api/reply', { provider: 'claude', message: 'x', agentic: 'look', chatId: '../etc' })).status, 400);
+  assert.strictEqual((await post('/api/reply', { provider: 'claude', message: 'x', agentic: 'root' })).status, 400);
+  const list = await (await post('/api/chatfiles', { chatId: 'c123' })).json();
+  assert.strictEqual(list.dir, dir);
+  // A tiny .docx (zip of XML) made here: its text goes into the message for every AI.
+  const zlib = require('node:zlib');
+  const xml = Buffer.from('<w:document><w:body><w:p><w:r><w:t>Quarterly revenue &amp; costs</w:t></w:r></w:p><w:p><w:r><w:t>Line two</w:t></w:r></w:p></w:body></w:document>');
+  const data = zlib.deflateRawSync(xml), name = Buffer.from('word/document.xml');
+  const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(xml.length, 22); local.writeUInt16LE(name.length, 26);
+  const cen = Buffer.alloc(46); cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(8, 10); cen.writeUInt32LE(data.length, 20); cen.writeUInt32LE(xml.length, 24); cen.writeUInt16LE(name.length, 28); cen.writeUInt32LE(0, 42);
+  const cdOff = 30 + name.length + data.length;
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10); end.writeUInt32LE(46 + name.length, 12); end.writeUInt32LE(cdOff, 16);
+  const docx = Buffer.concat([local, name, data, cen, name, end]);
+  r = await post('/api/reply', { provider: 'claude', message: 'summarize', files: [{ name: 'report.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', data: docx.toString('base64') }] });
+  assert.strictEqual(r.status, 200);
+  assert.match(fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8'), /\[Attached file: report\.docx \(its text, read out by omniAI\)\]\n```\nQuarterly revenue & costs\nLine two/);
+});

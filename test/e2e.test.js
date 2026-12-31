@@ -43,7 +43,13 @@ test.before(async () => {
   });
   await page.goto(`http://localhost:${PORT}/`);
   await page.waitForSelector('.member .seg');
+  // The default speaking order is tested on its own below; the older tests were written for this order.
+  defaultOrder = await page.evaluate(() => [...document.querySelectorAll('.member')].map((m) => m.dataset.id));
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('omniai-settings') || '{}'); s.order = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse', 'ollama']; localStorage.setItem('omniai-settings', JSON.stringify(s)); });
+  await page.reload();
+  await page.waitForSelector('.member .seg');
 });
+let defaultOrder;
 test.after(async () => { await browser?.close(); server?.kill(); });
 
 const role = (id, r) => page.click(`.member[data-id=${id}] button[data-role=${r}]`);
@@ -92,15 +98,34 @@ test('Combine answers asks one AI to merge them', { skip }, async () => {
   assert.match(await page.locator('.msg.combined').last().innerText(), /Final/);
 });
 
-test('a failed AI can be retried on its own', { skip }, async () => {
+test('a failed AI waits for you: Retry runs it again, Continue goes on without it', { skip }, async () => {
+  // Retry: the round waits at ChatGPT, runs it again, then goes on in order.
   failNext = 'chatgpt';
-  await say('Fourth');
-  assert.match(await page.locator('.msg.chatgpt').last().innerText(), /temporary failure/);
   calls.length = 0;
-  await page.locator('.msg.chatgpt').last().getByText('Retry').click();
-  await page.waitForTimeout(100); await idle();
-  assert.deepStrictEqual(calls.map((c) => c.provider), ['chatgpt']);
+  await page.fill('#input', 'Fourth'); await page.press('#input', 'Enter');
+  const bub = page.locator('.msg.chatgpt').last();
+  await bub.getByText('↻ Retry').waitFor();
+  assert.match(await bub.innerText(), /temporary failure/);
+  assert.match(await bub.innerText(), /Continue with/);
+  assert.deepStrictEqual(calls.map((c) => c.provider), ['claude', 'chatgpt']);
+  await bub.getByText('↻ Retry').click();
+  await idle();
+  assert.deepStrictEqual(calls.map((c) => c.provider).slice(0, 3), ['claude', 'chatgpt', 'chatgpt']);
   assert.match(await page.locator('.msg.chatgpt').last().innerText(), /chatgpt says/);
+  // Continue: the round goes on without it, and Retry stays on the failed answer for later.
+  failNext = 'claude';
+  calls.length = 0;
+  await page.fill('#input', 'Fifth'); await page.press('#input', 'Enter');
+  const c = page.locator('.msg.claude').last();
+  await c.getByText('→ Continue with ChatGPT').click();
+  await idle();
+  assert.deepStrictEqual(calls.map((x) => x.provider).slice(0, 2), ['claude', 'chatgpt']);
+  assert.strictEqual(calls.filter((x) => x.provider === 'claude').length, 1, 'Claude is not run again by itself');
+  assert.match(await c.innerText(), /temporary failure/);
+  calls.length = 0;
+  await c.getByText('↻ Retry').click();
+  await page.waitForTimeout(100); await idle();
+  assert.deepStrictEqual(calls.map((x) => x.provider), ['claude']);
 });
 
 test('group instructions are sent to every AI', { skip }, async () => {
@@ -313,4 +338,69 @@ test('usage on hover: hovering an AI shows its replies today and limits', { skip
   await page.waitForFunction(() => /Today:/.test(document.querySelector('#usageTip').textContent));
   assert.match(await page.locator('#usageTip').innerText(), /Claude[\s\S]*Today: \d+/);
   await page.mouse.move(0, 0);
+});
+
+test('speaking order: ChatGPT → Gemini → Antigravity by default; drag to reorder per chat; each round keeps its order; last one sums up', { skip }, async () => {
+  assert.deepStrictEqual(defaultOrder.slice(0, 3), ['chatgpt', 'gemini', 'antigravity']);
+  await page.click('#newChat');
+  await page.selectOption('#rounds', '1');
+  for (const id of ['claude', 'chatgpt', 'gemini']) await role(id, 'reply');
+  await role('antigravity', 'off');
+  // Drag Gemini in front of Claude.
+  await page.dragAndDrop('.member[data-id=gemini]', '.member[data-id=claude]', { targetPosition: { x: 5, y: 10 } });
+  let ids = await page.evaluate(() => [...document.querySelectorAll('.member')].map((m) => m.dataset.id));
+  assert.deepStrictEqual(ids.slice(0, 3), ['gemini', 'claude', 'chatgpt']);
+  assert.strictEqual(await page.locator('.member[data-id=gemini] .pos').innerText(), '1');
+  // Keyboard: Alt+Right moves Gemini one place later.
+  await page.focus('.member[data-id=gemini]');
+  await page.keyboard.press('Alt+ArrowRight');
+  ids = await page.evaluate(() => [...document.querySelectorAll('.member')].map((m) => m.dataset.id));
+  assert.deepStrictEqual(ids.slice(0, 3), ['claude', 'gemini', 'chatgpt']);
+  await page.check('#consolidate');
+  await say('Order test');
+  assert.deepStrictEqual(calls.map((c) => c.provider), ['claude', 'gemini', 'chatgpt', 'claude', 'gemini', 'chatgpt', 'chatgpt']);
+  assert.match(calls.at(-1).message, /you speak last, so sum up/);
+  assert.match(await page.locator('#log').innerText(), /The last speaker sums up/);
+  // The order belongs to this chat: a new chat starts from it, and switching back restores it.
+  const chatId = await page.evaluate(() => JSON.parse(localStorage.getItem('omniai-current')));
+  const saved = await page.evaluate((id) => JSON.parse(localStorage.getItem('omniai-chats')).find((c) => c.id === id), chatId);
+  assert.deepStrictEqual(saved.order.slice(0, 3), ['claude', 'gemini', 'chatgpt']);
+  assert.strictEqual(saved.consolidate, true);
+  await page.uncheck('#consolidate');
+});
+
+test('reordering during a round applies from the next round, without skipping or repeating anyone', { skip }, async () => {
+  await page.click('#newChat');
+  await page.selectOption('#rounds', '1');
+  calls.length = 0;
+  let moved = false;
+  const mover = async (route) => {
+    const body = route.request().postDataJSON();
+    if (!moved && body.provider === 'claude') { moved = true; await page.evaluate(() => moveMember('chatgpt', 'claude', false)); }
+    return route.fallback();
+  };
+  await page.route('**/api/reply', mover);
+  await say('Mid-round');
+  await page.unroute('**/api/reply', mover);
+  const order = calls.map((c) => c.provider);
+  // Round 1 kept its order (claude, gemini, chatgpt); round 2 used the new one (chatgpt first).
+  assert.deepStrictEqual(order.slice(0, 3), ['claude', 'gemini', 'chatgpt']);
+  assert.deepStrictEqual(order.slice(3), ['chatgpt', 'claude', 'gemini']);
+});
+
+test('a PDF goes to the AIs that can open it; the others listen. 🤖 Agents setting is sent with each chat turn', { skip }, async () => {
+  if (await page.isChecked('#work')) await page.click('#work'); // a plain chat, not Work mode
+  await page.click('#newChat');
+  await page.selectOption('#rounds', '0');
+  for (const id of ['claude', 'chatgpt', 'gemini']) await role(id, 'reply');
+  await role('antigravity', 'off');
+  await page.setInputFiles('#fileInput', [{ name: 'contract.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') }]);
+  await page.waitForFunction(() => document.querySelectorAll('#attachments .chip').length === 1);
+  await page.selectOption('#agentic', 'look');
+  await say('What does this say?');
+  assert.deepStrictEqual(calls.map((c) => c.provider).sort(), ['claude', 'gemini']);
+  assert.ok(calls.every((c) => c.agentic === 'look' && c.chatId));
+  assert.match(await page.locator('#log').innerText(), /PDF: .*Claude.*Gemini.* can read it; ChatGPT listens this turn/i);
+  assert.ok(await page.locator('#chatFiles').isVisible());
+  await page.selectOption('#agentic', 'off');
 });
