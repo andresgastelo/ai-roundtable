@@ -1,0 +1,27 @@
+# omniAI — work log
+
+Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
+
+## 2026-12-30 — Claude (Claude Code, cloud) — build the app
+- Asked: "an app that connects ChatGPT, Gemini and Claude, so when I talk to the AI, all AIs are aware of what I typed"
+- Did: built a Node server with a single-page UI and shared transcript; "take turns" and "all at once" modes (commit d09c3b7). Created the private repo andresgastelo/ai-roundtable.
+- Verified: context building with a unit check; UI in headless Chromium with stand-in replies. Not tested with real APIs (no keys).
+- Open: none.
+
+## 2026-12-30 — Claude — add Muse, rename to omniAI
+- Asked: add Muse if possible; the app's name is omniAI.
+- Did: added Muse through the Meta Model API (OpenAI-compatible, https://api.meta.ai/v1) (b1ac4f8); renamed the UI and docs to omniAI (db77409).
+- Verified: UI test with four stand-in AIs, each seeing the earlier replies.
+- Open: the Muse model ID needs confirming against the Meta dashboard.
+
+## 2026-12-30 — Claude — use subscriptions instead of API keys
+- Asked: "I don't want to use API keys, I want to use my accounts"
+- Did: account mode that runs the official CLIs (claude / codex / gemini) signed in with the person's accounts (45561d7). README Option A explains the setup.
+- Verified: stand-in CLIs got the full conversation. The real Claude CLI replied. Real codex and gemini, not signed in, gave clear errors.
+- Open: first real run with the person's signed-in Codex and Gemini.
+
+## 2026-12-31 — Claude — handoff system so any AI can continue
+- Asked: log all work so that Gemini, ChatGPT or any AI can pick it up if Claude is unavailable.
+- Did: added AGENTS.md (shared rules, read by Codex), GEMINI.md (read by Gemini CLI) and CLAUDE.md (read by Claude Code), all pointing to the same rules. Added HANDOFF.md (current state and a starter prompt) and this WORKLOG.md, backfilled from the git history.
+- Verified: files committed and pushed to main.
+- Open: none.
