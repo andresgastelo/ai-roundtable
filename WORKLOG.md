@@ -118,6 +118,6 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   - Install without Node.js (winget / private Node in ~/.omniAI); Claude via Anthropic's installer.
   - Version 0.4.0; CHANGELOG, README, START-HERE, HANDOFF, SOLUTION_DESIGN updated.
 - Verified:
-  - 50/50 tests: unit, server with stand-in CLIs (including Meshy and Blender stand-ins, limit errors and extra accounts), 14 browser tests.
+  - 48/48 tests: unit, server with stand-in CLIs (including Meshy and Blender stand-ins, limit errors and extra accounts), 14 browser tests.
   - The private Node install ran on a clean Linux home and installed the real Meshy CLI.
 - Open: see HANDOFF "Next steps" item 0 (real-machine checks).
