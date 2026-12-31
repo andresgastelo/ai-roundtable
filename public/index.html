@@ -629,7 +629,7 @@ function applyRoom() {
   paintBrief();
   $('rounds').value = String(c?.rounds ?? settings.rounds ?? 1);
   $('consolidate').checked = !!(c?.consolidate ?? settings.consolidate);
-  $('agentic').value = c?.agentic ?? settings.agentic ?? 'off';
+  $('agentic').value = c?.agentic ?? 'off'; // a new chat starts with Agents Off; each chat keeps its own choice
   paintAgentic();
   applyOrder();
 }
@@ -734,13 +734,15 @@ function renderTeam() {
 }
 
 function renderWhoReplies() {
-  const r = repliers(), l = connected().filter((id) => roleOf(id) === 'listen');
+  const r = repliers(), l = connected().filter((id) => roleOf(id) === 'listen'), v = connected().filter((id) => roleOf(id) === 'review');
   const el = $('whoReplies');
   if (!connected().length) { el.innerHTML = 'No AI connected yet. Click <b>🔌 Connect AIs</b> to start.'; return; }
   el.innerHTML = '';
   const part = (title, ids) => { const s = document.createElement('span'); s.innerHTML = `${title} <b></b>`; s.querySelector('b').textContent = ids.length ? ids.map(label).join(', ') : 'nobody'; el.appendChild(s); };
-  part('💬 Replying:', r);
+  if (r.length || !v.length) part('💬 Replying:', r);
   if (l.length) part('👂 Listening:', l);
+  if (v.length) part('🔍 Reviewing:', v);
+  if (!r.length && v.length) { const s = document.createElement('span'); s.textContent = 'Nobody replies first: set one AI to 💬 so the reviewers have something to review'; el.appendChild(s); }
   const tip = document.createElement('span'); tip.textContent = 'Tip: @name asks just that AI'; el.appendChild(tip);
 }
 
@@ -2053,10 +2055,20 @@ $('closeSettings').onclick = () => {
   $('settings').close();
 };
 $('diag').onclick = async () => {
-  const d = await (await fetch('/api/diagnostics')).json();
+  const btn = $('diag'), label0 = '📋 Copy diagnostics';
+  btn.disabled = true; btn.textContent = '⏳ Collecting (checks each AI, a few seconds)…';
+  const done = (msg) => { btn.disabled = false; btn.textContent = msg; clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = label0; }, 6000); };
+  let d;
+  try { d = await (await fetch('/api/diagnostics')).json(); } catch { return done('✗ omniAI did not answer: is it still running?'); }
   const text = `omniAI diagnostics\nversion ${d.version} · ${d.platform} · packaged ${d.packaged} · node ${d.node}\ninstalled as: ${d.install || '?'} · ${d.lastUpdate || ''}\n` +
     Object.entries(d.ais).map(([k, v]) => `${k}: ${v}`).join('\n') + '\n\nrecent log:\n' + d.logTail;
-  try { await navigator.clipboard.writeText(text); $('diag').textContent = '✓ Copied: paste it to whoever is helping you'; } catch { alert(text); }
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    // Some browsers refuse the clipboard API: fall back to selecting a hidden text box and copying.
+    const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch {} ta.remove();
+  }
+  if (ok) done('✓ Copied: paste it to whoever is helping you'); else { done(label0); alert(text); }
 };
 
 async function loadTools() { try { toolsAvail = await (await fetch('/api/tools')).json(); } catch {} }
@@ -2072,6 +2084,7 @@ async function loadProviders() {
 async function loadSetup() {
   $('cards').innerHTML = '<div class="muted small" style="margin-top:12px">Checking your computer…</div>';
   const s = await (await fetch('/api/setup')).json();
+  loadProviders().catch(() => {}); // a newly connected AI (e.g. Ollama after a model download) gets its seat without a reload
   $('cards').innerHTML = '';
   $('nodeNote').style.display = 'none'; // Install sets up Node.js by itself when it is missing
   for (const id of BASE_ORDER) {
@@ -2126,7 +2139,8 @@ async function loadSetup() {
     else if (a.retired) msg.textContent = 'Google stopped the Gemini app for personal Google accounts. Connect Antigravity below instead: it has the Gemini models, including Gemini Neon (choose it with the model button under Antigravity). Then set Gemini to ✕ Off.';
     else if (id === 'gemini') msg.textContent = 'Personal Google accounts: Google now offers Gemini (including Gemini Neon) through Antigravity, below. Work or school Google Cloud accounts can still use this.';
     else if (a.needsMuseCommand) msg.innerHTML = 'Installed. One more step: add <code>MUSE_CLI_COMMAND=…</code> to omniAI’s settings file (see START-HERE).';
-    else if (id === 'ollama') msg.textContent = a.signedIn === true ? 'Free: runs on this computer, no account and no usage limits. Pick the model with the model button under Ollama. It can chat and review, but not edit project files.' : 'Free: runs AI models on this computer. No account, no usage limits, no payment. Needs a fairly recent PC (8 GB of memory or more).';
+    else if (id === 'ollama' && a.signedIn === true && a.lastRun && a.lastRun.gpu < 0.5) msg.textContent = `⚠ The last reply (${a.lastRun.model}) ran on the processor, not the graphics card, so it was slow. Quit Ollama from the taskbar tray and open it again; if it keeps happening, pick a smaller model or update your graphics driver.`;
+    else if (id === 'ollama') msg.textContent = a.signedIn === true ? 'Free: runs on this computer, no account and no usage limits. Pick the model with the model button under Ollama (a "coder" model is used by default when you have one). The first reply after starting takes 1–2 minutes while the model loads. It can chat and review, but not edit project files.' : 'Free: runs AI models on this computer. No account, no usage limits, no payment. Needs a fairly recent PC (8 GB of memory or more).';
     else if (id === 'claude' && a.signedIn !== true) msg.textContent = 'Claude’s app needs a paid Claude plan (Pro or Max) to sign in. Ollama (below) is free and runs on this computer.';
     else if (id === 'antigravity') msg.textContent = 'Uses your own Google account and its Antigravity plan (sign in once in the Antigravity app), including the Gemini models such as Gemini Neon.' + (a.signedIn == null && a.installed ? ' omniAI can’t check its sign-in yet: if it replies with an error, click Sign in.' : '');
     else if (id === 'muse' && a.installed && a.signedIn == null) msg.textContent = `omniAI can’t check ${a.label}’s sign-in yet. If it replies with an error, click Sign in.`;

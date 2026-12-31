@@ -2,6 +2,18 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.15 — 2026-12-31
+**Smaller fixes from Muse's test report.**
+- **New chats start with 🤖 Agents Off.** Each chat keeps its own choice; a new chat no longer copies the last one.
+- **Fixed the blank "Replying" line.** With AIs set to 🔍 Reviews, the line under the team now says "🔍 Reviewing: …", and if nobody replies first it says so (set one AI to 💬 so the reviewers have something to review).
+- **Same status words everywhere.** The start-up window now shows "✓ Connected", like the Connect screen and the diagnostics.
+- **📋 Copy diagnostics shows what it's doing:** "Collecting…", then "✓ Copied" (with a fallback for browsers that refuse the clipboard), or a clear message if omniAI isn't answering.
+- **Ollama (free AI on your computer):**
+  - A live timer and a line under the reply. When the model still has to load it says "Loading … into memory: the first reply can take 1–2 minutes".
+  - Uses a coding model (like qwen2.5-coder:7b) by default when you have one.
+  - Warns on the Connect screen when a reply ran on the processor instead of the graphics card, which makes it much slower.
+  - Appears in Your AI team as soon as "Check again" finds it, without reloading the page.
+
 ## 0.8.14 — 2026-12-31
 **Reviews you can trust** (from Muse's test report).
 - **Independent ("blind") reviews.** In a project task's Review step, the reviewers now review at the same time, without seeing each other's review, so nobody just repeats the first one. If discussion rounds are on, they then see each other's reviews and discuss. The chat says "🔒 Blind reviews: … each reviewed alone".

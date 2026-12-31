@@ -746,27 +746,47 @@ async function ollamaStatus(force = false) {
   try {
     const r = await fetch(`${OLLAMA_URL()}/api/tags`, { signal: AbortSignal.timeout(1500) });
     const j = await r.json();
-    ollamaState = { at: Date.now(), up: r.ok, models: (j.models || []).map((m) => m.name).filter((n) => validModel(n)) };
-  } catch { ollamaState = { at: Date.now(), up: false, models: [] }; }
+    ollamaState = { lastRun: ollamaState.lastRun, at: Date.now(), up: r.ok, models: (j.models || []).map((m) => m.name).filter((n) => validModel(n)) };
+  } catch { ollamaState = { lastRun: ollamaState.lastRun, at: Date.now(), up: false, models: [] }; }
   return ollamaState;
 }
+const ollamaTurns = new Map(); // turnId -> { started, tail } for the page's live timer
+async function ollamaLoaded() {
+  try { const r = await fetch(`${OLLAMA_URL()}/api/ps`, { signal: AbortSignal.timeout(1500) }); return ((await r.json()).models || []); } catch { return []; }
+}
+// Share of the model in graphics-card memory (0..1); 0 means it runs on the processor only.
+const ollamaGpuShare = (m) => (m && m.size ? Math.min(1, (m.size_vram || 0) / m.size) : 1);
 async function callOllama(system, messages, workdir, choice, files) {
   if (workdir) throw new Error('Ollama runs free models on this computer and can chat, but cannot edit project files. In Work mode set it to 👂 Listen or 🔍 Review.');
   const s = await ollamaStatus(true);
   if (!s.up) throw new Error('Ollama is not running. Open the Ollama app (or run "ollama serve"), then click Retry.');
-  const model = choice.model || PROVIDERS.ollama.model() || s.models[0];
+  // Default: a coding model when one is installed (best for reviews and projects), else the first model.
+  const model = choice.model || PROVIDERS.ollama.model() || s.models.find((m) => /coder/i.test(m)) || s.models[0];
   if (!model) throw new Error('Ollama has no model yet. Open 🔌 Connect AIs and click "Get a free model".');
   const msgs = [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.content }))];
   const imgs = files.filter((f) => f.image);
   const other = files.filter((f) => !f.image);
   if (imgs.length) msgs[msgs.length - 1].images = imgs.map((f) => f.buf.toString('base64'));
   if (other.length) msgs[msgs.length - 1].content += `\n\n[The user also attached ${other.map((f) => f.name).join(', ')}, which this model cannot open.]`;
-  const r = await fetch(`${OLLAMA_URL()}/api/chat`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ model, messages: msgs, stream: false }),
-    signal: withStop(10 * 60000, choice.turnId),
-  });
-  const j = await r.json().catch(() => ({}));
+  // Live progress for the page (the timer and "loading" line under the reply). A model that is not in memory
+  // yet has to load first, which takes 1–2 minutes on a laptop.
+  const loaded = (await ollamaLoaded()).find((m) => m.name === model);
+  const info = { label: 'ollama', started: Date.now(), tail: loaded ? `Thinking with ${model}` : `Loading ${model} into memory: the first reply can take 1–2 minutes` };
+  if (choice.turnId) ollamaTurns.set(choice.turnId, info);
+  let r, j;
+  try {
+    r = await fetch(`${OLLAMA_URL()}/api/chat`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model, messages: msgs, stream: false }),
+      signal: withStop(10 * 60000, choice.turnId),
+    });
+    j = await r.json().catch(() => ({}));
+  } finally { ollamaTurns.delete(choice.turnId); }
+  // Did it run on the graphics card? Ollama falls back to the processor (much slower) when it can't use the GPU.
+  if (r.ok) {
+    const m = (await ollamaLoaded()).find((x) => x.name === model);
+    ollamaState.lastRun = m ? { model, gpu: ollamaGpuShare(m), at: Date.now() } : ollamaState.lastRun;
+  }
   if (!r.ok) {
     const e = String(j.error || r.statusText);
     throw new Error(/image|vision|multimodal/i.test(e) && imgs.length
@@ -1206,6 +1226,7 @@ async function setupStatus() {
       canSignOut: !!SETUP[id].logout,
       signInLabel: SETUP[id].loginLabel || '',
       caps: caps(id),
+      ...(id === 'ollama' && ollamaState.lastRun ? { lastRun: ollamaState.lastRun } : {}),
     }];
   }));
   const accounts = await Promise.all(loadAccounts().map(async (a) => {
@@ -1690,7 +1711,8 @@ const server = http
       // Progress of a running AI turn: how long, and the last thing its app printed.
       if (req.method === 'GET' && req.url.startsWith('/api/turn?')) {
         const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
-        return send(res, 200, turnInfo(id) || { id, done: true });
+        const o = ollamaTurns.get(id);
+        return send(res, 200, turnInfo(id) || (o && { id, label: o.label, started: o.started, seconds: Math.round((Date.now() - o.started) / 1000), tail: o.tail }) || { id, done: true });
       }
       if (req.method === 'GET' && req.url.startsWith('/api/usage?')) {
         const pid = new URL(req.url, 'http://x').searchParams.get('id') || '';
@@ -2005,7 +2027,7 @@ function start(port, triesLeft = 10) {
     console.log(`\n  omniAI ${VERSION} is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);
     // Same words as Connect AIs (it asks each app whether you are signed in, which takes a few seconds).
     setupStatus().then((st) => {
-      for (const [id, p] of Object.entries(PROVIDERS)) console.log(`  ${p.label.padEnd(12)} ${aiStatus(id, st.ais[id]).text.replace('✓ ', '')}`);
+      for (const [id, p] of Object.entries(PROVIDERS)) console.log(`  ${p.label.padEnd(12)} ${aiStatus(id, st.ais[id]).text}`);
       console.log('\n  To connect more AIs: Connect AIs in the app.\n');
     }).catch(() => {});
     if (process.env.OPEN_BROWSER !== '0') openBrowser(url);

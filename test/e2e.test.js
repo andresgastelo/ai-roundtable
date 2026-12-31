@@ -409,6 +409,27 @@ test('a PDF goes to the AIs that can open it; the others listen. 🤖 Agents set
   await page.selectOption('#agentic', 'off');
 });
 
+test('a new chat starts with Agents Off; reviewers are listed; Copy diagnostics says it copied (v0.8.15)', { skip }, async () => {
+  await page.click('#newChat');
+  await page.selectOption('#agentic', 'look');
+  await page.click('#newChat');
+  assert.strictEqual(await page.inputValue('#agentic'), 'off', 'new chat starts Off');
+  for (const id of ['claude', 'chatgpt', 'gemini']) await role(id, 'review');
+  let who = await page.locator('#whoReplies').innerText();
+  assert.match(who, /Reviewing: .*Claude/);
+  assert.match(who, /Nobody replies first/);
+  assert.doesNotMatch(who, /Replying:/);
+  for (const id of ['claude', 'chatgpt', 'gemini']) await role(id, 'reply');
+  who = await page.locator('#whoReplies').innerText();
+  assert.match(who, /Replying: /); assert.doesNotMatch(who, /Reviewing/);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await page.evaluate(() => document.getElementById('settings').showModal?.());
+  await page.click('#diag');
+  await page.waitForFunction(() => /Copied|did not answer/.test(document.getElementById('diag').textContent), null, { timeout: 20000 });
+  assert.match(await page.locator('#diag').innerText(), /✓ Copied/);
+  await page.evaluate(() => document.getElementById('settings').close());
+});
+
 test('discussion ends early when every AI passes; your name and the pinned brief go to every AI; live status dots', { skip }, async () => {
   await page.click('#newChat');
   for (const id of ['claude', 'chatgpt', 'gemini']) await role(id, 'reply');

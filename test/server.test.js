@@ -323,13 +323,15 @@ test('Blender: "choose where it is" finds the program in the folder the person p
 
 test('Ollama: free models on this computer, with pictures, and found by the Connect screen', { skip }, async () => {
   const http = require('node:http');
-  let got = null;
+  let got = null, coder = false;
   const stub = http.createServer((req, res) => {
     let b = ''; req.on('data', (c) => (b += c));
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
-      if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'gemma3:4b' }] }));
+      if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'gemma3:4b' }, ...(coder ? [{ name: 'qwen2.5-coder:7b' }] : [])] }));
+      if (req.url === '/api/ps') return res.end(JSON.stringify({ models: got ? [{ name: got.model, size: 5e9, size_vram: 0 }] : [] }));
       got = JSON.parse(b);
+      if (/slow/.test(JSON.stringify(got.messages))) return setTimeout(() => res.end(JSON.stringify({ message: { content: `slow reply from ${got.model}` } })), 2500);
       res.end(JSON.stringify({ message: { role: 'assistant', content: `free reply from ${got.model}` } }));
     });
   });
@@ -357,6 +359,20 @@ test('Ollama: free models on this computer, with pictures, and found by the Conn
     const w = await fetch(`${b}/api/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' },
       body: JSON.stringify({ provider: 'ollama', message: 'edit', workdir: home + '/projects' }) });
     assert.ok(w.status >= 400);
+    // v0.8.15: a coder model is the default when installed; the page sees a live "loading" line and timer;
+    // a reply that ran on the processor (no graphics-card memory) is reported on the Connect card.
+    coder = true; got = null;
+    const turnId = 'tollama1';
+    const slow = fetch(`${b}/api/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' },
+      body: JSON.stringify({ provider: 'ollama', message: 'slow please', turnId }) }).then((x) => x.json());
+    await new Promise((r) => setTimeout(r, 1200));
+    const live = await (await fetch(`${b}/api/turn?id=${turnId}`)).json();
+    assert.ok(!live.done && live.seconds >= 0, JSON.stringify(live));
+    assert.match(live.tail, /Loading qwen2\.5-coder:7b into memory/);
+    assert.strictEqual((await slow).text, 'slow reply from qwen2.5-coder:7b');
+    assert.strictEqual((await (await fetch(`${b}/api/turn?id=${turnId}`)).json()).done, true);
+    const st2 = (await (await fetch(`${b}/api/setup`)).json()).ais.ollama;
+    assert.deepStrictEqual([st2.lastRun.model, st2.lastRun.gpu], ['qwen2.5-coder:7b', 0]);
   } finally { s3.kill(); stub.close(); }
 });
 
