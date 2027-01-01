@@ -366,3 +366,8 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - QA-PROMPT and MEMORY-OK in Muse's report were its own saved ✍ Prompt and 🧠 Memory entry from the v0.8.25 test, not a leak.
 - Not fixed here (outside omniAI): Brave losing the foreground or the permission pop-up. Crash recovery is covered by an automated test only, not yet seen live.
 - Tests: testcmd (new, also on windows-latest), context (turn boundary, copy detection), process (progress line), projects (memory), projects-e2e (silent failure, sync button). npm test 149/149 (includes both browser suites).
+
+## 2027-01-01 — v0.8.28: full review (two read-only audits, 30 findings) and the safety fixes (Claude, cloud session)
+- Server/workers: restore resets baseSha to the merge-base and squash refuses a non-ancestor base; tests/reviews bound to the commit at start; per-task lock; pushurl mismatch refused; scanChange with fixed prefixes, --text, no cap, errors block; aiEnv in Work/Agent mode with a non-empty dummy GH token (gh falls back to the keyring when it is empty: read in gh's source, not tested with a real sign-in); store.js; runSafe finishes 2 s after exit; stopAll on SIGINT/SIGTERM/SIGHUP and before an update restart; source update probes before switching and resets --keep on failure; utf8 stream decoding; CRLF edits; Play stream errors; x-frame-options and Host check first.
+- Page: see CHANGELOG. Not done yet: phone layout and a lighter task bar (next), pre-push hooks, orphans after a hard crash.
+- Tests: safety.test.js (8), ui-safety.test.js (6), lib (+2), projects (+2). All 167 pass (34 + 14 + 119, run in three groups).

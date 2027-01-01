@@ -2,6 +2,40 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.28 — 2027-01-01
+**Safety release, after a full review of the app.**
+
+**Your code and what gets pushed**
+- Restoring a checkpoint from before "Update from base" could make a pull request that removed teammates' changes. Fixed.
+- "Tests passed" now counts only for the exact commit and the exact test command they ran with. Nothing can move the files while an AI works or tests run in a task.
+- Push goes only to the address you see and approve. If the project's settings send pushes elsewhere, omniAI refuses and says why.
+- The secret check now covers the whole change, whatever its size or git settings, and also runs for "push each commit" in Work mode.
+- AIs in Work mode and Agents no longer get your GitHub sign-in settings (project tasks already worked this way).
+- "Get from GitHub" no longer opens a different project that has the same name.
+
+**Privacy**
+- 🔒 Local only now refuses Ollama's cloud models and an Ollama on another computer. Cloud models are never picked by themselves.
+- `@ollama` and `@codex` ask only that AI. If the AI you name is not connected, nobody is asked.
+- Opening a task while AIs are answering could send the rest of that conversation to the task. omniAI now asks you to wait or press ■ Stop.
+- Work mode no longer mixes its folder into project tasks.
+
+**Nothing gets lost**
+- A message that can't be sent goes back in the box with its files. Your question is saved before the first answer arrives.
+- An older browser tab can't overwrite newer chats. Full browser storage gives a clear message.
+- A damaged data file no longer empties your tasks or projects: omniAI uses a backup and keeps the damaged file.
+- Closing or updating omniAI stops the AIs it started.
+- A program an AI leaves running no longer blocks its turn for up to 20 minutes.
+
+**Smaller fixes**
+- Text in the Tests, New task, Brief, Prompt and Memory boxes is readable (it was white on white).
+- Clicking ▶ Run tests right after typing the command works the first time.
+- ⚡ Parallel tasks has its own "■ Stop all", and keeps its progress when you close the window.
+- Numbered lists keep their numbers, and tables are shown as tables.
+- ↻ Retry stays after you switch chats. "How they answer" is remembered. Past chats can be used with the keyboard and screen readers.
+- Accents and emoji no longer break in long texts. Ollama can edit files with Windows line endings.
+- A turn that changed no files says so, and doesn't count as a success in 📊 Outcomes.
+- A file that can't be read no longer stops omniAI in ▶ Play.
+
 ## 0.8.27 — 2027-01-01
 **Important fix: on Windows, a failing test could be shown as passed.**
 - **What was wrong:** on Windows, test commands containing quotes, like `node -e "process.exit(1)"`, were passed on wrongly. The test did not really run, and omniAI showed "✓ Tests passed". Fix rounds then never started, and the Push check could rely on a result that meant nothing. Commands without quotes, like `npm test`, were not affected.

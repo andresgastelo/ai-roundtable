@@ -162,6 +162,7 @@ function safePath(dir, rel) {
   return { full, rel: segs.join('/') };
 }
 
+const usesCrlf = (s) => { const n = s.split('\r\n').length - 1; return n > 0 && n * 2 > s.split('\n').length - 1; };
 function applyFileBlocks(dir, blocks) {
   const written = [], deleted = [], refused = [];
   for (const b of blocks.slice(0, MAX_FILES)) {
@@ -171,15 +172,18 @@ function applyFileBlocks(dir, blocks) {
       if (b.op === 'edit') {
         if (!b.pairs.length) { refused.push(`${p.rel} (EDIT block without SEARCH/REPLACE)`); continue; }
         if (!fs.existsSync(p.full)) { refused.push(`${p.rel} (no such file to edit; write it with <<<FILE instead)`); continue; }
-        const r = applyPairs(fs.readFileSync(p.full, 'utf8'), b.pairs);
+        // Git for Windows checks files out with CRLF line endings; the AI writes LF. Compare as LF, save as it was.
+        const raw = fs.readFileSync(p.full, 'utf8'), crlf = usesCrlf(raw), lf = (x) => (crlf ? x.replace(/\r\n/g, '\n') : x);
+        const r = applyPairs(lf(raw), b.pairs.map((x) => ({ ...x, search: lf(x.search), replace: lf(x.replace) })));
         if (r.error) { refused.push(`${p.rel} (${r.error})`); continue; }
         if (Buffer.byteLength(r.text) > MAX_FILE) { refused.push(`${p.rel} (too big)`); continue; }
-        fs.writeFileSync(p.full, r.text); written.push(p.rel); continue;
+        fs.writeFileSync(p.full, crlf ? r.text.replace(/\n/g, '\r\n') : r.text); written.push(p.rel); continue;
       }
       if (b.op === 'delete') { if (fs.existsSync(p.full) && fs.statSync(p.full).isFile()) { fs.unlinkSync(p.full); deleted.push(p.rel); } continue; }
       if (Buffer.byteLength(b.content) > MAX_FILE) { refused.push(`${p.rel} (too big)`); continue; }
       fs.mkdirSync(path.dirname(p.full), { recursive: true });
-      fs.writeFileSync(p.full, b.content);
+      let old = ''; try { old = fs.readFileSync(p.full, 'utf8'); } catch {}
+      fs.writeFileSync(p.full, usesCrlf(old) ? b.content.replace(/\r?\n/g, '\r\n') : b.content);
       written.push(p.rel);
     } catch (e) { refused.push(`${p.rel} (${e.code || e.message})`); }
   }

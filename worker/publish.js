@@ -46,6 +46,12 @@ function scanSecrets(diffText) {
   return hits.slice(0, 50);
 }
 
+// The whole change, whatever the person's git settings or the project's .gitattributes say. An error is never "no secrets".
+async function scanChange(dir, from, to) {
+  const r = await proj.git(dir, ['-c', 'core.quotePath=false', 'diff', '--text', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', from, to], { timeoutMs: 300000 });
+  if (r.code !== 0) throw new PublishError(`omniAI could not check the changes for secrets, so nothing can be pushed: ${(r.err || r.out).trim().slice(-200)}`);
+  return scanSecrets(r.out);
+}
 // What the Push / Open PR dialog shows. These exact values are what the person approves.
 async function target(taskId) {
   const t = proj.getTask(taskId);
@@ -53,13 +59,14 @@ async function target(taskId) {
   const remote = (await proj.git(p.path, ['remote', 'get-url', 'origin'])).out.trim();
   const head = await proj.head(t).catch(() => '');
   const dirty = await proj.isDirty(t).catch(() => true);
-  const diff = await proj.diff(taskId, { max: 2000000 });
-  const secrets = scanSecrets(diff);
+  const pushTo = (await proj.git(p.path, ['remote', 'get-url', '--push', '--all', 'origin'])).out.trim().split('\n').map((x) => x.trim()).filter(Boolean);
+  const secrets = await scanChange(t.worktree, t.baseSha, t.candidateSha || 'HEAD');
   return {
     repo: repoSlug(remote) || remote, remote, base: t.base, branch: t.branch, sha: t.candidateSha, head, dirty,
     reviews: t.reviews.filter((r) => r.sha === t.candidateSha).map((r) => ({ by: r.by, at: r.at })),
     tests: t.tests && t.tests.sha === t.candidateSha ? { passed: t.tests.passed, code: t.tests.code } : null,
     testCmd: t.testCmd || '', gate: gateOf(t),
+    pushProblem: pushTo.length && (pushTo.length > 1 || pushTo[0] !== remote) ? `This project's git settings send pushes to a different address (${pushTo.join(', ')}) than the one it downloads from (${remote}). omniAI only pushes to the address shown here. If you did not set this yourself, something else changed it. To remove it: git remote set-url --push origin ${remote}` : '',
     secrets, approval: t.approval, pr: t.pr,
     ready: !!t.candidateSha && head === t.candidateSha && !dirty,
   };
@@ -68,7 +75,7 @@ async function target(taskId) {
 // (omniAI ran them itself). 'passed' | 'failed' | 'not-run' | 'no-tests' (no test command set).
 function gateOf(t) {
   if (!t.testCmd) return 'no-tests';
-  if (!t.tests || !t.candidateSha || t.tests.sha !== t.candidateSha) return 'not-run';
+  if (!t.tests || !t.candidateSha || t.tests.sha !== t.candidateSha || t.tests.cmd !== t.testCmd || t.tests.dirty) return 'not-run';
   return t.tests.passed ? 'passed' : 'failed';
 }
 const GATE_WHY = { failed: 'The tests FAILED on this exact commit.', 'not-run': 'The tests have not run on this exact commit yet (▶ Run tests).' };
@@ -78,6 +85,7 @@ const same = (a, b) => a && b && a.repo === b.repo && a.base === b.base && a.bra
 async function approve(taskId, shown, { untested = false } = {}) {
   const now = await target(taskId);
   if (!now.ready) throw new PublishError(now.dirty ? 'The task folder has changes that are not part of the candidate. Hand off to Review again first.' : 'There is no candidate commit to approve (hand off from Implement first).');
+  if (now.pushProblem) throw new PublishError(now.pushProblem);
   if (!same(now, shown)) throw new PublishError('Something changed since the dialog opened (repository, branch or commit). Look again and approve the new version.');
   const gate = now.gate;
   if (GATE_WHY[gate] && !untested) throw new PublishError(`${GATE_WHY[gate]} Run them and get them passing, or tick "Approve without passing tests" if you accept the risk.`);
@@ -100,6 +108,7 @@ async function publish(taskId, { allowSecrets = false, body = '' } = {}) {
     proj.update(taskId, (x) => proj.invalidate(x, 'changed after approval'));
     throw new PublishError('The work changed after you approved it, so the approval no longer applies. Review and approve the new version.');
   }
+  if (now.pushProblem) throw new PublishError(now.pushProblem);
   if (now.head !== t.approval.sha) throw new PublishError('The task folder is not at the approved commit.');
   if (GATE_WHY[now.gate] && !t.approval.untested) throw new PublishError(`${GATE_WHY[now.gate]} Approve again (omniAI checks the tests when you approve).`);
   if (now.dirty) throw new PublishError('The task folder has changes that are not committed. Hand off to Review again so they become part of a new candidate.');

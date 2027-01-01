@@ -15,11 +15,13 @@
     --g-muse:linear-gradient(140deg,#d4a6ff,#a066ff 50%,#e0569b); --g-ollama:linear-gradient(140deg,#c9d1df,#8d97ab 55%,#5f6a80);
     --ok:#3ccf8e; --warn:#f3c560; --bad:#ff7a7a; --radius:14px;
   }
+  html { color-scheme:dark; } /* dark boxes, lists and scrollbars, so typed text is never white on white */
   * { box-sizing:border-box; }
   html, body { height:100%; }
   body { margin:0; font:15px/1.55 "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; color:var(--text); background:var(--bg);
          display:flex; overflow:hidden; -webkit-font-smoothing:antialiased; }
   button, select, input, textarea { font:inherit; color:inherit; }
+  select { max-width:100%; }
   button { cursor:pointer; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:7px 12px; font-size:13px; transition:background .15s, border-color .15s, transform .05s; }
   button:hover { border-color:#38405a; background:#222839; }
   button:active { transform:translateY(1px); }
@@ -43,9 +45,9 @@
   .chatitem { display:flex; align-items:center; border-radius:10px; }
   .chatitem:hover { background:var(--panel); }
   .chatitem.active { background:var(--panel2); box-shadow:inset 3px 0 0 var(--accent); }
-  .chatitem .t { flex:1; padding:8px 10px; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+  .chatitem .t { border:none; background:none; text-align:left; border-radius:10px; min-width:0; flex:1; padding:8px 10px; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
   .chatitem .x { border:none; background:none; color:var(--faint); padding:2px 8px; visibility:hidden; }
-  .chatitem:hover .x { visibility:visible; } .chatitem .x:hover { color:var(--bad); }
+  .chatitem .x { visibility:visible; opacity:0; } .chatitem:hover .x, .chatitem .x:focus-visible, .chatitem:focus-within .x { opacity:1; } .chatitem .x:hover { color:var(--bad); }
   .emptychats { color:var(--faint); font-size:13px; padding:8px 10px; }
   .sidefoot { display:flex; flex-direction:column; gap:4px; border-top:1px solid var(--line); padding-top:10px; }
   .sidefoot button { text-align:left; display:flex; gap:10px; align-items:center; }
@@ -453,7 +455,7 @@
   <div class="field"><label for="parDetails">Details every implementer gets (optional)</label><textarea id="parDetails" placeholder="For example: keep the style of the existing pages; run npm test before you finish."></textarea></div>
   <div class="field"><label>🔍 Reviewers (review each finished task, blind)</label><div id="parRevs" class="small"></div></div>
   <div id="parProgress" class="small"></div>
-  <div class="dlgfoot"><button type="button" id="parClose">Close</button><button type="button" class="primary" id="parStart">⚡ Start all</button></div>
+  <div class="dlgfoot"><button type="button" id="parClose">Close</button><button type="button" id="parStop" style="display:none">■ Stop all</button><button type="button" class="primary" id="parStart">⚡ Start all</button></div>
 </dialog>
 <dialog id="projDlg">
   <h2>📁 Projects</h2>
@@ -691,7 +693,13 @@ if (!chats) { // migrate the single chat from v0.2
 }
 let currentId = load('omniai-current', chats[0]?.id || null);
 const current = () => chats.find((c) => c.id === currentId);
-const saveChats = () => { store('omniai-chats', chats); store('omniai-current', currentId); };
+let tabCovered = false, fullWarned = false; // tabCovered: another omniAI tab took over, so this one must not save its older copy
+const saveChats = () => {
+  if (tabCovered) return;
+  try { store('omniai-chats', chats); store('omniai-current', currentId); fullWarned = false; } catch {
+    if (!fullWarned) { fullWarned = true; setTimeout(() => alert('Your browser’s storage for omniAI is full, so new messages are not being saved. Export chats you want to keep (⬇ Export), then delete old ones. The AIs keep working meanwhile.')); }
+  }
+};
 let roles = load('omniai-roles', null) || (() => { // migrate v0.2 checkbox choice
   const on = load('omniai-enabled', null);
   return on ? Object.fromEntries(BASE_ORDER.map((id) => [id, on.includes(id) ? 'reply' : 'off'])) : {};
@@ -1011,7 +1019,7 @@ function renderChat() {
     header(r, round);
     for (const id of round.order || Object.keys(round.replies)) {
       const text = round.replies[id];
-      if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], combined: round.kind === 'consolidate' ? 'sum' : round.kind === 'combine' || round.kind === 'brief', error: round.errors?.[id] });
+      if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], combined: round.kind === 'consolidate' ? 'sum' : round.kind === 'combine' || round.kind === 'brief', error: round.errors?.[id], onRetry: text == null && i === chat.history.length - 1 && round.kind === 'user' && !busy ? () => retryLater(round, id) : undefined });
     }
     for (const n of round.notes || []) divider(r, n); // notes (blind reviews, usage limits, pushes…) survive a re-render
     if (i === chat.history.length - 1) roundTools(r, i);
@@ -1024,11 +1032,13 @@ function renderChats() {
   for (const c of [...chats].sort((a, b) => b.created - a.created)) {
     const it = document.createElement('div');
     it.className = 'chatitem' + (c.id === currentId ? ' active' : '');
-    it.innerHTML = '<span class="t"></span><button class="x" type="button" title="Delete chat" aria-label="Delete chat">✕</button>';
+    it.innerHTML = '<button class="t" type="button"></button><button class="x" type="button" title="Delete chat">✕</button>';
+    it.querySelector('.x').setAttribute('aria-label', 'Delete chat: ' + c.title);
+    if (c.id === currentId) it.querySelector('.t').setAttribute('aria-current', 'true');
     it.querySelector('.t').textContent = c.title;
-    it.querySelector('.t').onclick = () => { if (busy) return; currentId = c.id; saveChats(); renderChats(); renderChat(); };
+    it.querySelector('.t').onclick = () => { if (c.id === currentId || blockedByTurn()) return; currentId = c.id; taskState = null; saveChats(); renderChats(); renderChat(); };
     it.querySelector('.x').onclick = () => {
-      if (busy || !confirm(`Delete "${c.title}"?`)) return;
+      if (blockedByTurn() || !confirm(`Delete "${c.title}"?`)) return;
       chats = chats.filter((x) => x.id !== c.id);
       if (currentId === c.id) currentId = null;
       saveChats(); renderChats(); renderChat();
@@ -1239,7 +1249,7 @@ async function playRound(message, ids, kind, extra = {}) {
   }
   if (!chat.history.length) $('log').innerHTML = '';
   const prior = chat.history.slice();
-  const wd = extra.workdir !== undefined ? extra.workdir : workdir();
+  const wd = chat.taskId ? '' : extra.workdir !== undefined ? extra.workdir : workdir(); // a project task has its own copy; Work mode's folder is not part of it
   const access = extra.access || settings.access || 'edit';
   // Work mode: the AIs edit the same folder, so they always take turns (never two at once).
   // Blind reviews (task Review step): every reviewer works alone at the same time, so nobody copies the first review.
@@ -1251,7 +1261,7 @@ async function playRound(message, ids, kind, extra = {}) {
   if (files.length) { round.files = files.map((f) => f.name); round.thumbs = files.map((f) => f.thumb || ''); }
   if (!wd && kind === 'user' && $('agentic').value !== 'off') round.agentic = $('agentic').value;
   if (extra.blind) round.blind = true;
-  chat.history.push(round);
+  chat.history.push(round); saveChats(); // your question is kept even if the page closes before the first answer
   const r = document.createElement('div');
   r.className = 'round';
   $('log').querySelectorAll('.roundtools').forEach((x) => x.remove());
@@ -1307,6 +1317,23 @@ async function playRound(message, ids, kind, extra = {}) {
   return round;
 }
 
+// ↻ Retry after the chat was redrawn (you switched chats, or reloaded): ask that one AI again, in the same round.
+function retryLater(round, id) {
+  if (blockedByTurn()) return;
+  const chat = current(), i = chat.history.indexOf(round);
+  runTurn(async () => {
+    const r = $('log').querySelectorAll('.round')[i], b = [...r.querySelectorAll('.msg.err')].find((x) => x.classList.contains(id)) || bubble(r, id, null);
+    setBody(b, null);
+    const same = Object.fromEntries((round.order || []).slice(0, (round.order || []).indexOf(id)).filter((x) => round.replies[x]).map((x) => [x, round.replies[x]]));
+    const t0 = performance.now();
+    try {
+      round.replies[id] = await ask(id, round.user, chat.history.slice(0, i), round.blind ? {} : same, round.workdir || '', round.access || 'edit', [], b);
+      delete round.errors[id]; (round.ms ||= {})[id] = Math.round(performance.now() - t0);
+      setBody(b, round.replies[id], { ms: round.ms[id] });
+    } catch (e) { round.errors[id] = e.message; setBody(b, null, { error: e.message, onRetry: () => retryLater(round, id) }); }
+    saveChats();
+  });
+}
 // Waits for the person: ↻ Retry (run this AI again) or → Continue (go on with the next AI). Stop ends the wait.
 function retryOrContinue(b, id, error, next) {
   return new Promise((resolve) => {
@@ -1337,6 +1364,12 @@ async function combine() {
   await playRound(COMBINE, [pick], 'combine');
 }
 
+// Opening another chat while the AIs answer would send the rest of their answers there. Say so instead of doing nothing.
+function blockedByTurn() {
+  if (!busy) return false;
+  alert('The AIs are still answering in this chat. Wait until they finish, or press ■ Stop first.');
+  return true;
+}
 async function runTurn(fn) {
   if (busy) return;
   busy = true; stopRequested = false;
@@ -1360,24 +1393,36 @@ function mentionNames() {
   return names;
 }
 
+// A message that could not be sent goes back in the box, with its files.
+function giveBack(msg, files = []) {
+  if (!$('input').value.trim()) { $('input').value = omni.splitPrompt(msg).typed; autosize(); }
+  if (files.length && !pendingFiles.length) { pendingFiles = files; paintAttachments(); }
+}
 async function sendMessage(msg, files = []) {
-  if (!connected().length) return $('connect').click();
+  if (!connected().length) { giveBack(msg, files); return $('connect').click(); }
   for (const k in liveState) setLive(k, '');
   signInSkip.clear();
-  const mentioned = omni.parseMentions(msg, mentionNames()).filter((id) => connected().includes(id));
+  // "@name asks just that AI": if that AI can't be asked, ask nobody. Never send it to everyone instead.
+  const asked = omni.parseMentions(omni.splitPrompt(msg).typed, mentionNames());
+  const mentioned = asked.filter((id) => connected().includes(id));
+  if (asked.length && !mentioned.length) { giveBack(msg, files); return alert(`${asked.map((id) => (providers[id] ? label(id) : id)).join(', ')} is not connected, so nobody was asked. Connect it in 🔌 Connect AIs, or take the @name out.`); }
+  const first = omni.splitPrompt(msg).typed.match(/^@([a-z][\w-]*)/i);
+  if (first && !asked.length && !/^(all|everyone)$/i.test(first[1]) && !confirm(`omniAI doesn't know an AI called @${first[1]}. Send this to everyone?`)) return giveBack(msg, files);
   const offMentioned = mentioned.filter((id) => roleOf(id) === 'off');
   if (offMentioned.length) alert(`${offMentioned.map(label).join(', ')} ${offMentioned.length > 1 ? 'are' : 'is'} Off. Set ${offMentioned.length > 1 ? 'them' : 'it'} to 💬 or 👂 in Your AI team (right) to include ${offMentioned.length > 1 ? 'them' : 'it'}.`);
+  if (taskOf() && !taskState) await refreshTask(); // just opened: the task's step decides who may answer
+  if (taskOf() && !taskState) return giveBack(msg, files), alert('This task could not be opened, so nothing was sent. Try again.');
   let ids = ordered(mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers());
   // Projects mode: Implement has one driver (the implementer); Review is everyone else, in speaking order.
   if (taskOf() && taskState) {
     const t = taskState.task;
     if (t.phase === 'implement') {
-      if (!t.implementer) return alert('Choose who implements in the task bar first.');
-      if (!connected().includes(t.implementer)) return alert(`${label(t.implementer)} is not connected.`);
+      if (!t.implementer) return giveBack(msg, files), alert('Choose who implements in the task bar first.');
+      if (!connected().includes(t.implementer)) return giveBack(msg, files), alert(`${label(t.implementer)} is not connected.`);
       ids = [t.implementer];
     } else if (t.phase === 'review') {
       ids = ordered((mentioned.length ? ids : present()).filter((x) => x !== t.implementer));
-      if (!ids.length) return alert('Nobody is left to review: set at least one other AI to 💬 or 👂.');
+      if (!ids.length) return giveBack(msg, files), alert('Nobody is left to review: set at least one other AI to 💬 or 👂.');
     }
   }
   // Attached files: the AIs that can read them answer; the others listen this turn (unless you @mentioned them).
@@ -1397,13 +1442,13 @@ async function sendMessage(msg, files = []) {
       }
     }
   }
-  if (!ids.length) return alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one in Your AI team (right), or @mention one.');
+  if (!ids.length) return giveBack(msg, files), alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one in Your AI team (right), or @mention one.');
   const listening = present().filter((id) => !ids.includes(id));
   const blind = taskOf() && taskState?.task.phase === 'review' && ids.length > 1;
-  const first = await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}), ...(blind ? { blind: true } : {}) });
+  const firstRound = await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}), ...(blind ? { blind: true } : {}) });
   if (blind && !stopRequested) {
     const n = `🔒 ${ids.map(label).join(', ')} each reviewed alone, without seeing the others.` + (Number($('rounds').value) > 0 ? ' Now they see each other\'s reviews and discuss.' : '');
-    (first.notes ||= []).push(n); divider($('log').querySelectorAll('.round')[current().history.indexOf(first)] || $('log').lastElementChild, n); saveChats();
+    (firstRound.notes ||= []).push(n); divider($('log').querySelectorAll('.round')[current().history.indexOf(firstRound)] || $('log').lastElementChild, n); saveChats();
   }
   if (ids.length > 1 && taskState?.task.phase !== 'implement') {
     // Each round takes the speaking order as it is when the round starts (drag during a round = applies next round).
@@ -1687,7 +1732,8 @@ $('playBtn').onclick = () => openPlay(settings.workdir);
 $('playReload').onclick = () => { if (playing) $('playFrame').src = playing.url + (playing.url.includes('?') ? '&' : '?') + 't=' + Date.now(); };
 // Open links from this page (your click, your browser): reliable, unlike starting a browser from omniAI's server.
 function openTab(url, msgEl) {
-  const w = window.open(url, '_blank', 'noopener');
+  const w = window.open(url, '_blank'); // ('noopener' always answers null, which looked like a blocked tab)
+  if (w) w.opener = null;
   if (msgEl) {
     msgEl.innerHTML = w === null ? 'Your browser blocked the new tab. <a target="_blank" rel="noopener">Open it here</a>.' : 'Opened in a new tab. Not there? <a target="_blank" rel="noopener">Open it here</a>.';
     msgEl.querySelector('a').href = url;
@@ -1776,7 +1822,7 @@ const PHASE_HELP = {
 async function refreshTask() {
   const id = taskOf();
   if (!id) { taskState = null; $('taskBar').classList.remove('show'); paintPrompt(); return; }
-  try { taskState = await (await fetch('/api/task?id=' + encodeURIComponent(id))).json(); } catch { return; }
+  try { const got = await (await fetch('/api/task?id=' + encodeURIComponent(id))).json(); if (taskOf() !== id) return; taskState = got; } catch { return; }
   if (taskState.error) { $('taskBar').innerHTML = `<div class="row">${escHtml(taskState.error)}</div>`; $('taskBar').classList.add('show'); taskState = null; return; }
   paintTaskBar();
 }
@@ -1796,11 +1842,11 @@ function paintTaskBar() {
     <div class="row"><div class="phases" id="tbPhases" role="group" aria-label="Phase"></div>
       <label class="small">Implementer <select id="tbImpl"></select></label>
       <label class="small">Tests <input id="tbCmd" autocomplete="off" spellcheck="false" style="width:150px" placeholder="e.g. npm test"></label>
-      <label class="small" title="Most time one implementer turn may take, fix rounds included. When it is used up, omniAI stops starting fix rounds.">⏱ <select id="tbBudget"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
+      <label class="small" title="Most time one implementer turn may take, fix rounds included. When it is used up, omniAI stops starting fix rounds.">⏱ <select id="tbBudget" aria-label="Time limit"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
       <label class="small" title="This task's code only goes to AIs on this computer (Ollama), never to an online service."><input type="checkbox" id="tbPrivate"> 🔒 Local only</label>
       <button type="button" class="ghost small" id="tbReplay" title="Run this task again from the same starting point with another AI, to compare how they do">🔁 Replay</button>
       <label class="small" title="After each implementer turn omniAI runs the tests itself. If they fail, it sends the end of the output back to the implementer to fix, at most this many times.">Fix rounds <select id="tbFix"><option value="0">0 (off)</option><option>1</option><option>2</option><option>3</option><option>5</option></select></label>
-      <select id="tbRestore" class="small" title="Go back to a checkpoint"><option value="">⏪ Restore…</option></select>
+      <select id="tbRestore" aria-label="Go back to a checkpoint" class="small" title="Go back to a checkpoint"><option value="">⏪ Restore…</option></select>
       <button type="button" class="ghost small" id="tbSave">💾 Checkpoint</button>
       <button type="button" class="ghost small" id="tbSync" title="Bring the latest base branch into this task (a merge in the task's own copy). On a conflict nothing changes.">⟳ Update from base</button>
       <button type="button" class="ghost small" id="tbMem" title="Facts about this project every AI gets with each task. Only facts omniAI checked or you confirmed are used.">🧠 Memory</button>
@@ -1836,8 +1882,12 @@ function paintTaskBar() {
   if (tests?.log) { $('tbLog').style.display = ''; $('tbLog').onclick = async (e) => { e.preventDefault(); const r = await (await fetch(`/api/task?id=${t.id}&log=${tests.log}`)).json(); openDiff('Test log', r.log || r.error, ''); }; }
   $('tbRunTests').onclick = () => {
     // No test command yet: ask for one right here instead of a pop-up.
-    if (!$('tbCmd').value.trim()) { $('tbHelp').textContent = '▶ First type the command that runs this project\'s tests in the "Test command" box (for example npm test, pytest, or echo ok for a project without tests), then press Enter and click ▶ Run tests again.'; $('tbCmd').focus(); $('tbCmd').classList.add('needs'); return; }
-    taskAction('/api/task/test', {}, $('tbRunTests'), 'Running tests…').then((ok) => {
+    if (!$('tbCmd').value.trim()) { $('tbHelp').textContent = '▶ First type the command that runs this project\'s tests in the "Tests" box (for example npm test, pytest, or echo ok for a project without tests), then press Enter and click ▶ Run tests again.'; $('tbCmd').focus(); $('tbCmd').classList.add('needs'); return; }
+    const cmd = $('tbCmd').value.trim(), btn = $('tbRunTests');
+    (async () => {
+      if (cmd !== (t.testCmd || '')) { btn.disabled = true; try { await post('/api/task/set', { id: t.id, testCmd: cmd }); } catch (e) { alert(e.message); refreshTask(); return false; } }
+      return taskAction('/api/task/test', {}, btn, 'Running tests…');
+    })().then((ok) => {
       const r = ok && taskState?.task.tests; if (!r) return;
       $('tbHelp').textContent = `${r.passed ? '✓ Tests passed' : '✗ Tests failed'}: \`${r.cmd}\` ended with exit code ${r.code} after ${r.seconds} s${r.quiet ? ' and printed nothing' : ''}. Click "log" for the full output.`;
     });
@@ -1845,6 +1895,7 @@ function paintTaskBar() {
   for (const ph of ['plan', 'implement', 'review', 'ship']) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = PHASE_NAMES[ph];
     const i = ['plan', 'implement', 'review', 'ship'].indexOf(ph);
+    if (i === phaseIdx) b.setAttribute('aria-current', 'step');
     b.className = i === phaseIdx ? 'now' : i < phaseIdx ? 'done' : '';
     b.title = PHASE_HELP[ph] + (ph === 'review' && t.phase === 'implement' ? ' Moving to Review turns all checkpoints into one clean commit.' : '');
     b.onclick = () => { if (ph !== t.phase) taskAction('/api/task/set', { phase: ph }, b); };
@@ -1876,7 +1927,10 @@ function paintTaskBar() {
   $('tbReplay').onclick = () => openReplay(t);
   $('tbFix').value = String(Number.isInteger(t.repairRounds) ? t.repairRounds : 2);
   $('tbFix').onchange = () => taskAction('/api/task/set', { repairRounds: Number($('tbFix').value) });
-  $('tbCmd').onchange = () => { $('tbCmd').classList.remove('needs'); taskAction('/api/task/set', { testCmd: $('tbCmd').value }); };
+  // Leaving the box saves the command. ▶ Run tests saves it too, so that click must not be lost to the bar being redrawn.
+  let toRun = false;
+  $('tbRunTests').onmousedown = () => { toRun = true; };
+  $('tbCmd').onchange = () => { $('tbCmd').classList.remove('needs'); setTimeout(() => { if (!toRun) taskAction('/api/task/set', { testCmd: $('tbCmd').value }); }); };
   const rs = $('tbRestore');
   const start = document.createElement('option'); start.value = t.baseSha; start.textContent = `Start of the task (${short(t.baseSha)})`; rs.appendChild(start);
   for (const c of t.checkpoints.slice().reverse()) { const o = document.createElement('option'); o.value = c.sha; o.textContent = `${short(c.sha)} · ${c.label} · ${c.by}`; rs.appendChild(o); }
@@ -1886,7 +1940,7 @@ function paintTaskBar() {
   $('tbSync').onclick = async () => {
     const b = $('tbSync'); b.disabled = true; b.textContent = 'Updating…';
     try {
-      const r = await post('/api/task/sync', { id: t.id }); taskState = r; paintTaskBar();
+      const r = await post('/api/task/sync', { id: t.id }); if (taskOf() !== t.id) return; taskState = r; paintTaskBar();
       const n = r.synced ? `⟳ Updated this task from the latest ${t.base} (${short(r.latest)}). Reviews and approval start again.` : `⟳ This task already has the latest ${t.base}.`;
       const last = current()?.history.at(-1); if (last && r.synced) { (last.notes ||= []).push(n); saveChats(); }
       divider($('log'), n); $('log').scrollTop = $('log').scrollHeight;
@@ -1926,7 +1980,8 @@ function paintTaskBar() {
 async function taskAction(url, body, btn, busyText) {
   const old = btn?.textContent;
   if (btn) { btn.disabled = true; if (busyText) btn.textContent = busyText; }
-  try { taskState = await post(url, { id: taskOf(), ...body }); paintTaskBar(); return true; }
+  const id = taskOf(); // you may open another chat while this runs: then its result is not shown there
+  try { const got = await post(url, { id, ...body }); if (taskOf() !== id) return false; taskState = got; paintTaskBar(); return true; }
   catch (e) { alert(e.message); refreshTask(); }
   finally { if (btn) { btn.disabled = false; if (busyText) btn.textContent = old; } }
 }
@@ -2012,13 +2067,16 @@ async function paintProjects() {
 // ---------- ⚡ Parallel tasks: several implementers at once, one task (branch + copy) each ----------
 // Each AI is the single writer of its own task. Reviews are blind. Only you push.
 const PAR_PICKS = ['chatgpt:codex', 'antigravity', 'claude', 'ollama'];
-let parRunning = false;
+let parRunning = false, parStopped = false;
+const parTurns = new Set();
+$('parStop').onclick = () => { parStopped = true; $('parStop').disabled = true; for (const t of parTurns) post('/api/turn/stop', { turnId: t }).catch(() => {}); };
 function taskChat(t) {
   let chat = chats.find((c) => c.taskId === t.id);
   if (!chat) { chat = { id: 'c' + Date.now() + Math.random().toString(36).slice(2, 5), title: '🛠 ' + t.title, created: Date.now(), history: [], taskId: t.id, order: roomOrder().slice(), rounds: 0, consolidate: false, agentic: 'off' }; chats.push(chat); }
   return chat;
 }
 function openParallel(p) {
+  if (parRunning) { $('projDlg').close(); $('parDlg').showModal(); return; } // still working: show its progress
   $('parProj').textContent = p.name; $('parDlg').dataset.project = p.id;
   const builders = connected().filter((id) => BUILDERS.includes(baseOf(id)) && ['account', 'local'].includes(providers[id]?.mode));
   const picks = [...PAR_PICKS.filter((id) => builders.includes(id)), ...builders.filter((id) => !PAR_PICKS.includes(id))];
@@ -2042,7 +2100,7 @@ function openParallel(p) {
   $('projDlg').close(); $('parDlg').showModal();
 }
 async function parTurn(t, chat, pid, message, present, blind = false) {
-  const turnId = newTurnId(); activeTurns.add(turnId);
+  const turnId = newTurnId(); parTurns.add(turnId); // its own list: ■ Stop in a chat doesn't stop these, and the other way round
   const t0 = Date.now();
   try {
     const r = await fetch('/api/task/turn', { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' },
@@ -2051,7 +2109,7 @@ async function parTurn(t, chat, pid, message, present, blind = false) {
     if (!r.ok) throw new Error(j.error || r.statusText);
     return { text: j.text, ms: Date.now() - t0 };
   } catch (e) { return { error: e.message, ms: Date.now() - t0 }; }
-  finally { activeTurns.delete(turnId); }
+  finally { parTurns.delete(turnId); }
 }
 function parRecord(chat, round) { chat.history.push(round); saveChats(); if (current()?.id === chat.id) renderChat(); renderChats(); }
 $('parClose').onclick = () => $('parDlg').close();
@@ -2064,7 +2122,7 @@ $('parStart').onclick = async () => {
   if (dup && !confirm(`${label(dup)} implements more than one task. It will work on them at the same time, in separate copies. Go ahead?`)) return;
   const revs = [...$('parRevs').querySelectorAll('input:checked')].map((x) => x.value);
   const details = $('parDetails').value.trim();
-  parRunning = true; $('parStart').disabled = true;
+  parRunning = true; parStopped = false; $('parStart').disabled = true; $('parStop').style.display = ''; $('parStop').disabled = false;
   const prog = $('parProgress'); prog.innerHTML = '';
   const items = rows.map((r) => {
     const st = document.createElement('div'); st.className = 'st';
@@ -2098,6 +2156,7 @@ $('parStart').onclick = async () => {
     parRecord(it.chat, { user: message, kind: 'user', replies: { [it.impl]: r.text ?? null }, ms: { [it.impl]: r.ms }, errors: r.error ? { [it.impl]: r.error } : {}, order: [it.impl], notes: ['⚡ Built in parallel with the other tasks, in this task’s own copy.'] });
     if (r.error) return it.say(`✗ ${label(it.impl)}: ${r.error.slice(0, 160)}`);
     const rv = revs.filter((x) => x !== it.impl);
+    if (parStopped) return it.say(`built in ${Math.round(r.ms / 1000)} s · stopped before the reviews`);
     if (!rv.length) return it.say(`✓ built in ${Math.round(r.ms / 1000)} s · no reviewers chosen`);
     try { await post('/api/task/set', { id: it.task.id, phase: 'review' }); }
     catch (e) { return it.say(`built in ${Math.round(r.ms / 1000)} s · can't review: ${e.message}`); }
@@ -2110,16 +2169,18 @@ $('parStart').onclick = async () => {
     const ready = res.filter((x) => x.text && /ready to ship|LGTM|no required fixes/i.test(x.text)).length;
     it.say(`✓ built in ${Math.round(r.ms / 1000)} s · ${res.filter((x) => x.text).length} review${res.length === 1 ? '' : 's'}${ready ? ` (${ready} say ready)` : ''} · open it to test and push`);
   }));
-  parRunning = false; $('parStart').disabled = false;
+  parRunning = false; $('parStart').disabled = false; $('parStop').style.display = 'none';
   divider($('log'), `⚡ Parallel tasks finished: ${items.map((it) => it.title).join(', ')}. Open each one from 📁 Projects to check, test and push.`);
 };
 function openTask(t) {
+  if (blockedByTurn()) return false;
   let chat = chats.find((c) => c.taskId === t.id);
   if (!chat) {
     chat = { id: 'c' + Date.now(), title: '🛠 ' + t.title, created: Date.now(), history: [], taskId: t.id, order: roomOrder().slice(), rounds: Number($('rounds').value), consolidate: $('consolidate').checked, agentic: 'off' };
     chats.push(chat);
   }
-  currentId = chat.id; saveChats(); renderChats(); renderChat();
+  currentId = chat.id; taskState = null; saveChats(); renderChats(); renderChat();
+  return true;
 }
 $('projectsBtn').onclick = openProjects;
 $('projClose').onclick = () => $('projDlg').close();
@@ -2270,7 +2331,7 @@ function openReplay(t) {
 $('replayCancel').onclick = () => $('replayDlg').close();
 $('replayGo').onclick = async () => {
   const t = replayFrom, pid = $('replayWho').value, msg = $('replayMsg').value.trim();
-  if (!pid || !msg) return;
+  if (!pid || !msg || blockedByTurn()) return;
   $('replayGo').disabled = true;
   try {
     const nt = await post('/api/task/create', { projectId: t.projectId, title: `${t.title} (replay: ${label(pid)})`.slice(0, 120), base: t.base, baseSha: t.baseSha, replayOf: t.id });
@@ -2280,7 +2341,7 @@ $('replayGo').onclick = async () => {
     chat.title = '🔁 ' + nt.title; saveChats(); renderChats();
     $('replayDlg').close();
     chat.pendingNote = `🔁 Replay of "${t.title}" from the same starting commit ${short(t.baseSha)}, built by ${label(pid)}. omniAI sends the same first request again for you.`;
-    openTask(st.task);
+    if (!openTask(st.task)) return void ($('replayGo').disabled = false);
     await refreshTask();
     // Sent through the normal chat, so you see it working (and can't send it twice while it runs).
     const message = omni.withPrompt(activePrompt(), msg);
@@ -2360,7 +2421,7 @@ $('ppSave').onclick = () => {
 
 // 📌 Pinned brief: saved with the chat; sent to every AI on every turn.
 function paintBrief() { const has = !!(current() ? current().brief : pendingBrief); $('briefBtn').textContent = has ? '📌 Brief ✓' : '📌 Brief'; }
-$('briefBtn').onclick = () => { $('briefText').value = current()?.brief || ''; $('briefCount').textContent = current() ? '' : 'Saved with the chat once you send the first message.'; $('briefDlg').showModal(); };
+$('briefBtn').onclick = () => { $('briefText').value = (current() ? current().brief : pendingBrief) || ''; $('briefCount').textContent = current() ? '' : 'Saved with the chat once you send the first message.'; $('briefDlg').showModal(); };
 $('briefCancel').onclick = () => $('briefDlg').close();
 $('briefMake').onclick = () => {
   if (!current()?.history.some((h) => Object.values(h.replies || {}).some(Boolean))) return alert('Have the AIs discuss something first; then they can turn it into a brief.');
@@ -2371,6 +2432,8 @@ $('briefSave').onclick = () => {
   if (current()) { current().brief = v; saveChats(); } else pendingBrief = v;
   paintBrief(); $('briefDlg').close();
 };
+if (load('omniai-settings', {}).mode) $('mode').value = load('omniai-settings', {}).mode;
+$('mode').addEventListener('change', () => { settings.mode = $('mode').value; store('omniai-settings', settings); });
 $('rounds').addEventListener('change', () => { const v = Number($('rounds').value); if (current()) { current().rounds = v; saveChats(); } settings.rounds = v; store('omniai-settings', settings); });
 function paintAgentic() {
   const v = $('agentic').value;
@@ -2391,7 +2454,8 @@ $('consolidate').addEventListener('change', () => { const v = $('consolidate').c
 $('stop').addEventListener('click', () => { for (const t of activeTurns) post('/api/turn/stop', { turnId: t }).catch(() => {}); });
 $('stop').onclick = () => { stopRequested = true; $('stop').disabled = true; };
 $('newChat').onclick = () => {
-  if (busy) return;
+  if (blockedByTurn()) return;
+  taskState = null;
   currentId = null;
   // A new chat where everyone only reviews would start with nobody answering: the first AI replies again.
   if (!repliers().length && connected().length) { const first = connected().find((id) => baseOf(id) !== 'ollama') || connected()[0]; roles[first] = 'reply'; store('omniai-roles', roles); }
@@ -2504,7 +2568,7 @@ async function keepImproving(cycles) {
 // 3 Review (blind) + tests → ▶ Try this version → 🚀 Push / Open PR. Your running omniAI never changes until you update.
 const OMNI_BRIEF = "This task changes omniAI's own code. Read AGENTS.md and HANDOFF.md first and follow their rules (engineering standards, logs). Keep changes small and focused; run `npm test` before you finish; add the change to CHANGELOG.md and a WORKLOG.md entry; never commit secrets.";
 async function startImprove(title, firstMessage = '') {
-  if (busy) return;
+  if (blockedByTurn()) return;
   $('improveDlg').close();
   divider($('log'), '🧬 Getting omniAI’s code and making a task (first time: a minute or two)…');
   const n = $('log').lastElementChild;
@@ -2513,7 +2577,7 @@ async function startImprove(title, firstMessage = '') {
     const t = await post('/api/task/create', { projectId: p.id, title: title.slice(0, 120) });
     const impl = connected().find((id) => baseOf(id) === 'antigravity') || connected().find((id) => !['ollama', 'muse'].includes(baseOf(id)));
     if (impl) await post('/api/task/set', { id: t.id, implementer: impl }).catch(() => {});
-    openTask(t);
+    if (!openTask(t)) { n?.remove(); return; } // the task is ready in 📁 Projects
     const chat = current();
     if (chat && !chat.brief) { chat.brief = OMNI_BRIEF; chat.omniSelf = true; saveChats(); }
     divider($('log'), `🧬 Improving omniAI on a safe copy (branch ${t.branch}). Step 1 Plan: ${firstMessage ? 'the suggestion is in the box below: add your thoughts and press Enter' : 'paste the test report and press Enter'}; everyone discusses it and agrees on what to do. Then press 2 Implement${impl ? ` (${label(impl)} implements)` : ''}, then 3 Review. ▶ Try this version runs the changed omniAI next to this one.`);
@@ -2523,7 +2587,7 @@ async function startImprove(title, firstMessage = '') {
   } catch (e) { n?.remove(); alert(e.message); }
 }
 $('improve').onclick = async () => {
-  if (busy) return;
+  if (blockedByTurn()) return;
   $('improveDlg').showModal();
   $('impList').textContent = 'Loading suggestions from GitHub…';
   try {
@@ -2865,7 +2929,7 @@ const TAB_ID = Math.random().toString(36).slice(2);
 try {
   const ch = new BroadcastChannel('omniAI-tabs');
   const claim = () => { ch.postMessage({ claim: TAB_ID }); $('otherTab').classList.remove('show'); };
-  ch.onmessage = (e) => { if (e.data?.claim && e.data.claim !== TAB_ID) $('otherTab').classList.add('show'); };
+  ch.onmessage = (e) => { if (e.data?.claim && e.data.claim !== TAB_ID) { tabCovered = true; stopRequested = true; for (const t of activeTurns) post('/api/turn/stop', { turnId: t }).catch(() => {}); $('otherTab').classList.add('show'); } };
   $('otherTabUse').onclick = () => location.reload();
   claim();
 } catch {}

@@ -10,7 +10,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { runSafe, runShell, resolveCommand, scrubEnv } = require('./process.js');
+const { spawnSync } = require('child_process');
+const { readJson, writeJson } = require('./store.js');
+const { runSafe, runShell, resolveCommand, scrubEnv, NO_TOKEN } = require('./process.js');
 
 let cfg = { dataDir: () => path.join(os.homedir(), '.omniAI'), projectsDir: () => path.join(os.homedir(), 'omniAI Projects'), log: () => {} };
 function init(options) { cfg = { ...cfg, ...options }; cache = null; }
@@ -29,7 +31,7 @@ const file = (n) => path.join(cfg.dataDir(), n);
 function untrusted(result, cmd, win = process.platform === 'win32') { return win && result.runner !== 2 && String(cmd || '').includes('"'); }
 function load() {
   if (cache) return cache;
-  const read = (n) => { try { const v = JSON.parse(fs.readFileSync(file(n), 'utf8')); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const read = (n) => readJson(file(n), [], { ok: Array.isArray, log: cfg.log });
   cache = { projects: read('projects.json'), tasks: read('tasks.json') };
   for (const t of cache.tasks) {
     if (t.tests && untrusted(t.tests, t.tests.cmd)) { t.tests = null; t.approval = null; t.retest = true; }
@@ -37,24 +39,26 @@ function load() {
   return cache;
 }
 function save() {
-  fs.mkdirSync(cfg.dataDir(), { recursive: true });
-  for (const [n, v] of [['projects.json', cache.projects], ['tasks.json', cache.tasks]]) {
-    const tmp = file(n + '.tmp');
-    fs.writeFileSync(tmp, JSON.stringify(v, null, 2));
-    fs.renameSync(tmp, file(n)); // never leave a half-written file
-  }
+  writeJson(file('projects.json'), cache.projects);
+  writeJson(file('tasks.json'), cache.tasks);
 }
 
 // ---------- git, without the person's credentials for AI turns ----------
 // The env the AI apps get in a task: no GitHub token, no saved git sign-in, no password prompts, no SSH push.
 // This stops casual pushing; an app running as you could still work around it (only Codex's sandbox is a wall).
+let crlf = null;
 function aiEnv() {
   const empty = path.join(cfg.dataDir(), 'no-credentials');
   fs.mkdirSync(path.join(empty, 'gh'), { recursive: true });
   const gitconfig = path.join(empty, 'gitconfig');
-  if (!fs.existsSync(gitconfig)) fs.writeFileSync(gitconfig, '[credential]\n\thelper =\n[core]\n\tsshCommand = false\n');
+  // Keep your line-ending setting: without it, git on Windows would show every file as changed.
+  if (crlf === null) { const r = spawnSync('git', ['config', '--get', 'core.autocrlf'], { encoding: 'utf8', windowsHide: true, cwd: empty }); crlf = /^(true|input|false)$/.test((r.stdout || '').trim()) ? r.stdout.trim() : ''; }
+  const text = `[credential]\n\thelper =\n[core]\n\tsshCommand = false\n${crlf ? `\tautocrlf = ${crlf}\n` : ''}`;
+  let now = ''; try { now = fs.readFileSync(gitconfig, 'utf8'); } catch {}
+  if (now !== text) fs.writeFileSync(gitconfig, text);
   return {
-    GH_CONFIG_DIR: path.join(empty, 'gh'), GH_TOKEN: '', GITHUB_TOKEN: '', GH_ENTERPRISE_TOKEN: '',
+    GH_CONFIG_DIR: path.join(empty, 'gh'), // A made-up token: an empty one would make gh fall back to the sign-in kept in the computer's password store.
+    GH_TOKEN: NO_TOKEN, GITHUB_TOKEN: NO_TOKEN, GH_ENTERPRISE_TOKEN: NO_TOKEN,
     GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never',
     GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_SSH_COMMAND: 'false',
   };
@@ -111,8 +115,11 @@ async function cloneProject(spec) {
   const base = cfg.projectsDir();
   fs.mkdirSync(base, { recursive: true });
   let dir = path.join(base, name);
-  if (fs.existsSync(path.join(dir, '.git'))) return addLocalProject(dir, name);
-  for (let n = 2; fs.existsSync(dir); n++) dir = path.join(base, `${name}-${n}`);
+  // Already downloaded: reuse it, but only if it is the same project (two people can both have an "app").
+  const norm = (u) => String(u).trim().toLowerCase().replace(/^git@([^:]+):/, 'https://$1/').replace(/\/+$/, '').replace(/\.git$/, '');
+  for (let n = 1; fs.existsSync(dir); n++, dir = path.join(base, `${name}-${n}`)) {
+    if (fs.existsSync(path.join(dir, '.git')) && norm((await git(dir, ['remote', 'get-url', 'origin'])).out) === norm(url)) return addLocalProject(dir, path.basename(dir));
+  }
   let r;
   if (resolveCommand('gh') && /github\.com/.test(url)) r = await runSafe('gh', ['repo', 'clone', url, dir], { timeoutMs: 15 * 60000, label: 'gh' }).catch((e) => ({ code: -1, err: e.message, out: '' }));
   if (!r || r.code !== 0) r = await git(base, ['clone', url, dir], { timeoutMs: 15 * 60000 });
@@ -454,7 +461,11 @@ async function restore(id, sha) {
   if (!/^[0-9a-f]{40}$/.test(String(sha)) || !known) throw new TaskError('That is not one of this task\'s checkpoints.');
   await gitOk(t.worktree, ['reset', '-q', '--hard', sha]);
   await gitOk(t.worktree, ['clean', '-qfd']);
+  // A checkpoint from before "Update from base" starts at the older base again. Keeping the newer one would make the
+  // candidate undo your teammates' changes.
+  const from = (await git(t.worktree, ['merge-base', sha, t.baseSha])).out.trim();
   return update(id, (x) => {
+    if (/^[0-9a-f]{40}$/.test(from)) x.baseSha = from;
     const i = x.checkpoints.findIndex((c) => c.sha === sha);
     x.checkpoints = i >= 0 ? x.checkpoints.slice(0, i + 1) : [];
     if (sha !== x.candidateSha) x.candidateSha = '';
@@ -465,6 +476,7 @@ async function restore(id, sha) {
 async function squashForReview(id, who) {
   const t = getTask(id);
   if (await isDirty(t)) await checkpoint(id, 'end of implement', who);
+  if ((await git(t.worktree, ['merge-base', '--is-ancestor', t.baseSha, 'HEAD'])).code !== 0) throw new TaskError('This task no longer builds on its base, so its change would undo other people\'s work. Click ⟳ Update from base first.');
   const diff = await git(t.worktree, ['diff', '--quiet', t.baseSha, 'HEAD']);
   if (diff.code === 0) throw new TaskError('There are no changes to review yet.');
   // Tests that ran on exactly these files still count for the candidate (same files, new clean commit).
@@ -516,21 +528,24 @@ async function runTests(id, { timeoutMs = 20 * 60000, turnId = '' } = {}) {
   const t = getTask(id);
   if (!t.testCmd) throw new TaskError('No test command set for this task. Set one in the task header (for example: npm test).');
   const t0 = Date.now();
+  const cmd = t.testCmd; // may be changed while the tests run
+  const shaBefore = await head(t).catch(() => '');
+  const dirty = await isDirty(t).catch(() => true);
   let r;
   try {
     // The test command is yours (set in the task), not an AI's, so it runs through the shell like in a terminal.
-    r = await runShell(t.testCmd, { cwd: t.worktree, env: scrubEnv({ ...process.env, ...aiEnv(), CI: '1' }).env, timeoutMs, turnId, label: 'tests' });
+    r = await runShell(cmd, { cwd: t.worktree, env: scrubEnv({ ...process.env, ...aiEnv(), CI: '1' }).env, timeoutMs, turnId, label: 'tests' });
   } catch (e) { r = { code: -1, out: '', err: e.message }; }
   const logDir = path.join(cfg.dataDir(), 'logs');
   fs.mkdirSync(logDir, { recursive: true });
   const n = (t.testRuns || 0) + 1;
   const logFile = path.join(logDir, `${t.id}-${n}.log`);
-  const full = `$ ${t.testCmd}\n${r.out}${r.err ? '\n' + r.err : ''}\n(exit code ${r.code}, ${Math.round((Date.now() - t0) / 1000)} s)\n`;
+  const full = `$ ${cmd}\n${r.out}${r.err ? '\n' + r.err : ''}\n(exit code ${r.code}, ${Math.round((Date.now() - t0) / 1000)} s)\n`;
   fs.writeFileSync(logFile, full);
   const tail = (r.out + '\n' + r.err).trim().split('\n').slice(-40).join('\n').slice(-3000);
-  const sha = await head(t).catch(() => '');
-  const dirty = await isDirty(t).catch(() => false);
-  return update(id, (x) => { x.testRuns = n; delete x.retest; x.tests = { runner: 2, quiet: !tail, cmd: x.testCmd, code: r.code, passed: r.code === 0, at: Date.now(), sha, dirty, log: path.basename(logFile), tail, seconds: Math.round((Date.now() - t0) / 1000) }; });
+  // The result belongs to the commit the tests started on. If the commit changed meanwhile, it proves nothing.
+  const sha = shaBefore === (await head(t).catch(() => '')) ? shaBefore : '';
+  return update(id, (x) => { x.testRuns = n; delete x.retest; x.tests = { runner: 2, quiet: !tail, cmd, code: r.code, passed: r.code === 0, at: Date.now(), sha, dirty, log: path.basename(logFile), tail, seconds: Math.round((Date.now() - t0) / 1000) }; });
 }
 function readLog(id, name) {
   const t = getTask(id);

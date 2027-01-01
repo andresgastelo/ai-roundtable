@@ -124,3 +124,14 @@ test('✍ project prompt goes before the typed text and can be folded away again
   assert.strictEqual(omni.withPrompt('', 'hi'), 'hi');
   assert.deepStrictEqual(omni.splitPrompt('[Project prompt] typed by hand'), { prompt: '', typed: '[Project prompt] typed by hand' });
 });
+
+test('numbered answers keep their numbers; tables and code inside lists are drawn', () => {
+  assert.strictEqual(renderMarkdown('1. a\n   - x\n2. b\n\n3. c'), '<ol><li>a</li></ol><ul><li>x</li></ul><ol start="2"><li>b</li></ol><ol start="3"><li>c</li></ol>');
+  assert.match(renderMarkdown('| A | B |\n|---|---|\n| 1 | <b> |\n\nafter'), /<th>A<\/th><th>B<\/th>.*<td>1<\/td><td>&lt;b&gt;<\/td>.*<\/table><p>after<\/p>/);
+  assert.match(renderMarkdown('1. run\n   ```js\n   x()\n   ```\n2. ok'), /<pre><code>x\(\)<\/code><\/pre><ol start="2">/);
+  assert.strictEqual(renderMarkdown('a | b'), '<p>a | b</p>');
+});
+test('@ollama and @codex ask only those AIs', () => {
+  assert.deepStrictEqual(parseMentions('@ollama my secret'), ['ollama']);
+  assert.deepStrictEqual(parseMentions('@codex build it'), ['chatgpt:codex']);
+});

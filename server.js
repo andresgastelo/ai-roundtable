@@ -8,6 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
+const { readJson, writeJson } = require('./worker/store.js');
+const { stopAll } = require('./worker/process.js');
 const { runSafe, runShell, resolveCommand, turnInfo, stopTurn, StoppedError, scrubEnv } = require('./worker/process.js');
 const localEdit = require('./worker/localedit.js');
 const proj = require('./worker/projects.js');
@@ -244,13 +246,13 @@ let accountsCache = null;
 function loadAccounts() {
   if (accountsCache) return accountsCache;
   let list = [];
-  try { list = JSON.parse(fs.readFileSync(ACCOUNTS_FILE(), 'utf8')); } catch {}
+  list = readJson(ACCOUNTS_FILE(), [], { ok: Array.isArray, log });
   accountsCache = (Array.isArray(list) ? list : []).filter((a) => a && ACCOUNT_ID.test(a.id) && typeof a.name === 'string' && a.provider === a.id.split(':')[0]);
   return accountsCache;
 }
 function saveAccounts(list) {
   fs.mkdirSync(DATA_DIR(), { recursive: true });
-  fs.writeFileSync(ACCOUNTS_FILE(), JSON.stringify(list, null, 2));
+  writeJson(ACCOUNTS_FILE(), list);
   accountsCache = list;
 }
 const accountDir = (a) => path.join(DATA_DIR(), 'accounts', a.id.replace(':', '-'));
@@ -663,7 +665,7 @@ function flatten(system, messages, work, runCmds = false, tools = {}, workdir = 
 // Turn an AI app's failure output into a short, useful message.
 const STATE_FILE = () => path.join(DATA_DIR(), 'state.json'); // small facts omniAI remembers between starts
 function readState() { try { return JSON.parse(fs.readFileSync(STATE_FILE(), 'utf8')) || {}; } catch { return {}; } }
-function saveState(patch) { try { fs.mkdirSync(DATA_DIR(), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify({ ...readState(), ...patch })); } catch {} }
+function saveState(patch) { try { writeJson(STATE_FILE(), { ...readState(), ...patch }); } catch {} }
 let geminiRetired = readState().geminiRetired === true && !process.env.GOOGLE_CLOUD_PROJECT && !process.env.GOOGLE_CLOUD_PROJECT_ID; // Google stopped Gemini CLI for personal accounts (seen on a real Windows run, 2026-12-31)
 function explainFailure(cmd, text) {
   const clean = String(text)
@@ -849,7 +851,8 @@ async function ollamaStatus(force = false) {
   try {
     const r = await fetch(`${OLLAMA_URL()}/api/tags`, { signal: AbortSignal.timeout(1500) });
     const j = await r.json();
-    ollamaState = { lastRun: ollamaState.lastRun, at: Date.now(), up: r.ok, models: (j.models || []).map((m) => m.name).filter((n) => validModel(n)) };
+    ollamaState = { lastRun: ollamaState.lastRun, at: Date.now(), up: r.ok, models: (j.models || []).map((m) => m.name).filter((n) => validModel(n)),
+      cloud: (j.models || []).filter((m) => m.remote_host || m.remote_model || /[:-]cloud$/i.test(m.name)).map((m) => m.name) };
   } catch { ollamaState = { lastRun: ollamaState.lastRun, at: Date.now(), up: false, models: [] }; }
   return ollamaState;
 }
@@ -864,9 +867,14 @@ async function callOllama(system, messages, workdir, choice, files, access = 'ed
   if (workdir) workdir = null; // a reviewer reads the change from the message
   const s = await ollamaStatus(true);
   if (!s.up) throw new Error('Ollama is not running. Open the Ollama app (or run "ollama serve"), then click Retry.');
+  // Ollama also offers "cloud" models that run on its servers: never picked by itself, never for a 🔒 local-only task.
+  const isCloud = (m) => (s.cloud || []).includes(m) || /[:-]cloud$/i.test(m);
+  const local = s.models.filter((m) => !isCloud(m));
+  if (choice.localOnly && !/^https?:\/\/(localhost|127(\.\d+){3}|\[::1\]|0\.0\.0\.0)(:|$)/i.test(OLLAMA_URL())) throw new Error('🔒 This task is local only, but Ollama is set to run on another computer (OLLAMA_HOST). Nothing was sent.');
   // Default: a coding model when one is installed (best for reviews and projects), else the first model.
-  const model = choice.model || PROVIDERS.ollama.model() || s.models.find((m) => /coder/i.test(m)) || s.models[0];
+  const model = choice.model || PROVIDERS.ollama.model() || local.find((m) => /coder/i.test(m)) || local[0];
   if (!model) throw new Error('Ollama has no model yet. Open 🔌 Connect AIs and click "Get a free model".');
+  if (choice.localOnly && isCloud(model)) throw new Error(`🔒 This task is local only, but ${model} runs on Ollama's servers, not on this computer. Nothing was sent. Pick another model with the model button under Ollama.`);
   const msgs = [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.content }))];
   const imgs = files.filter((f) => f.image);
   const other = files.filter((f) => !f.image);
@@ -975,6 +983,8 @@ async function callCli(id, system, messages, workdir = null, access = 'edit', ch
     : flatten(system, messages, work, runCmds, tools, workdir, saved.length > 0, agent);
   const cwd = work ? workdir : agent ? agent.dir : temp;
   const timeoutMs = work ? 15 * 60000 : agent ? 10 * 60000 : 180000;
+  // Only you push: an AI that works on files never gets your GitHub sign-in (tasks pass the same settings themselves).
+  if (work || agent) extraEnv = { ...proj.aiEnv(), ...extraEnv };
   const acting = work || !!agent; // may use tools on files (in the project, or in the chat's own folder)
   try {
     if (id === 'claude') {
@@ -1077,6 +1087,7 @@ function git(dir, args, who = { name: 'omniAI', email: 'omniai@localhost' }, tim
     const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
     try { child = spawn('git', ['-c', `user.name=${who.name}`, '-c', `user.email=${who.email}`, ...args], { cwd: dir, windowsHide: true, env }); }
     catch { return resolve({ code: -1, out }); }
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
     child.on('error', () => resolve({ code: -1, out }));
@@ -1121,6 +1132,11 @@ async function checkpoint(dir, message, author = '', push = false) {
 async function pushRepo(dir) {
   const remote = await git(dir, ['remote', 'get-url', 'origin']);
   if (remote.code !== 0) return { pushed: false, pushError: 'This folder has no GitHub link yet (History > Link to GitHub).' };
+  // The same secret check as 🚀 Push / Open PR, on every commit that is not on GitHub yet.
+  const out = await git(dir, ['-c', 'core.quotePath=false', 'log', '-p', '--format=', '--text', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', 'HEAD', '--not', '--remotes=origin'], undefined, 120000);
+  if (out.code !== 0) return { pushed: false, pushError: 'omniAI could not check the commits for secrets, so it did not push.' };
+  const found = publisher.scanSecrets(out.out);
+  if (found.length) return { pushed: false, pushError: `Not pushed: possible secrets in ${[...new Set(found.map((s) => `${s.file} (${s.kind})`))].slice(0, 5).join(', ')}. Remove them from the commits, or push yourself if they are not secrets.` };
   const r = await git(dir, ['push', '-u', 'origin', 'HEAD'], undefined, 120000);
   if (r.code === 0) return { pushed: true };
   log('git-push-failed', JSON.stringify(r.out.slice(-200)));
@@ -1204,12 +1220,17 @@ function servePlay(req, res) {
     if (file !== root && !file.startsWith(root + path.sep)) return deny(404, 'not found');
     if (fs.statSync(file).isDirectory()) {
       if (!rel.endsWith('/')) { res.writeHead(302, { location: rel + '/' }); return res.end(); }
-      file = path.join(file, 'index.html');
+      file = fs.realpathSync(path.join(file, 'index.html'));
+      if (!file.startsWith(root + path.sep)) return deny(404, 'not found');
     }
     const st = fs.statSync(file);
-    res.writeHead(200, { 'content-type': PLAY_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-    if (req.method === 'HEAD') return res.end();
-    fs.createReadStream(file).pipe(res);
+    if (!st.isFile()) return deny(404, 'not found');
+    const headers = { 'content-type': PLAY_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+    if (req.method === 'HEAD') { res.writeHead(200, headers); return res.end(); }
+    // A file that can't be read (locked, no permission) answers "not found"; it must never stop omniAI.
+    const stream = fs.createReadStream(file);
+    stream.on('open', () => { res.writeHead(200, headers); stream.pipe(res); });
+    stream.on('error', () => { if (res.headersSent) res.destroy(); else deny(404, 'not found'); });
   } catch { deny(404, 'not found'); }
 }
 async function startPlayServer() {
@@ -1430,7 +1451,7 @@ function noteUsage(pid, { reply, limitUntil, error } = {}) {
   if (typeof reply === 'string') { u.replies++; u.total++; u.chars += reply.length; u.last = Date.now(); }
   if (limitUntil) Object.assign(u, { limitAt: Date.now(), limitUntil });
   if (error) u.errors++;
-  try { fs.mkdirSync(DATA_DIR(), { recursive: true }); fs.writeFileSync(USAGE_FILE(), JSON.stringify(all)); } catch {}
+  try { fs.mkdirSync(DATA_DIR(), { recursive: true }); writeJson(USAGE_FILE(), all); } catch {}
 }
 const vendorUsageCache = {};
 async function vendorUsage(pid) {
@@ -1612,10 +1633,16 @@ async function installUpdate() {
   if (!PACKAGED) {
     if (!sourceCanUpdate()) throw new BadRequest('You are running omniAI from its source code: update with "git pull" in its folder.');
     updating = true;
+    const before = (await git(APP_DIR, ['rev-parse', 'HEAD'])).out.trim();
     const r = await runSafe('git', ['pull', '--ff-only'], { cwd: APP_DIR, timeoutMs: 5 * 60000, label: 'git' }).catch((e) => ({ code: -1, err: e.message, out: '' }));
     if (r.code !== 0) { updating = false; throw new Error(`git pull failed: ${(r.err || r.out).trim().split('\n').pop().slice(0, 200)}`); }
-    log('update-installed (source)', VERSION, '->', info.latest);
-    return { installed: info.latest, cmd: process.execPath, args: process.argv.slice(1) };
+    // What was pulled can be newer than the release. Try it first; if it can't start, go back to the commit you had.
+    let got = info.latest; try { got = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).version; } catch {}
+    const back = () => runSafe('git', ['reset', '--keep', before], { cwd: APP_DIR, timeoutMs: 60000, label: 'git' }).catch(() => {});
+    const probe = await probeVersion(process.execPath, got, [path.join(APP_DIR, 'server.js')]);
+    if (!probe.ok) { await back(); updating = false; throw new Error(`The new version could not start (${probe.why}), so omniAI kept the version you have.`); }
+    log('update-installed (source)', VERSION, '->', got);
+    return { installed: got, cmd: process.execPath, args: process.argv.slice(1), rollback: back };
   }
   if (!info.download) throw new BadRequest('This release has no download for your computer. Use the Download link instead.');
   updating = true;
@@ -1693,6 +1720,7 @@ async function installVersion(info) {
 }
 // Start the new version on the same port. Quit only once it answers; if it never does, go back to this version.
 function restartInto(done, port) {
+  stopAll(); // the AIs must not keep editing files while the new version starts
   server.closeAllConnections?.();
   server.close(async () => {
     let child = null;
@@ -1705,8 +1733,8 @@ function restartInto(done, port) {
       } catch {}
     }
     // The new version did not come up: put this version back and keep running.
-    try { child?.kill(); } catch {}
-    if (done.rollback) { try { done.rollback(); } catch {} }
+    if (child && child.exitCode === null) await new Promise((r) => { child.once('exit', r); setTimeout(r, 5000); try { child.kill(); } catch { r(); } });
+    if (done.rollback) { try { await done.rollback(); } catch {} }
     if (done.old) {
       try { fs.renameSync(done.exe, done.exe + '.failed'); } catch {}
       try { fs.renameSync(done.old, done.exe); } catch {}
@@ -1863,6 +1891,15 @@ function setStep(turnId, text) {
   const s = turnSteps.get(turnId) || { started: Date.now() };
   s.text = text; turnSteps.set(turnId, s);
 }
+// One thing at a time per task: while an AI edits or the tests run, nothing may move the files or the commit under them.
+const taskLocks = new Map(); // task id -> what is happening
+const LOCKED_ACTIONS = { '/api/task/sync': 'the base is being updated', '/api/task/checkpoint': 'a checkpoint is being saved', '/api/task/restore': 'a checkpoint is being restored', '/api/task/test': 'the tests are running', '/api/task/patch/apply': 'a patch is being applied', '/api/task/ship/approve': 'it is being approved', '/api/task/ship/publish': 'it is being pushed' };
+async function locked(taskId, what, fn) {
+  const now = taskLocks.get(taskId);
+  if (now) throw new BadRequest(`Wait a moment: ${now} in this task. Try again when it is done, or press ■ Stop.`);
+  taskLocks.set(taskId, what);
+  try { return await fn(); } finally { taskLocks.delete(taskId); }
+}
 const turnStopped = (id) => !!id && stoppedTurns.has(id);
 async function taskTurn({ taskId, provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', model = '', effort = '', turnId = '', files = [], brief = '', userName = '' }) {
   const t = proj.getTask(taskId);
@@ -1871,7 +1908,9 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   if (t.private && !proj.isLocalAi(provider)) throw new BadRequest(`🔒 This task is local only: its code may only go to an AI on this computer (Ollama), not ${labelOf(provider)}.`);
   const perm = proj.permissionFor(t, provider);
   const started = Date.now();
+  const reviewing = t.candidateSha; // `t` is live: the candidate can change while the reviewer writes
   if (t.phase === 'implement' && perm !== 'write') throw new BadRequest(`Only the implementer (${labelOf(t.implementer)}) works during Implement. Others can discuss in Plan or review in Review.`);
+  if (perm === 'write' && taskLocks.has(taskId)) throw new BadRequest(`Wait a moment: ${taskLocks.get(taskId)} in this task. Try again when it is done, or press ■ Stop.`);
   const st = await proj.status(taskId);
   const c = caps(who.base, model);
   const env = proj.aiEnv();
@@ -1893,20 +1932,24 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   const msg = `${taskContext(t, st)}${handoff ? `\n\n${handoff}` : ''}\n\n${message}${extra}`;
   if (perm === 'write') proj.markRunning(taskId, provider, turnId);
   setStep(turnId, perm === 'write' ? `${who.label} is working` : perm === 'read' ? `${who.label} is reviewing` : `${who.label} is thinking`);
-  try { return await taskTurnRun(); } finally { if (perm === 'write') proj.clearRunning(taskId); turnSteps.delete(turnId); }
+  try { return await (perm === 'write' ? locked(taskId, `${who.label} is working`, taskTurnRun) : taskTurnRun()); } finally { if (perm === 'write') proj.clearRunning(taskId); turnSteps.delete(turnId); }
   async function taskTurnRun() {
   const messages = buildMessages(provider, history, msg, sameRoundReplies, userName);
   const sys = systemPrompt(provider, present, instructions, { brief, turn: 'task' });
   // In a task, omniAI itself runs the tests after the implementer's turn (the same for every AI), so Ollama does not test on its own.
-  const choice = { model, effort, turnId, env, testCmd: '' };
+  const choice = { model, effort, turnId, env, testCmd: '', localOnly: !!t.private };
+  const headBefore = perm === 'write' && c.implement === 'native' ? await proj.head(t) : '';
   text = await askOwnView(provider, perm === 'write' ? {} : sameRoundReplies, sys, messages, workdir, access, choice, {}, files);
   const out = { text, perm };
   if (perm === 'write' && c.implement === 'native') {
     out.checkpoint = await proj.checkpoint(taskId, `${who.label}: ${String(message).split('\n')[0].slice(0, 100)}`, authorOf(provider));
     // One contract for every implementer: omniAI runs the task's tests on the saved checkpoint and, if they fail,
     // sends the end of the output back to the same AI, a few times at most (the task's "Fix rounds").
+    const changed = async () => (await proj.head(t)) !== headBefore;
+    out.changed = await changed();
+    if (!out.changed) out.text = `${text}\n\n⚠ No files were changed in this turn.`;
     if (t.testCmd) {
-      const parts = [text];
+      const parts = [out.text];
       const max = proj.repairRoundsOf(t);
       const budgetMs = (t.budgetMin || 0) * 60000;
       let convo = messages;
@@ -1914,7 +1957,7 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
         setStep(turnId, `Running the tests (${t.testCmd})${round ? ` after fix round ${round}` : ''}…`);
         const tt = (await proj.runTests(taskId, { turnId })).tests;
         out.tests = tt;
-        if (tt.passed) { parts.push(`✓ omniAI ran the tests (\`${tt.cmd}\`) on this work: passed${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}.`); break; }
+        if (tt.passed) { parts.push(`✓ omniAI ran the tests (\`${tt.cmd}\`) ${await changed() ? 'on this work' : 'on the task as it was before'}: passed${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}.`); break; }
         if (budgetMs && Date.now() - started > budgetMs && round < max) { parts.push(`⏱ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code}${tt.tail ? '' : ', no output'}). The task's time budget (${t.budgetMin} min) is used up, so no more fix rounds this turn.`); out.fixRounds = round; break; }
         if (round >= max || turnStopped(turnId)) { parts.push(`✗ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code}${tt.tail ? '' : ', no output'})${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}. ${max ? '' : 'Fix rounds are off for this task. '}See ▶ the test log; the task stays in Implement until you decide.`); break; }
         parts.push(`🔁 Tests failed (exit ${tt.code}): omniAI sent the output back to ${who.label} (fix round ${round + 1} of ${max}).`);
@@ -1932,11 +1975,11 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   } else if (perm === 'write') {
     out.task = await proj.proposePatch(taskId, provider, text);
   } else if (perm === 'read') {
-    proj.addReview(taskId, provider, t.candidateSha, text);
+    proj.addReview(taskId, provider, reviewing, text);
   }
   noteUsage(provider, { reply: text });
   // 📊 Outcomes: kept on this computer, for the Outcomes table and its hints.
-  if (perm === 'write') proj.recordOutcome({ type: 'implement', taskId, projectId: t.projectId, by: provider, ms: Date.now() - started, tests: out.tests ? !!out.tests.passed : null, fixRounds: out.fixRounds || 0, replayOf: t.replayOf || '' });
+  if (perm === 'write') proj.recordOutcome({ type: 'implement', taskId, projectId: t.projectId, by: provider, ms: Date.now() - started, tests: out.tests && (c.implement !== 'native' || (await proj.head(t)) !== headBefore) ? !!out.tests.passed : null, fixRounds: out.fixRounds || 0, replayOf: t.replayOf || '' });
   else if (perm === 'read') proj.recordOutcome({ type: 'review', taskId, projectId: t.projectId, by: provider, ready: reviewSaysReady(text) });
   // Facts the AI proposed for the project memory wait for the user to confirm them.
   const mem = proj.proposeMemory(t, provider, out.text);
@@ -2012,6 +2055,7 @@ function limitInfo(message, now = Date.now()) {
 function readBody(req, limit = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     let d = '';
+    req.setEncoding('utf8'); // letters like ñ can be split between two chunks
     req.on('data', (c) => {
       d += c;
       if (d.length > limit) { reject(new BadRequest('request too large')); req.destroy(); }
@@ -2036,6 +2080,9 @@ const send = (res, code, obj) => {
 const server = http
   .createServer(async (req, res) => {
     try {
+      // Block DNS-rebinding: only answer requests addressed to this computer. No other site may show omniAI inside its own page.
+      if (!isLocalHost(req.headers.host)) return send(res, 403, { error: 'forbidden host' });
+      res.setHeader('x-frame-options', 'DENY');
       if (req.method === 'GET' && req.url === '/api/providers') {
         refreshWinPath();
         await ollamaStatus();
@@ -2048,8 +2095,6 @@ const server = http
             }))
         ));
       }
-      // Block DNS-rebinding: only answer requests addressed to this computer.
-      if (!isLocalHost(req.headers.host)) return send(res, 403, { error: 'forbidden host' });
       if (req.method === 'GET' && req.url === '/lib.js') {
         res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
         if (PACKAGED) return res.end(globalThis.OMNI_LIB);
@@ -2222,7 +2267,8 @@ const server = http
       }
       if (req.method === 'POST' && (req.url.startsWith('/api/projects/') || req.url.startsWith('/api/project/memory') || req.url.startsWith('/api/github/')) || req.method === 'POST' && req.url.startsWith('/api/task/') && req.url !== '/api/task/turn') {
         const b = await readBody(req);
-        try {
+        const quiet = LOCKED_ACTIONS[req.url] || (req.url === '/api/task/set' && ('phase' in b || 'implementer' in b) ? 'the task is being changed' : '');
+        const act = async () => {
           switch (req.url) {
             case '/api/projects/add': return send(res, 200, await proj.addLocalProject(b.path, b.name));
             case '/api/projects/new': return send(res, 200, await proj.createGithubProject(b.name, { isPublic: b.public === true }));
@@ -2273,7 +2319,9 @@ const server = http
             case '/api/task/ship/publish': return send(res, 200, await publisher.publish(b.id, { allowSecrets: b.allowSecrets === true }));
             default: return send(res, 404, { error: 'not found' });
           }
-        } catch (e) {
+        };
+        try { return await (quiet && b.id ? locked(String(b.id), quiet, act) : act()); }
+        catch (e) {
           if (e instanceof proj.TaskError) return send(res, 400, { error: e.message, ...(e.github ? { github: true } : {}) });
           if (e instanceof publisher.PublishError) return send(res, 409, { error: e.message, secrets: e.secrets });
           throw e;
@@ -2426,6 +2474,8 @@ function start(port, triesLeft = 10) {
       } catch {}
     }, 60000).unref();
     const url = `http://localhost:${port}`;
+    // Closing omniAI also ends the AIs and tests it started. (A turn that was running is recovered at the next start.)
+    for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { stopAll(); process.exit(0); });
     log('start', `v${VERSION}`, process.platform, `port ${port}`);
     // Durable runs: work left unsaved by a turn that was running when omniAI closed becomes a checkpoint.
     proj.recoverAfterRestart().then((ids) => { if (ids.length) log('recovered', ids.join(',')); }).catch((e) => log('recover-failed', e.message));

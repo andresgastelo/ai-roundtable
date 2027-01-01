@@ -58,7 +58,9 @@ function plan(cmd, args, env) {
 
 // End a process and everything it started.
 function killTree(child, signal = 'SIGTERM') {
-  if (!child || child.exitCode !== null || child.killed && child.signalCode) return;
+  if (!child?.pid) return;
+  const ended = child.exitCode !== null || child.signalCode !== null;
+  if (ended && (IS_WIN || child.omniDone)) return; // (Windows can't find the children of a program that already ended)
   try {
     if (IS_WIN) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 10000 });
     else {
@@ -87,8 +89,11 @@ function stopTurn(id) {
   for (const c of t.children) killTree(c);
   return true;
 }
-function stopAll() { for (const id of turns.keys()) stopTurn(id); }
+// omniAI is closing: end everything it started, now (nothing may keep editing files afterwards).
+const running = new Set();
+function stopAll() { for (const id of turns.keys()) turns.get(id).stopped = true; for (const c of running) killTree(c, 'SIGKILL'); }
 
+const NO_TOKEN = 'omniai-gives-ais-no-github-access'; // stands in for the person's GitHub token in the AI apps
 class StoppedError extends Error {}
 
 // Secret isolation: the AI apps, and the tests they write code for, never get your other secrets from the environment
@@ -100,7 +105,7 @@ function scrubEnv(env) {
   const pass = new Set(String(env.OMNI_PASS_ENV || process.env.OMNI_PASS_ENV || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
   const out = {}, removed = [];
   for (const [k, v] of Object.entries(env)) {
-    if (SECRET_NAME.test(k) && !KEEP_NAME.test(k) && !pass.has(k.toUpperCase())) { removed.push(k); continue; }
+    if (v !== NO_TOKEN && SECRET_NAME.test(k) && !KEEP_NAME.test(k) && !pass.has(k.toUpperCase())) { removed.push(k); continue; }
     out[k] = v;
   }
   return { env: out, removed };
@@ -117,6 +122,7 @@ function runSafe(cmd, args, opts = {}) {
     try {
       child = spawn(file, argv, { cwd, env, windowsHide: true, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'], ...extra });
     } catch (e) { return reject(new Error(`Could not start ${label}: ${e.message}`)); }
+    running.add(child);
     let t = null;
     if (turnId && TURN_ID.test(turnId)) {
       t = turns.get(turnId) || { label, started: Date.now(), tail: '', sent: '', children: new Set(), stopped: false };
@@ -126,12 +132,17 @@ function runSafe(cmd, args, opts = {}) {
     }
     let out = '', err = '', done = false;
     const note = (d) => { if (t) t.tail = (t.tail + String(d)).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').slice(-400); };
-    const finish = (fn) => { if (done) return; done = true; clearTimeout(timer); if (t) { t.children.delete(child); if (!t.children.size && !t.keep) turns.delete(turnId); } fn(); };
+    const finish = (fn) => { if (done) return; done = true; child.omniDone = true; running.delete(child); clearTimeout(timer); clearTimeout(grace); if (t) { t.children.delete(child); if (!t.children.size && !t.keep) turns.delete(turnId); } fn(); };
     const timer = setTimeout(() => { killTree(child); finish(() => reject(new Error(`${label} timed out after ${Math.round(timeoutMs / 60000) || 1} minutes and was stopped.`))); }, timeoutMs);
+    let grace;
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8'); // letters like ñ can be split between two chunks
     child.stdout.on('data', (d) => { out += d; note(d); });
     child.stderr.on('data', (d) => { err += d; note(d); });
     child.on('error', (e) => finish(() => reject(new Error(`Could not start ${label}: ${e.message}`))));
-    child.on('close', (code) => finish(() => (t?.stopped ? reject(new StoppedError(`Stopped. ${label} was ended.`)) : resolve({ code, out, err }))));
+    const ended = (code) => finish(() => (t?.stopped ? reject(new StoppedError(`Stopped. ${label} was ended.`)) : resolve({ code, out, err })));
+    child.on('close', ended);
+    // It ended but left something running that still holds its output (a dev server, for example): don't wait for that.
+    child.on('exit', (code) => { grace = setTimeout(() => { if (done) return; killTree(child, 'SIGKILL'); child.stdout.destroy(); child.stderr.destroy(); ended(code); }, 2000); });
     child.stdin.on('error', () => {});
     child.stdin.end(input);
   });
@@ -147,4 +158,4 @@ function shellPlan(line, env = process.env, win = IS_WIN) {
 }
 function runShell(line, opts = {}) { return runSafe('shell', [], { ...opts, raw: shellPlan(String(line), opts.env) }); }
 
-module.exports = { runShell, shellPlan, scrubEnv, resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };
+module.exports = { NO_TOKEN, runShell, shellPlan, scrubEnv, resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };

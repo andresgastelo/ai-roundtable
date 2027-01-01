@@ -2,10 +2,11 @@
 (function (root) {
   const ALIASES = {
     claude: 'claude', anthropic: 'claude',
-    chatgpt: 'chatgpt', gpt: 'chatgpt', openai: 'chatgpt', codex: 'chatgpt',
+    chatgpt: 'chatgpt', gpt: 'chatgpt', openai: 'chatgpt', codex: 'chatgpt:codex',
     gemini: 'gemini', google: 'gemini',
     antigravity: 'antigravity', agy: 'antigravity',
     muse: 'muse', meta: 'muse',
+    ollama: 'ollama', local: 'ollama',
     all: '*', everyone: '*',
   };
 
@@ -38,25 +39,35 @@
   function renderMarkdown(text) {
     const lines = esc(String(text)).split('\n');
     const out = [];
-    let list = null, code = null, para = [];
+    let list = null, code = null, para = [], fence = '', num = 0; // num: the last number of the numbered list, so it goes on after a sub-list or a blank line
     const flushPara = () => { if (para.length) { out.push('<p>' + inline(para.join('<br>')) + '</p>'); para = []; } };
     const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
-    for (const line of lines) {
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
       if (code !== null) {
-        if (/^```/.test(line)) { out.push('<pre><code>' + code.join('\n') + '</code></pre>'); code = null; }
-        else code.push(line);
+        if (/^\s*```\s*$/.test(line)) { out.push('<pre><code>' + code.join('\n') + '</code></pre>'); code = null; }
+        else code.push(fence && line.startsWith(fence) ? line.slice(fence.length) : line);
         continue;
       }
-      if (/^```/.test(line)) { flushPara(); closeList(); code = []; continue; }
+      if (/^\s*```/.test(line)) { flushPara(); closeList(); code = []; fence = line.match(/^\s*/)[0]; continue; }
+      // A table: a row with |, then a line of dashes.
+      const cells = (l) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => inline(c.trim().replace(/\\\|/g, '|')));
+      if (line.includes('|') && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[li + 1] || '') && (lines[li + 1] || '').includes('|')) {
+        flushPara(); closeList();
+        out.push('<table class="outtable"><thead><tr>' + cells(line).map((c) => `<th>${c}</th>`).join('') + '</tr></thead><tbody>');
+        for (li += 2; li < lines.length && lines[li].includes('|') && lines[li].trim(); li++) out.push('<tr>' + cells(lines[li]).map((c) => `<td>${c}</td>`).join('') + '</tr>');
+        li--; out.push('</tbody></table>'); continue;
+      }
       const h = line.match(/^(#{1,4})\s+(.*)$/);
       const ul = line.match(/^\s*[-*•]\s+(.*)$/);
-      const ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+      const ol = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
       if (h) { flushPara(); closeList(); out.push(`<h${h[1].length + 2}>${inline(h[2])}</h${h[1].length + 2}>`); }
       else if (ul || ol) {
         flushPara();
         const kind = ul ? 'ul' : 'ol';
-        if (list !== kind) { closeList(); out.push(`<${kind}>`); list = kind; }
-        out.push('<li>' + inline((ul || ol)[1]) + '</li>');
+        if (ol) num = Number(ol[1]);
+        if (list !== kind) { closeList(); out.push(ol && num !== 1 ? `<ol start="${num}">` : `<${kind}>`); list = kind; }
+        out.push('<li>' + inline(ul ? ul[1] : ol[2]) + '</li>');
       } else if (!line.trim()) { flushPara(); closeList(); }
       else { closeList(); para.push(line); }
     }
@@ -76,8 +87,11 @@
     for (const round of chat.history) {
       if (round.user === specials.DISCUSS) lines.push('---', '', '_The AIs reply to each other_', '');
       else if (specials.COMBINE_PREFIX && round.user.startsWith(specials.COMBINE_PREFIX)) lines.push('---', '', '_Combined answer_', '');
+      else if (round.kind === 'consolidate') lines.push('---', '', '_Sum-up by the last AI_', '');
+      else if (/review/.test(round.kind || '')) lines.push('---', '', '_Review_', '');
+      else if (round.team) lines.push('---', '', `_${round.team.label || 'Team project'}_`, '');
       else if (round.kind === 'brief') lines.push('---', '', '_Implementation brief_', '');
-      else lines.push('---', '', '**You:**', '', round.user, '');
+      else lines.push('---', '', '**You:**', '', splitPrompt(round.user).typed, '');
       for (const id of round.order || Object.keys(round.replies)) {
         const text = round.replies[id];
         if (text) lines.push(`**${labels[id] || id}:**`, '', text, '');

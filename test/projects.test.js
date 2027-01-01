@@ -139,6 +139,9 @@ test('Push / Open PR: approval binds to repo, base, branch and SHA; a later chan
   assert.strictEqual((await post('/api/task/ship/publish', { id: task.id })).status, 409);
   assert.strictEqual((await post('/api/task/ship/approve', { id: task.id, shown: { ...tgt, sha: '0'.repeat(40) } })).status, 409);
   // Verification gate: the tests did not pass on exactly this commit, so approval needs the person's explicit OK.
+  assert.strictEqual(tgt.gate, 'not-run', 'the test command was changed since, so the old result is not about it');
+  await ok('/api/task/set', { id: task.id, testCmd: 'echo all good && exit 3' });
+  tgt = await ok('/api/task/ship/target', { id: task.id });
   assert.strictEqual(tgt.gate, 'failed');
   const gated = await post('/api/task/ship/approve', { id: task.id, shown: tgt });
   assert.strictEqual(gated.status, 409);
@@ -388,4 +391,32 @@ test('Durable runs: after omniAI restarts, unsaved work in a task becomes a chec
   assert.ok(t.recovered?.sha, 'recovered as a checkpoint');
   assert.strictEqual(g(t8.worktree, 'status', '--porcelain'), '');
   assert.match(g(t8.worktree, 'log', '-1', '--format=%s'), /recovered unsaved changes after omniAI restarted/);
+});
+
+test('🔒 local only refuses Ollama cloud models; a turn that changes nothing says so and is not scored', { skip }, async () => {
+  const t = await ok('/api/task/create', { projectId: p1.id, title: 'Local secret' });
+  await ok('/api/task/set', { id: t.id, private: true });
+  ollamaSeen.length = 0;
+  const no = await post('/api/task/turn', { taskId: t.id, provider: 'ollama', message: 'look', model: 'qwen3-coder:480b-cloud' });
+  assert.match(no.body.error, /runs on Ollama's servers, not on this computer\. Nothing was sent/);
+  assert.strictEqual(ollamaSeen.length, 0);
+  const u = await ok('/api/task/create', { projectId: p1.id, title: 'Nothing to do' });
+  await ok('/api/task/set', { id: u.id, implementer: 'chatgpt', testCmd: 'true' });
+  await ok('/api/task/set', { id: u.id, phase: 'implement' });
+  const row = async () => (await ok('/api/projects/outcomes', { projectId: p1.id })).ais.find((a) => a.id === 'chatgpt');
+  const before = await row();
+  const r = await ok('/api/task/turn', { taskId: u.id, provider: 'chatgpt', message: 'is all fine?' });
+  assert.match(r.text, /⚠ No files were changed in this turn\.[\s\S]*passed/);
+  assert.doesNotMatch(r.text, /on this work: passed/);
+  assert.strictEqual((await row()).tested, before?.tested || 0);
+});
+
+test('one thing at a time per task: nothing moves the files while the tests run', { skip }, async () => {
+  const t = await ok('/api/task/create', { projectId: p1.id, title: 'Busy' });
+  await ok('/api/task/set', { id: t.id, testCmd: 'sleep 1' });
+  const run = ok('/api/task/test', { id: t.id });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.match((await post('/api/task/restore', { id: t.id, sha: t.baseSha })).body.error, /the tests are running in this task/);
+  await run;
+  await ok('/api/task/restore', { id: t.id, sha: t.baseSha });
 });
