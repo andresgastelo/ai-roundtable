@@ -459,3 +459,10 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - NOT verified: a real microphone (tested with a stand-in), Windows voices, and whether real answers get better with the new discussion rules.
 - Tests: programs (5, new), server (+1), e2e (+2), operator, release, teach. All 266 pass.
 - First try on a real Windows machine without Node.js: Node.js, omniAI, Claude Code, Antigravity and Muse installed by themselves; Codex installed but was not found, because npm's programs were in another folder there. Fixed.
+
+## 2027-01-01 — v0.8.41: Spanish and Chinese (Claude, cloud session)
+- Asked by the owner: both languages in every setting and every part of the app, so that people can really work with it.
+- Found on the way: the browser safety check knew only English and Spanish words, so a Chinese password box would have been filled in. Fixed, with a test.
+- Checked: every text in the code against both dictionaries (test), every main window on screen in both languages, and 12 runs of random clicking (about 1,500 steps): no errors, no English left over.
+- NOT verified: the translations were made by AI and not yet read by a native speaker. Chinese in the black Windows start window depends on its font. The installer's last lines and some messages from other programs (Git, the AI apps) stay English.
+- Tests: i18n (5, new), lang-ui (2, new), operator (+1). All 274 pass.

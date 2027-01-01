@@ -19,6 +19,14 @@ const PAGE = `### Page
 - checkbox "I agree to the terms" [ref=e11]`;
 const on = (o) => { const g = createGuard(o); g.saw(PAGE); return g; }, click = (g, r, element = 'Next') => g.check('browser_click', { element, target: r });
 
+test('Chinese and Spanish websites: passwords and codes are never filled in, sending asks', () => {
+  const g = createGuard(); g.saw('- Page URL: https://www.zhipin.com/x\n- textbox "登录密码" [ref=e1]\n- textbox "短信验证码" [ref=e2]\n- textbox "银行卡号" [ref=e3]\n- textbox "搜索职位" [ref=e4]\n- link "删除简历" [ref=e5]\n- link "立即沟通" [ref=e6]\n- button "投递简历" [ref=e7]\n- button "下一页" [ref=e8]\n- textbox "Código de seguridad" [ref=e9]\n- textbox "姓名" [ref=e10]');
+  for (const r of ['e1', 'e2', 'e3', 'e9']) assert.match(g.check('browser_type', { target: r, text: 'x' }).no, /never fill in/, r);
+  for (const r of ['e5', 'e6', 'e7']) assert.ok(g.check('browser_click', { target: r })?.ask, r);
+  assert.strictEqual(g.check('browser_click', { target: 'e8' }), null); assert.strictEqual(g.check('browser_type', { target: 'e10', text: '小林' }), null);
+  assert.strictEqual(g.check('browser_type', { target: 'e4', text: '厨师', submit: true }), null);
+});
+
 test('moving around is free; anything that could send, in any language or without a name, asks first', () => {
   const g = on(); for (const r of ['e5', 'e7']) assert.strictEqual(click(g, r), null, r);
   for (const r of ['e4', 'e6', 'e8', 'e9', 'e10', 'e11', 'e99', 'css=button']) assert.ok(click(g, r)?.ask, r + ' must ask, whatever the AI calls it');

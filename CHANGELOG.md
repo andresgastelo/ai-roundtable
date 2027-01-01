@@ -2,6 +2,16 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.41 — 2027-01-01
+**omniAI in Spanish and Chinese.**
+- **🌐 English, Español, 简体中文.** Choose it at the bottom left or in ⚙️ Settings. New users get the language of their browser. Every window, button, hint, question and error message is translated (about 1,660 texts), and so are the installer and the start window.
+- **Your AIs answer in your language** too, and 🎤 and 🔊 follow it.
+- **Ask in your own words.** "Haz un modelo 3D de una llama", "教我学 Python": requests for pictures, videos, 3D models, courses and browser work are understood in all three languages.
+- What an AI or you wrote is never translated or changed.
+- **🖥 Do it for me is now as careful on Chinese websites** as on English and Spanish ones: it knows the words for password, code and card number (never filled in), and for send, apply, buy and delete (always asks).
+- Short start guides in both languages: README.es.md and README.zh.md.
+- Fixed: in "Build a game or app", the two choices under "Where" were not next to their words. The Projects window suggested a private project that only its maker could open.
+
 ## 0.8.40 — 2027-01-01
 **Talk to your AIs, better team answers, faster long chats, and a safety review of everything new in 0.8.39.**
 - **One installer for everything.** The Windows install line now also installs the programs omniAI works with, each from its own maker: Node.js, Git, GitHub, and the official apps of Claude, ChatGPT / Codex, Antigravity and Muse. It asks before Ollama (free, but big). What you already have is left alone, and omniAI still works if one of them can't be installed. No winget on the PC? It gets Node.js straight from nodejs.org.

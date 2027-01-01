@@ -63,3 +63,6 @@ API keys, passwords, tokens, or other secrets.
 4. Start the release: `gh workflow run publish.yml --repo andresgastelo/ai-roundtable --ref main` (needs the GitHub CLI signed in: `gh auth login`). It tests, builds and publishes.
 5. Tell the user: when the workflow finishes (`gh run list --workflow publish.yml --limit 1`), click the version number at the top left of omniAI, then ⬆ Update now.
 Never publish without the user asking. Never put keys or passwords in the repo.
+
+## New or changed text on the screen
+omniAI exists in English, Spanish and Chinese. After changing any text people see, run `node --expose-internals scripts/i18n-extract.js --missing es` (and `zh`) and add the translations to `public/lang/es.json` and `zh.json`. Text only AIs or code read goes in `scripts/i18n-skip.json`. Terms to keep: la IA / las IA, IA revisoras, Modo trabajo, Guía, Subir, Hazlo por mí; 工作模式, 执行者, 审查者, 推送, 简报, 帮我操作. `test/i18n.test.js` fails when one is missing. New safety words in `worker/operator.js` need all three languages.

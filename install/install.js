@@ -19,8 +19,19 @@ const { spawnSync, execFileSync } = require('child_process');
 
 const REPO = 'andresgastelo/ai-roundtable';
 const IS_WIN = process.platform === 'win32';
-const say = (m) => console.log(m);
-const stop = (m) => { console.error('\n  ✗ ' + m + '\n'); process.exit(1); };
+// This computer's language, when omniAI has it (OMNI_LANG=en|es|zh chooses). Until omniAI itself is unpacked only these few lines are known.
+const LANG = (['en', 'es', 'zh'].find((l) => l === String(process.env.OMNI_LANG || '').slice(0, 2)) || (/^(es|zh)/.exec(Intl.DateTimeFormat().resolvedOptions().locale) || [])[1] || 'en');
+const FIRST = {
+  es: { 'omniAI installer': 'Instalador de omniAI', 'Finding the latest version…': 'Buscando la última versión…', 'Downloading omniAI': 'Descargando omniAI' },
+  zh: { 'omniAI installer': 'omniAI 安装程序', 'Finding the latest version…': '正在查找最新版本…', 'Downloading omniAI': '正在下载 omniAI' },
+}[LANG] || {};
+let tr = null; // the translator that comes with omniAI (public/i18n.js)
+const T = (m) => tr?.t(m) ?? Object.entries(FIRST).reduce((s, [a, b]) => s.replace(a, b), m);
+function learnLanguage(version) {
+  try { const at = path.join(ROOT, 'versions', version, 'public'); if (LANG !== 'en') tr = require(path.join(at, 'i18n.js')).createTranslator(JSON.parse(fs.readFileSync(path.join(at, 'lang', LANG + '.json'), 'utf8'))); } catch {} // a version from before there were languages
+}
+const say = (m) => console.log(T(m));
+const stop = (m) => { console.error('\n  ✗ ' + T(m) + '\n'); process.exit(1); };
 
 const major = Number(process.versions.node.split('.')[0]);
 if (major < 18) stop(`omniAI needs Node.js 18 or newer (you have ${process.versions.node}). Install the LTS version from https://nodejs.org and run this again.`);
@@ -102,7 +113,8 @@ function makeShortcuts() {
   const made = [];
   const launch = path.join(ROOT, 'launch.js');
   if (IS_WIN) {
-    const text = `@echo off\r\ntitle omniAI\r\necho Starting omniAI... Keep this window open while you use it; close it to quit.\r\n"${process.execPath}" "${launch}"\r\nif errorlevel 1 pause\r\n`;
+    const hello = T('Starting omniAI... Keep this window open while you use it; close it to quit.');
+    const text = `@echo off\r\n${/[^\x00-\x7f]/.test(hello) ? 'chcp 65001 >nul\r\n' : ''}title omniAI\r\necho ${hello}\r\n"${process.execPath}" "${launch}"\r\nif errorlevel 1 pause\r\n`;
     const places = [desktopDir(), process.env.OMNI_DESKTOP ? null : path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs')].filter(Boolean);
     // An older "omniAI" shortcut (made by hand for the .exe or a git copy) would look the same as the new one
     // but start an old version: move it aside (kept, not deleted) so only one omniAI is on the desktop.
@@ -137,9 +149,9 @@ async function addPrograms(version) {
   const missing = programs.list({ npm }).filter((p) => !p.installed);
   if (!set && missing.some((p) => p.id === 'ollama' && p.install) && process.stdin.isTTY) {
     const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
-    const a = await new Promise((ok) => { rl.on('close', () => ok('')); rl.question('\n  Also install Ollama? It is a free AI that runs on this computer, without an account (a big download, over 1 GB). [y/N] ', ok); });
+    const a = await new Promise((ok) => { rl.on('close', () => ok('')); rl.question('\n  ' + T('Also install Ollama? It is a free AI that runs on this computer, without an account (a big download, over 1 GB). [y/N]') + ' ', ok); });
     rl.close();
-    if (/^\s*y/i.test(a)) which = 'all';
+    if (/^\s*(?:y|s|是|好|要)/i.test(a)) which = 'all';
   }
   if (!missing.some((p) => which === 'all' || !p.big)) return say('  ✓ The programs omniAI works with are already here');
   say('\n  Now the programs omniAI works with, each from its own maker. Say Yes each time Windows asks.');
@@ -163,6 +175,7 @@ async function addPrograms(version) {
   }
   let version;
   try { version = await installZip(zip); } catch (e) { stop(`Install failed: ${e.message}. Your previous omniAI (if any) was not changed.`); }
+  learnLanguage(version);
   const cur = path.join(ROOT, 'current.txt');
   const before = fs.existsSync(cur) ? fs.readFileSync(cur, 'utf8').trim() : '';
   if (before && before !== version) fs.writeFileSync(path.join(ROOT, 'previous.txt'), before);

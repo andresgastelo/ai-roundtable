@@ -85,13 +85,50 @@
     const control = /\b(?:take|get|have|use) (?:over |full )?(?:control (?:of|over) )?(?:my|the) (?:computer|pc|laptop|browser|screen|mouse)\b|\bcontrol my (?:computer|pc|laptop|browser|screen)\b|\b(?:toma(?:r)? el )?control(?:a|ar)? (?:de )?mi (?:computadora|ordenador|pc|navegador|laptop)\b/i.test(t);
     const jobs = /\b(?:apply (?:for|to) (?:(?:\w+|the|some|these|those|\d+) ){0,4}(?:jobs?|positions?|roles?|internships?)|(?:look|search|hunt) for (?:(?:\w+) ){0,4}(?:jobs?|internships?)|find me (?:(?:\w+) ){0,4}(?:jobs?|internships?)|b[uú]sca(?:me)? (?:(?:\w+) ){0,3}(?:trabajos?|empleos?)|postula(?:me)? a )/i.test(t);
     const go = /^(?:(?:please|now|ok|hey),? )*(?:(?:can|could|would) you )?(?:please )?(?:go (?:on|to|onto|into)|open|log ?in ?to|visit|navigate to|entra (?:a|en)|ve a|abre)\b.{0,60}?\b(?:linkedin|indeed|glassdoor|facebook|instagram|twitter|amazon|ebay|craigslist|gmail|outlook|youtube|airbnb|booking|(?:https?:\/\/\S+)|(?:[\w-]+\.(?:com|org|net|io|co|pe|es|gov|edu|app|dev))|web ?site|website)\b.*?(?:\band\b|,|\by\b|\bto\b.+\bto\b)/i.test(t);
-    return control || jobs || go ? { kind: 'do', rules: /linkedin/i.test(t) } : null;
+    // 中文: 控制我的电脑… / 打开领英找工作 / 帮我投简历
+    const zh = !/^(?:怎么|如何|什么|为什么|谁|哪)|吗[？?]?$/.test(t) && (/(?:控制|操作|接管|使用)(?:一下)?我的(?:电脑|浏览器|屏幕|鼠标)/.test(t) || /^(?:请|麻烦|你|帮我|给我|去|现在|[，, ])*(?:找|搜索?|申请|投)(?:一?[些个份])?.{0,16}(?:工作|职位|岗位|简历|招聘)(?!流程|经验|计划)/.test(t)
+      || /^(?:请|麻烦|你|帮我|现在|[，, ])*(?:打开|去|登录|访问|进入|上).{0,30}?(?:linkedin|领英|boss ?直聘|智联|前程无忧|淘宝|京东|微博|知乎|网站|网页|https?:\/\/\S+|[\w-]+\.(?:com|cn|net|org|io)).*(?:然后|并|[，,]|帮我|找|搜|看|查|填|订|买)/i.test(t));
+    return control || jobs || go || zh ? { kind: 'do', rules: /linkedin|领英/i.test(t) } : null;
+  }
+  const heightOf = (t) => { const m = t.match(/(\d+(?:[.,]\d+)?) ?(mm|mil[ií]metros?|毫米|cm|cent[ií]metros?|厘米|公分|pulgadas?|英寸)/i); return m ? Math.round(parseFloat(m[1].replace(',', '.')) * (/^(?:mm|mil|毫)/i.test(m[2]) ? 1 : /^(?:cm|cent|厘|公)/i.test(m[2]) ? 10 : 25.4)) : 0; };
+  const made = (t, kind, prompt, w) => {
+    const p = prompt.replace(/\s+/g, ' ').replace(/^[\s,.:;，。：；-]+|[\s,，;；]+$/g, '').trim(), tall = /\b(?:tiktok|reels?|shorts|vertical|retrato|9:16)\b|竖|抖音|小红书/i.test(t);
+    if (kind === 'video') { const s = t.match(/(\d+) ?(?:s\b|seg|秒)/i); return { kind, prompt: p, seconds: s ? Number(s[1]) : 0, tall }; }
+    if (kind === 'picture') return { kind, prompt: w && p ? `${w} ${p}` : p, tall: tall || /p[oó]ster|afiche|海报/i.test(t), wide: /horizontal|panor[aá]mic|16:9|banner|横/i.test(t) };
+    const use = /impr(?:im|es)|\bstl\b|打印/i.test(t) ? 'print' : /\b(?:auto ?cad|cad|fusion|solidworks|sketchup)\b/i.test(t) ? 'cad' : 'game';
+    return { kind: '3d', prompt: p, use, heightMm: use === 'print' ? heightOf(t) : 0 };
+  };
+  // "Genera un video de una llama surfeando", "hazme un logo para…", "crea un modelo 3D de…"
+  function makeIntentEs(t) {
+    const m = t.match(/^(?:(?:hola|oye|ok|bueno|ahora|por favor)[,!]? )*(?:¿? ?(?:me )?(?:puedes|podr[ií]as|quiero que|necesito que) (?:me )?)?(?:haz(?:me)?|hacer(?:me)?|hagas|crea(?:me|r|rme)?|cr[eé]ame|crees|genera(?:me|r|rme)?|gen[eé]rame|generes|dibuja(?:me|r)?|dib[uú]jame|dibujes|dise[ñn]a(?:me|r)?|dis[eé][ñn]ame|modela(?:me|r)?|pinta(?:me|r)?|quiero|necesito|dame) (.*)$/i);
+    if (!m) return null;
+    const rest = m[1];
+    const n = rest.match(/^((?:(?:un|una|unos|unas|el|la|mi|este|esta|otro|otra|nuevo|nueva|peque[ñn]o|corto|bonito|bonita) )*)(?:(v[ií]deos?|clips?)|(im[aá]gen(?:es)?|fotos?|dibujos?|ilustraci[oó]n(?:es)?|logos?|logotipos?|p[oó]sters?|afiches?|stickers?|fondo de pantalla|retratos?)|((?:modelos?|figuras?|objetos?|piezas?|personajes?|llaveros?)(?: en)? 3 ?d|(?:modelo|figura|pieza)(?= para (?:imprimir|impresi[oó]n) ?(?:en )?3 ?d)|stl))(?=$|[\s,.:!?])(.*)$/i);
+    if (!n) return null;
+    const after = n[5].replace(/[¿?!.]+$/, ''), same = /\b(?:el|la|mi|este|esta)\b/i.test(n[1]);
+    if (same ? !/^ (?:de|del) /i.test(after) : !/^(?:$|[,.:]| (?:de|del|sobre|donde|con|que|en|para|como|mostrando|a|3d|corto|corta|vertical|horizontal|realista|animado)(?:\s|$|,))/i.test(after)) return null;
+    const p = after.replace(/\b(?:para|con|en) (?:imprimir(?: en 3 ?d)?|impresi[oó]n(?: en)? 3 ?d|meshy|blender|unreal|comfy ?ui)\b/gi, '').replace(/^ (?:de|del|sobre|donde|que muestre|mostrando) /i, '');
+    return n[2] ? made(t, 'video', p) : n[3] ? made(t, 'picture', p, /^(?:im[aá]|foto|dibujo)/i.test(n[3]) ? '' : n[3]) : made(t, '3d', p);
+  }
+  // "生成一个羊驼冲浪的视频", "画一只羊驼", "帮我做一个可以3D打印的羊驼模型"
+  function makeIntentZh(t) {
+    const m = t.match(/^(?:请|麻烦|你好|你|能不能|能|可以|帮我|帮忙|给我|我想要?|我要|我需要|现在|[，,！! ])*((?:给|为|替)[^，,。]{1,24}?)?(制作|生成|创建|创作|设计|绘制|做|画|弄|来)(?:一下|出)?(?:一?([个段张幅条部只匹座件位套])|一些|几[张个段])?\s*(.*)$/);
+    if (!m) return null;
+    const whom = m[1] || '', verb = m[2], rest = m[4].replace(/[。.!！?？]+$|吗[?？]?$/g, '');
+    const find = (noun) => { const r = rest.match(new RegExp(`^(.*?)(?:的|\\s)?(?:${noun})(?:$|[，,：:；;。\\s]\\s*(.*)$)`, 'i')); return r && !/(?:网站|网页|应用|程序|游戏|软件|app|播放器|编辑器|计划|列表|教程|脚本|文章)/i.test(r[1]) ? [r[1], r[2]].filter(Boolean).join('，') : null; };
+    let p = find('(?:可以?)?(?:用于?)?(?:3 ?[dD]|三维|立体)(?:打印)?(?:的)?(?:模型|手办|物体|角色|摆件|雕像)'); if (p == null && /3 ?[dD] ?打印/.test(rest)) { p = find('模型|手办|摆件|雕像|钥匙扣'); if (p != null) p = p.replace(/(?:可以?|能|用来|用于)?\s*3 ?[dD] ?打印的?/, ''); }
+    if (p != null) return made(t, '3d', p);
+    if ((p = find('视频|短片|短视频|动画片段')) != null) return made(t, 'video', p);
+    if ((p = find('图片|图像|照片|图|插画|插图|画')) != null && !/(?:流程|架构|结构|思维导|甘特|示意|数据|统计|饼|柱状|折线)$/.test(p)) return made(t, 'picture', p);
+    const w = rest.match(/(海报|壁纸|贴纸|标志|徽标|logo|头像)$/i); if (w) return made(t, 'picture', whom + rest);
+    if (verb === '画' && rest && !/(?:流程图|架构图|结构图|图表|导图|表格|表|甘特图|示意图|重点|界面|原型)$/.test(rest)) return made(t, 'picture', rest);
+    return null;
   }
   function makeIntent(text) {
     const t = String(text).replace(/\s+/g, ' ').trim();
     if (!t || t.length > 900 || /(^|\s)@[a-z]/i.test(t)) return null;
     const m = t.match(/^(?:(?:hey|hi|ok|okay|now|please|omni ?ai)[,!]? )*(?:(?:can|could|would|will) you (?:please )?|(?:i|we)(?: want| need|(?: would|'d|’d) like)(?: you)? to |let(?:'|’)?s )?(?:please )?(?:make|create|generate|build|design|model|sculpt|draw|paint|(?:i|we) (?:want|need)|give me)\b(.*)$/i);
-    if (!m) return null;
+    if (!m) return makeIntentEs(t) || makeIntentZh(t);
     const rest = m[1].trim();
     // "make the logo bigger", "make the video louder": a change to something that is already there, so that is for the AIs.
     const fresh = (m) => { const after = rest.slice(m[0].length).trim(); return /^(?:(?:me|us) )?(?:the|my|our|your|this|that|these|those)\b/i.test(rest) ? /^of\b/i.test(after) : /^(?:$|[^a-z]|(?:of|for|about|showing|where|that|which|with|using|in|on|from|as|like|called|named|saying|and|at)\b)/i.test(after); };
@@ -285,6 +322,7 @@ function chatTitle(text) {
   function reviewSaysReady(text) {
     let s = String(text || '').toLowerCase().replace(/[*_`#]/g, '');
     const none = /\bno (?:required|blocking|must-fix) (?:fix(?:es)?|issues?|changes?|problems?)\b|\b(?:required fix(?:es)?|blocking issues?) ?[:\-–—]? ?(?:\n\s*)?[-•]? ?none\b/g;
+    if (/不能(?:发布|合并)|(?:还|尚)?(?:没有?|未)准备好|必须(?:先)?修(?:复|改)|不(?:可以|应该?)(?:发布|合并)|\bno est[aá] list[oa]|\bno (?:publicar|fusionar)\b|\bhay que corregir|\bbloqueante|\bdebe(?:n)? corregirse/.test(s)) return false;
     const clean = none.test(s); s = s.replace(none, ' ');
     if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon['’]?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
     return clean || /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapproved?\b|\bship it\b/.test(s);

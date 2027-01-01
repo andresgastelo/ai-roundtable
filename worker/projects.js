@@ -111,7 +111,7 @@ async function cloneProject(spec) {
   spec = String(spec || '').trim();
   const short = spec.match(/^([\w.-]+)\/([\w.-]+)$/);
   const url = short ? `https://github.com/${short[1]}/${short[2]}` : spec;
-  if (!/^(https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+?(\.git)?\/?|git@[\w.-]+:[\w.-]+\/[\w.-]+?(\.git)?)$/.test(url)) throw new TaskError('Give owner/name (like andresgastelo/omniai-sandbox) or the project address.');
+  if (!/^(https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+?(\.git)?\/?|git@[\w.-]+:[\w.-]+\/[\w.-]+?(\.git)?)$/.test(url)) throw new TaskError('Give owner/name (like mrdoob/three.js) or the project address.');
   const name = slug(url.replace(/\/$/, '').split(/[/:]/).pop().replace(/\.git$/, ''));
   const base = cfg.projectsDir();
   fs.mkdirSync(base, { recursive: true });

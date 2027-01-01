@@ -5,6 +5,7 @@ const { aiStatus, reviewSaysReady } = require('./public/lib.js');
 const { readProblems } = require('./worker/selfcheck.js');
 const { SAFE_GIT, pushBigFiles } = require('./worker/gitsafe.js');
 const saver = require('./worker/saver.js');
+const i18n = require('./public/i18n.js');
 const programs = require('./worker/programs.js');
 const teach = require('./worker/teach.js');
 const { createOperator, OperatorError, PROMPT: OPERATE } = require('./worker/operator.js');
@@ -193,6 +194,11 @@ function addToPath(dirs) {
 {
   addToPath(programs.folders());
 }
+// The start window in this computer's language, when omniAI has it (the page has its own choice).
+const windowText = (() => {
+  const l = String(process.env.OMNI_LANG || Intl.DateTimeFormat().resolvedOptions().locale).slice(0, 2); if (!/^(?:es|zh)$/.test(l)) return (s) => s;
+  try { const t = i18n.createTranslator(JSON.parse(PACKAGED ? globalThis.OMNI_FILES[`lang/${l}.json`] : fs.readFileSync(path.join(__dirname, 'public', 'lang', `${l}.json`), 'utf8'))); return (s) => t.t(s) ?? s; } catch { return (s) => s; }
+})();
 // Installers add their folder to the saved Windows PATH, but a running program keeps the PATH it started with.
 // Re-read the saved PATH (yours and the computer's) so an app installed a minute ago is found without restarting omniAI.
 function refreshWinPath() {
@@ -473,7 +479,7 @@ function findUnreal() {
 function pickFolder(title) {
   return new Promise((resolve) => {
     let cmd, args;
-    const t = String(title).replace(/['"`$]/g, '');
+    const t = windowText(String(title)).replace(/['"`$]/g, '');
     if (IS_WIN) {
       cmd = 'powershell';
       args = ['-NoProfile', '-STA', '-Command', `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '${t}'; $f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; if ($d.ShowDialog($f) -eq 'OK') { $d.SelectedPath }`];
@@ -2244,6 +2250,12 @@ const server = http
             }))
         ));
       }
+      const extra = req.method === 'GET' && (req.url.match(/^\/(i18n\.js|lang\/(?:es|zh)\.json)$/) || [])[1];
+      if (extra) {
+        res.writeHead(200, { 'content-type': `${extra.endsWith('.js') ? 'text/javascript' : 'application/json'}; charset=utf-8` });
+        if (PACKAGED) return res.end(globalThis.OMNI_FILES[extra]);
+        return fs.createReadStream(path.join(__dirname, 'public', extra)).pipe(res);
+      }
       if (req.method === 'GET' && req.url === '/lib.js') {
         res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
         if (PACKAGED) return res.end(globalThis.OMNI_LIB);
@@ -2700,7 +2712,7 @@ function start(port, triesLeft = 10) {
       // (your chats are saved per address, so a second copy at another port would look empty).
       return fetch(`http://127.0.0.1:${port}/api/version`, { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((v) => {
         if (!v?.version) throw new Error('not omniAI');
-        console.log(`\n  omniAI ${v.version} is already running at http://localhost:${port}. Opening it.\n`);
+        console.log(windowText(`\n  omniAI ${v.version} is already running at http://localhost:${port}. Opening it.\n`));
         if (process.env.OPEN_BROWSER !== '0') openBrowser(`http://localhost:${port}`);
         setTimeout(() => process.exit(0), 1500);
       }).catch(() => start(port + 1, triesLeft - 1));
@@ -2726,11 +2738,11 @@ function start(port, triesLeft = 10) {
     // Durable runs: first end AIs that outlived a crash (or they would keep editing), then work left unsaved by a turn
     // that was running when omniAI closed becomes a checkpoint.
     endLeftovers(path.join(DATA_DIR(), 'running.json')).then((n) => { if (n) log('leftovers-ended', n); }).catch((e) => log('leftovers-failed', e.message)).then(() => proj.recoverAfterRestart()).then((ids) => { if (ids.length) log('recovered', ids.join(',')); }).catch((e) => log('recover-failed', e.message));
-    console.log(`\n  omniAI ${VERSION} is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);
+    console.log(windowText(`\n  omniAI ${VERSION} is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`));
     // Same words as Connect AIs (it asks each app whether you are signed in, which takes a few seconds).
     setupStatus().then((st) => {
-      for (const [id, p] of Object.entries(PROVIDERS)) console.log(`  ${p.label.padEnd(12)} ${aiStatus(id, st.ais[id]).text}`);
-      console.log('\n  To connect more AIs: Connect AIs in the app.\n');
+      for (const [id, p] of Object.entries(PROVIDERS)) console.log(`  ${p.label.padEnd(12)} ${windowText(aiStatus(id, st.ais[id]).text)}`);
+      console.log(windowText('\n  To connect more AIs: Connect AIs in the app.\n'));
     }).catch(() => {});
     if (process.env.OPEN_BROWSER !== '0') openBrowser(url);
   });

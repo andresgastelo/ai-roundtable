@@ -5,11 +5,12 @@ const { execFileSync } = require('child_process');
 fs.mkdirSync('dist', { recursive: true });
 const html = fs.readFileSync('public/index.html', 'utf8');
 const lib = fs.readFileSync('public/lib.js', 'utf8');
+const files = Object.fromEntries(['i18n.js', 'lang/es.json', 'lang/zh.json'].map((f) => [f, fs.readFileSync('public/' + f, 'utf8')]));
 // OMNI_BUILD_VERSION (tests only): build a program that reports another version, to test updating from it.
 const ver = process.env.OMNI_BUILD_VERSION ? `globalThis.OMNI_VERSION = ${JSON.stringify(process.env.OMNI_BUILD_VERSION)};\n` : '';
 // OMNI_BUILD_NOSTART (tests only): a program that answers --version but then never starts, to test the automatic rollback.
 const nostart = process.env.OMNI_BUILD_NOSTART ? "if (!process.argv.includes('--version')) process.exit(3);\n" : '';
-fs.writeFileSync('dist/entry.js', `${ver}${nostart}globalThis.OMNI_HTML = ${JSON.stringify(html)};\nglobalThis.OMNI_LIB = ${JSON.stringify(lib)};\nrequire('../server.js');\n`);
+fs.writeFileSync('dist/entry.js', `${ver}${nostart}globalThis.OMNI_HTML = ${JSON.stringify(html)};\nglobalThis.OMNI_LIB = ${JSON.stringify(lib)};\nglobalThis.OMNI_FILES = ${JSON.stringify(files)};\nrequire('../server.js');\n`);
 // Tested with Bun 1.5.0 (pinned in .github/workflows/build.yml).
 const targets = [
   ['bun-windows-x64', 'omniAI-windows.exe'],

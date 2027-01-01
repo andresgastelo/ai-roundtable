@@ -4,7 +4,7 @@
 
 **Your AI team in one chat.** Ask once and ChatGPT, Claude, Gemini, Antigravity, Muse and free local models (Ollama) all answer. They see each other's replies, discuss, correct each other, and can even build software together with your approval. **No API keys:** omniAI uses the AI accounts you already pay for, through each company's official app. Free and open source (GPL-3.0).
 
-[⬇ Download](https://github.com/andresgastelo/ai-roundtable/releases/latest) · [What it can do](FEATURES.md) · [Contribute](CONTRIBUTING.md) · [Discussions](https://github.com/andresgastelo/ai-roundtable/discussions)
+[Español](README.es.md) · [简体中文](README.zh.md) · [⬇ Download](https://github.com/andresgastelo/ai-roundtable/releases/latest) · [What it can do](FEATURES.md) · [Contribute](CONTRIBUTING.md) · [Discussions](https://github.com/andresgastelo/ai-roundtable/discussions)
 
 ### Who it's for
 - **Professionals and businesses:** get a second, third and fourth opinion at once on a contract, a plan, a spreadsheet or code, and one combined answer at the end.
@@ -25,7 +25,7 @@ omniAI is built by its users, and AI assistants are welcome contributors too. [R
 ### Roadmap
 - Browse GitHub issues and pull requests from the chat and turn them into tasks; merge and clean up from omniAI.
 - Signed Windows program and signed Mac app. SignPath Foundation declined free signing for now (the project needs more public visibility first); we'll apply again as omniAI grows. Until then the Node.js install is the official Windows path.
-- More AIs and local models; translations of the interface.
+- More AIs and local models; more languages (English, Spanish and Simplified Chinese are done).
 - Ideas welcome: [open a feature request](https://github.com/andresgastelo/ai-roundtable/issues/new?template=feature_request.yml).
 
 ## The problems with one AI, and what omniAI does about them
