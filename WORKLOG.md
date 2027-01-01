@@ -490,3 +490,12 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Found by the random-click test: `spawn` of a missing program (here the file manager) without an error handler ended the whole server. All such starts now go through `launch()` in server.js; files are sent through `sendFile()`; `surprise()` is the last safety net.
 - NOT verified: long work with real AI accounts (tested with stand-ins), and a real program taken apart by a real AI.
 - Tests: keepgoing-ui (4, new), server (+1), teach (more sentences). All 287 pass.
+
+## 2027-01-01 — v0.8.45: free AIs, several local AIs, this computer only, own builds (Claude, cloud session)
+- Asked by the owner: the document "Free AI Provider Expansion", phase 1; then "give option to build a local executable, and submit a GitHub report with the prompts and changes"; then "power per token".
+- The report is sent by default but the person reads it first and can switch it off: prompts can hold private things, GitHub is public, and the GPL lets people build without telling anyone.
+- Research with scientific papers is asked for and comes next (phase 4 of the document says not now).
+- Tried for real: Ollama 0.40.26 with two seats on one model, inside a network namespace without internet: three local AIs answered and discussed. OpenRouter's live list (490 models, 15 usable at $0) and its answer to a wrong key. A real program built with the downloaded Bun: it starts, and updates are off.
+- NOT verified: an answer from a real OpenRouter model (no key here), max_price 0 against a paid model, own builds on Windows and Mac, a real report on GitHub.
+- Found on the way: a local model showed as "unverified" for a moment after the start; "Running at…" vanished when the task bar was redrawn.
+- Tests: freeai (19, new), freeai-ui (5, new), ownbuild-ui (3, new).

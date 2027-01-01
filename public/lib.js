@@ -268,6 +268,7 @@ function chatTitle(text) {
       for (const id of round.order || Object.keys(round.replies)) {
         const text = round.replies[id];
         if (text) lines.push(`**${labels[id] || id}:**`, '', text, '');
+        else if (round.partial?.[id]) lines.push(`**${labels[id] || id} (incomplete answer):**`, '', round.partial[id], '');
       }
       if (round.make) for (const n of round.notes || []) lines.push(`_${n}_`, '');
     }

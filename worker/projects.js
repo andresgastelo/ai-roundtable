@@ -64,9 +64,9 @@ function aiEnv() {
     GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_SSH_COMMAND: 'false',
   };
 }
-async function git(dir, args, { who, timeoutMs = 120000, input = '' } = {}) {
+async function git(dir, args, { who, timeoutMs = 120000, input = '', env: more = {} } = {}) {
   const id = who ? ['-c', `user.name=${who.name}`, '-c', `user.email=${who.email}`] : [];
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+  const env = { ...process.env, ...more, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
   try {
     const r = await runSafe('git', [...SAFE_GIT, ...id, ...args], { cwd: dir, env, timeoutMs, input, label: 'git' });
     return { code: r.code, out: r.out, err: r.err };
@@ -233,6 +233,7 @@ function invalidate(t, why) {
   t.approval = null;
 }
 function setImplementer(id, pid) {
+  if (/^custom:/.test(String(pid || ''))) throw new TaskError('This AI can only talk and review. Choose another implementer.');
   if (pid && getTask(id).private && !isLocalAi(pid)) throw new TaskError('🔒 This task is local only: its code may only go to an AI on this computer (Ollama). Turn off "Local only" first.');
   return update(id, (t) => {
     if (t.implementer && t.implementer !== pid) {

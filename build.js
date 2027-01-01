@@ -10,7 +10,9 @@ const files = Object.fromEntries(['i18n.js', 'lang/es.json', 'lang/zh.json'].map
 const ver = process.env.OMNI_BUILD_VERSION ? `globalThis.OMNI_VERSION = ${JSON.stringify(process.env.OMNI_BUILD_VERSION)};\n` : '';
 // OMNI_BUILD_NOSTART (tests only): a program that answers --version but then never starts, to test the automatic rollback.
 const nostart = process.env.OMNI_BUILD_NOSTART ? "if (!process.argv.includes('--version')) process.exit(3);\n" : '';
-fs.writeFileSync('dist/entry.js', `${ver}${nostart}globalThis.OMNI_HTML = ${JSON.stringify(html)};\nglobalThis.OMNI_LIB = ${JSON.stringify(lib)};\nglobalThis.OMNI_FILES = ${JSON.stringify(files)};\nrequire('../server.js');\n`);
+// OMNI_BUILD_OWN (📦 in a task, worker/ownbuild.js): one program for this computer that knows it is someone's own build.
+const own = process.env.OMNI_BUILD_OWN ? `globalThis.OMNI_OWN_BUILD = ${JSON.stringify(process.env.OMNI_BUILD_OWN)};\n` : '';
+fs.writeFileSync('dist/entry.js', `${ver}${own}${nostart}globalThis.OMNI_HTML = ${JSON.stringify(html)};\nglobalThis.OMNI_LIB = ${JSON.stringify(lib)};\nglobalThis.OMNI_FILES = ${JSON.stringify(files)};\nrequire('../server.js');\n`);
 // Tested with Bun 1.5.0 (pinned in .github/workflows/build.yml).
 const targets = [
   ['bun-windows-x64', 'omniAI-windows.exe'],
@@ -22,7 +24,8 @@ const targets = [
 const only = (process.env.OMNI_BUILD_ONLY || '').split(',').filter(Boolean);
 const outDir = process.env.OMNI_BUILD_OUT || 'dist';
 fs.mkdirSync(outDir, { recursive: true });
-for (const [target, out] of targets.filter(([, o]) => !only.length || only.includes(o))) {
+if (own) execFileSync(process.execPath, ['build', '--compile', 'dist/entry.js', '--outfile', `${outDir}/omniAI-my-build${process.platform === 'win32' ? '.exe' : ''}`], { stdio: 'inherit' });
+else for (const [target, out] of targets.filter(([, o]) => !only.length || only.includes(o))) {
   console.log('Building', out);
   execFileSync(process.execPath, ['build', '--compile', `--target=${target}`, 'dist/entry.js', '--outfile', `${outDir}/${out}`], { stdio: 'inherit' });
 }

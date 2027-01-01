@@ -76,7 +76,7 @@ test('one sentence → team window → app, build error fixed by the AI → APK;
   const dir = path.join(home, 'p', 'counts-glasses-of-water'), read = (f) => fs.readFileSync(path.join(home, f), 'utf8');
   assert.ok(fs.existsSync(path.join(dir, 'counts-glasses-of-water.apk'))); assert.match(read('plan.prompt'), /this is an Android app/); assert.match(read('build.prompt'), /THIS IS AN ANDROID APP/);
   assert.match(read('fix.prompt'), /FAILED[^]*drawable\/nope/); assert.ok(!read('fix.prompt').includes(dir + '/app/src'), 'the error names files inside the project only'); assert.match(read('wrap.prompt'), /omniAI built the APK/);
-  await page.getByText('Put it on my phone').click(); await page.waitForTimeout(real ? 4000 : 500); assert.match(says.at(-1), /Tap Allow on the phone|No phone found/);
+  await page.getByText('Put it on my phone').click(); for (let i = 0; i < 100 && !says.length; i++) await page.waitForTimeout(100); if (real) await page.waitForTimeout(4000); assert.match(says.at(-1), /Tap Allow on the phone|No phone found/);
   // ▶ Play shows the app in the browser too.
   await page.click('#playBtn'); const frame = page.frameLocator('#playFrame'); await frame.getByText('0 glasses, module ok').waitFor(); await page.click('#playClose');
   await page.click('#apkBtn'); await page.waitForFunction(() => document.querySelectorAll('.projcard').length >= 3, null, { timeout: 200000 });

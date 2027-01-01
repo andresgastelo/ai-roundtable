@@ -147,7 +147,7 @@ test('every AI is told what omniAI is and what it may do this turn, plus the pin
   assert.match(p, new RegExp(`omniAI ${require('../package.json').version.replace(/\./g, '\\.')}`));
   assert.match(p, /📁 Projects/);
   assert.match(p, /plain chat: no files/);
-  assert.match(p, /say which omniAI feature would let you do it/);
+  assert.match(p, /name the omniAI feature/);
   assert.match(p, /PINNED BRIEF[^]*andresgastelo\/omniai-sandbox/);
   assert.match(systemPrompt('gemini', [], '', { turn: 'task' }), /Projects task/);
   assert.doesNotMatch(systemPrompt('gemini', [], ''), /PINNED BRIEF/);

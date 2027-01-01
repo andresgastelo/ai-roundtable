@@ -2,6 +2,20 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.45 — 2027-01-01
+**Free AI models, several local AIs, chats that stay on your computer, and your own build of omniAI.**
+- **🆓 Free online models.** 🔌 Connect AIs › ＋ Free online model: with a free OpenRouter account and its key you can add models from many companies, as many as you like, each with its own name, model and part in the team. The list and the prices are live. "Free models only" is on: before its messages omniAI checks that the model is listed at $0. If that changes, or can't be checked, this AI pauses, sends nothing, and the others go on. It never switches to another model.
+  - omniAI also asks OpenRouter to refuse anything that costs money. It can't promise zero cost: prices and your account's own settings belong to OpenRouter.
+- **＋ Other service:** a company's own AI server, or a program on your computer such as LM Studio, when it speaks the OpenAI-compatible chat language. No key needed for a program on your computer.
+- **🧪 Test connection** sends one tiny made-up sentence and says only what it really saw.
+- **💻 Several local AIs (Ollama),** also with the same model: a skeptic and a dreamer, for example. They answer one after another, to save memory. Each shows whether it is shown to run on this computer, runs online, or can't be verified.
+- **🔒 This computer only** (top of the chat): only AIs shown to run here take part, and it works without internet. Turning it off later asks before the chat goes to an online AI.
+- **Asked first:** before project code, or a review that quotes it, goes to a new service, omniAI shows where it goes and waits for your OK.
+- **Text appears while it is written** for these AIs and Ollama. An answer that breaks off is marked incomplete, and the other AIs don't build on it. Their private thinking stays out of the chat.
+- **📦 Build my own program.** Change omniAI with 🧬 Improve omniAI, then turn your version into a program for your computer. It has its own chats and never touches the omniAI you use. A report with your changes and prompts goes to omniAI's GitHub: you read it first, can edit it, or switch it off. Names, email addresses, folders and keys omniAI knows are taken out. Reports show up under 🧬 Improve omniAI, where the AI team judges whether everyone should get the idea.
+- **Less overhead per message:** the fixed instructions each AI gets with every message are about half as long.
+- **Fixed:** "Running at localhost…" no longer disappears from ▶ Try this version.
+
 ## 0.8.44 — 2027-01-01
 **"Continue development of X": your AIs keep building, step after step.**
 - **🔁 Keep going.** Type "continue development of <project>", or "keep going for 10 steps" in a task, or press 🔁 Keep going. One AI chooses the next useful step, builds it, tests it, and goes on: 5, 15 or up to 50 steps.

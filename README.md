@@ -140,6 +140,8 @@ If an AI has an API key, omniAI uses the key. To force a choice, set `CLAUDE_MOD
 - **🔁 Long work:** "continue development of X" lets one AI build step after step while the others check it. Nothing is pushed without you.
 - **🔍 Take things apart:** attach a file and type "reverse engineer this".
 - **📱 Android apps:** "make an android app that…" ends in an APK file for your phone. omniAI downloads the free tools it needs.
+- **🆓 Free and own AIs:** add free online models with your own free OpenRouter key, a company's own AI server, or several local AIs (Ollama), each with its own part in the team. "Free models only" checks the price before messages. **🔒 This computer only** keeps a chat on your computer and works without internet.
+- **📦 Build my own program:** change omniAI with 🧬 Improve omniAI and turn your version into your own program. You can send a report of it to omniAI's GitHub, after reading it.
 - **⚡ Save tokens:** one switch that makes your plan limits last longer in long chats and brings answers sooner. Code and files are never shortened.
 - **🧰 Shared tools (MCP):** add a tool once in Connect AIs, and Claude, ChatGPT / Codex and Gemini (when it builds) can use it. You choose whether for chat, building or read-only in reviews. Its keys stay on your computer.
 - **🧬 Improve omniAI:** omniAI lists problems it noticed in its own log, and your AIs can fix them or find the next improvement: plan, build, test and review, hands-off if you like. Only you push.

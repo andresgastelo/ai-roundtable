@@ -6,6 +6,8 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 ## 1. Connecting AIs (🔌 Connect AIs)
 - 1.1 Uses your own accounts through each company's official app. No API keys needed (keys are optional).
 - 1.2 ChatGPT (Codex app), Claude (Claude Code: needs a paid Claude plan), Gemini, Antigravity (Google), Muse (Meta: needs a Meta Model API plan), Ollama (free, runs on your PC).
+- 1.2b 🆓 Own AIs (v0.8.45): worker/seats.js (who: `custom:<slug>`, `ollama:<slug>`, keys in my-ais.json, OKs in my-oks.json), worker/compat.js (the OpenAI-compatible connection: streaming, stop, no redirects to other addresses, no automatic retries), worker/pricing.js (what counts as $0, live list, 10 minutes). Chat and read-only review; `custom:` never implements.
+- 1.2c 🔒 This computer only per chat; `clearToSend` in server.js is the one gate before anything goes out: it answers 412 {ask} when project code or a so-far-local chat would go to a new place. Ollama seats share one line (OMNI_OLLAMA_PARALLEL changes that).
 - 1.3 Each card shows: Not installed / Needs sign-in / ✓ Connected / ✓ Runs through Antigravity (Gemini on personal Google accounts). Buttons: Install, Sign in, Sign out.
 - 1.4 Apps installed while omniAI is open are found without restarting (Windows PATH re-read).
 - 1.5 Several accounts of the same AI (e.g. "Claude (Brother)"), each signed in separately.
@@ -52,6 +54,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 4.3p 🍴 Change an open-source project from the chat (v0.8.42): `openIntent` in lib.js, worker/opensource.js (GitHub search, licence), a Projects task for the AI you pick, your own GitHub copy (fork) on your click before Push.
 - 4.3m 📚 Courses on request (v0.8.39): no button; worker/teach.js recognises the wish, one AI teaches, the others check. A question about a job ends with the offer of a course, "yes" starts it (v0.8.43).
 - 4.3r 🔁 Keep going (v0.8.44): `keepGoing` in index.html, up to 50 steps on a Projects task, notes in PROGRESS.md, takeover at a usage limit, reviews every 3 steps, never pushes. `goOnIntent`, `openIntent` with `go`, `buildIntent` (team window), `reverseIntent` (REVERSE guide in server.js) in lib.js.
+- 4.3s 📦 Build my own program (v0.8.45): worker/ownbuild.js + `OMNI_BUILD_OWN` in build.js. Bun 1.5.0 comes from npm without install scripts. The program knows it is an own build (`OMNI_OWN_BUILD`): port 3200, ~/.omniAI-my-build, no updates. The report is one GitHub issue per task ("🧪 Build report: …"), sent with the person's own gh sign-in, only as they read it; without sign-in a prefilled link.
 - 4.3q 📱 Android apps (v0.8.43): `androidIntent` in lib.js, "It should run: on an Android phone" in the team window, worker/android.js (tools, starter project, build, phone), 📱 APK button.
 - 4.3l 🚀 omniAI releases its own updates (v0.8.39): owner only, opt-in, worker/release.js; 📝 homework after each improvement.
 - 4.3k 🖥 Do it for me (v0.8.39): one AI in a visible browser with its own profile; you allow every step that sends. Websites only; desktop programs: not yet.
