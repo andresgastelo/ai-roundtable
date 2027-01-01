@@ -523,7 +523,25 @@ const TOOLS = {
   },
 };
 const comfy = createComfy({ url: () => process.env.COMFYUI_URL || '', dir: path.join(DATA_DIR(), 'video-workflows') });
-const maker = createMaker({ comfy, meshy: () => TOOLS.meshy.find(), file: path.join(DATA_DIR(), 'makes.json'), log, pollMs: Number(process.env.OMNI_MAKE_POLL) || undefined });
+// A picture with the image tool built into the Codex app (your ChatGPT plan, no API key). Codex saves it under its own
+// home folder, in a folder named after the run's thread id, which it prints first: so it can only be this run's picture.
+async function drawWithCodex(pid, { prompt, shape, image, turnId }) {
+  const who = participant(pid), temp = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-draw-'));
+  try {
+    const reply = path.join(temp, 'reply.txt'), args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-C', temp, '--json', '-o', reply];
+    if (image) args.push('-i', image);
+    args.push('-');
+    const out = await run(CLI.chatgpt(), args, `Make one picture with your built-in image generation tool (image_gen). Call it exactly once. Do not run commands, write code or use an API. ${image ? 'Use the attached picture as the starting point. ' : ''}If you don't have that tool, say so in one sentence and stop.\nShape: ${shape}.\nThe picture: ${prompt}`, temp, { timeoutMs: 10 * 60000, extraEnv: who.env, turnId });
+    const thread = /"type":\s*"thread\.started"[^\n]*?"thread_id":\s*"([\w-]+)"/.exec(out)?.[1] || '';
+    const dir = path.join(who.env.CODEX_HOME || process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images', thread);
+    const pics = thread && fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.(png|gif|jpe?g|webp)$/i.test(f)).map((f) => path.join(dir, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs) : [];
+    noteUsage(pid, { reply: '' });
+    return { file: pics[0] || '', said: fs.existsSync(reply) ? fs.readFileSync(reply, 'utf8').trim() : '' };
+  } finally { removeQuietly(temp); }
+}
+const drawers = () => ['chatgpt', ...loadAccounts().filter((a) => a.provider === 'chatgpt').map((a) => a.id)].filter(() => onPath(CLI.chatgpt()))
+  .map((id) => ({ id: `ai:${id}`, label: `${labelOf(id)} (your plan, no API key)`, kind: 'picture', ready: true, missing: [] }));
+const maker = createMaker({ draw: drawWithCodex, stopDraw: stopTurn, comfy, meshy: () => TOOLS.meshy.find(), file: path.join(DATA_DIR(), 'makes.json'), log, pollMs: Number(process.env.OMNI_MAKE_POLL) || undefined });
 // The picture to work from, if one is attached (Meshy takes JPEG, PNG and WebP).
 function makeImage(files) {
   const f = readFiles(files)[0];
@@ -2259,7 +2277,7 @@ const server = http
         res.writeHead(rg ? 206 : 200, { 'accept-ranges': 'bytes', ...(rg ? { 'content-range': `bytes ${from}-${to}/${size}` } : {}), 'content-type': type || 'application/octet-stream', 'content-length': size ? to - from + 1 : 0, 'x-content-type-options': 'nosniff', 'content-disposition': `${type ? 'inline' : 'attachment'}; filename="${path.basename(p).replace(/[^\w.-]/g, '_')}"` });
         return size ? fs.createReadStream(p, { start: from, end: to }).pipe(res) : res.end();
       }
-      if (req.method === 'GET' && req.url === '/api/make/video') return send(res, 200, await comfy.status());
+      if (req.method === 'GET' && req.url === '/api/make/video') { const st = await comfy.status(); return send(res, 200, { ...st, recipes: [...drawers(), ...st.recipes] }); }
       if (req.method === 'GET' && req.url.startsWith('/api/make?')) {
         const j = maker.get(new URL(req.url, 'http://x').searchParams.get('id') || '');
         return j ? send(res, 200, j) : send(res, 404, { error: 'omniAI no longer knows this one. Its files are still in the chat’s folder.' });
@@ -2277,9 +2295,14 @@ const server = http
           if (what === 'comfy') { if (process.env.OPEN_BROWSER !== '0') openBrowser('https://www.comfy.org/download'); return send(res, 200, { opened: true }); }
           if (what === 'workflow') { try { return send(res, 200, { id: comfy.addWorkflow(b.name, b.text) }); } catch (e) { throw new MakeError(e.message); } }
           if (what === 'stop') return send(res, 200, maker.view(await maker.stop(b.id)));
-          if (what === 'start' && b.kind === 'video') {
+          if (what === 'start' && ['video', 'picture'].includes(b.kind)) {
             const work = checkWorkdir(b.workdir);
-            return send(res, 200, maker.view(await maker.startVideo({ prompt: b.prompt, recipe: b.recipe, size: b.size, seconds: b.seconds, image: makeImage(b.files), chatId: String(b.chatId || ''), baseDir: work ? path.join(work, 'assets', 'videos') : chatFolder(b.chatId) })));
+            if (String(b.recipe).startsWith('ai:')) {
+              const d = b.kind === 'picture' && drawers().find((x) => x.id === b.recipe);
+              if (!d) throw new MakeError('Connect ChatGPT in 🔌 Connect AIs first.');
+              return send(res, 200, maker.view(maker.startDraw({ prompt: b.prompt, recipe: d.id, by: labelOf(d.id.slice(3)), size: b.size, image: makeImage(b.files), chatId: String(b.chatId || ''), baseDir: work ? path.join(work, 'assets', 'pictures') : chatFolder(b.chatId) })));
+            }
+            return send(res, 200, maker.view(await maker.startVideo({ kind: b.kind, prompt: b.prompt, recipe: b.recipe, size: b.size, seconds: b.seconds, image: makeImage(b.files), chatId: String(b.chatId || ''), baseDir: work ? path.join(work, 'assets', b.kind === 'video' ? 'videos' : 'pictures') : chatFolder(b.chatId) })));
           }
           if (what === 'start') {
             const work = checkWorkdir(b.workdir); // Work mode: into your project; otherwise this chat's own folder

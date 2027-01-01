@@ -2,7 +2,7 @@
 const http = require('http'), fs = require('fs'), path = require('path');
 function startComfy(port = 0) {
   const state = { mode: '', prompts: [], stopped: [], uploads: 0, looks: 0, models: true };
-  const files = { diffusion_models: ['sub\\wan2.2_ti2v_5B_fp16.safetensors'], text_encoders: ['umt5_xxl_fp8_e4m3fn_scaled.safetensors'], vae: ['wan2.2_vae.safetensors'] };
+  const files = { diffusion_models: ['sub\\wan2.2_ti2v_5B_fp16.safetensors', 'z_image_turbo_bf16.safetensors'], text_encoders: ['qwen_3_4b.safetensors', 'umt5_xxl_fp8_e4m3fn_scaled.safetensors'], vae: ['wan2.2_vae.safetensors', 'ae.safetensors'] };
   const server = http.createServer((q, r) => {
     const body = []; q.on('data', (d) => body.push(d)).on('end', () => {
       const u = new URL(q.url, 'http://x'), p = u.pathname.replace(/^\/api/, ''), json = (o, c = 200) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
@@ -17,7 +17,7 @@ function startComfy(port = 0) {
         if (state.stopped.includes(id)) return json({ [id]: { status: { status_str: 'error', messages: [['execution_interrupted', {}]] }, outputs: {} } });
         if (state.mode === 'oom') return json({ [id]: { status: { status_str: 'error', messages: [['execution_error', { exception_message: 'Allocation on device 0 would exceed allowed memory. (out of memory)' }]] }, outputs: {} } });
         if (state.mode === 'hold' || state.looks < 3) return json({});
-        return json({ [id]: { status: { status_str: 'success', completed: true }, outputs: { 58: { images: [{ filename: 'video_00001_.webm', subfolder: 'omniAI', type: 'output' }], animated: [true] } } } });
+        return json({ [id]: { status: { status_str: 'success', completed: true }, outputs: { 58: { images: [{ filename: state.picture ? 'picture_00001_.png' : 'video_00001_.webm', subfolder: 'omniAI', type: 'output' }], animated: [true] } } } });
       }
       if (p === '/queue' && q.method === 'GET') return json({ queue_running: id && state.mode !== 'forgot' ? [[1, id]] : [], queue_pending: [] });
       if (p === '/interrupt') { state.stopped.push(JSON.parse(Buffer.concat(body)).prompt_id); return json({}); }

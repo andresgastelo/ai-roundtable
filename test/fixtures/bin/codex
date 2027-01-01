@@ -6,6 +6,14 @@ if [ "$1" = "login" ]; then echo "Not logged in"; exit 1; fi
 if [ -f "$HOME/limit" ]; then cat "$HOME/limit" >&2; exit 1; fi
 in=$(cat); sandbox=""; dir=""; while [ "$1" ]; do [ "$1" = "-o" ] && f=$2; [ "$1" = "-s" ] && sandbox=$2; [ "$1" = "-C" ] && dir=$2; shift; done
 printf '%s' "$in" > "$HOME/codex.prompt"
+# A picture: the real one saves it in its own home folder, under the thread id it prints first. $HOME/draw = no | slow
+case "$in" in *image_gen*) t="0199-test-$$"
+  echo '{"type":"thread.started","thread_id":"'$t'"}'; mode=$(cat "$HOME/draw" 2>/dev/null)
+  [ "$mode" = slow ] && exec sleep 60
+  if [ "$mode" = no ]; then echo "I do not have that tool." > "$f"; exit 0; fi
+  d="${CODEX_HOME:-$HOME/.codex}/generated_images"; mkdir -p "$d/$t" "$d/another-chat"; echo old > "$d/another-chat/other.png"
+  echo 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' | base64 -d > "$d/$t/call_1.png"; echo "Done." > "$f"; exit 0;;
+esac
 # "EDIT:name:text" in the request: write that file, like a real implementer would (only with a writable sandbox).
 edit=$(printf '%s' "$in" | grep -o 'EDIT:[A-Za-z0-9._-]*:[A-Za-z0-9 ._-]*' | head -1)
 if [ -n "$edit" ] && [ "$sandbox" = "workspace-write" ] && [ -n "$dir" ]; then name=$(echo "$edit" | cut -d: -f2); text=$(echo "$edit" | cut -d: -f3); printf '%s\n' "$text" > "$dir/$name"; fi

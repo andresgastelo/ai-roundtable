@@ -88,13 +88,38 @@ test('a picture to start from goes to image-to-3d', async () => {
   assert.strictEqual(s.paid()[0][0], 'image-to-3d'); assert.match(s.paid()[0][2], /^--image-url=.*reference\.png$/); assert.match(j.notes.join(), /not exact/);
 });
 
+test('🖼 a picture by your ChatGPT account: saved, or a plain reason; Stop stays stopped; closing omniAI is said', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-draw-')), file = path.join(home, 'makes.json'), src = path.join(home, 'x.PNG'); fs.writeFileSync(src, 'pic');
+  let act, stopped = '', saw; const opts = { meshy: () => null, file, draw: (who, q) => { saw = [who, q]; return act(q); }, stopDraw: (t) => { stopped = t; } }, m = createMaker(opts);
+  const end = async (id) => { for (let i = 0; i < 200 && m.get(id).status === 'making'; i++) await new Promise((r) => setTimeout(r, 10)); return m.get(id); };
+  const go = (x) => m.startDraw({ prompt: 'a "logo"', recipe: 'ai:chatgpt:brother', by: 'ChatGPT (Brother)', size: 'tall', baseDir: home, ...x });
+  act = async () => ({ file: src, said: '' }); let j = await end(go({ image: { ext: 'png', buf: Buffer.from('ref') } }).id);
+  assert.strictEqual(j.status, 'done', j.error); assert.strictEqual(j.preview, 'result.png'); assert.strictEqual(saw[0], 'chatgpt:brother'); assert.match(saw[1].shape, /9:16/); assert.match(saw[1].image, /reference\.png$/); assert.strictEqual(saw[1].turnId, j.id);
+  act = async () => ({ file: '', said: 'I do not have that tool.' }); j = await end(go().id); assert.strictEqual(j.status, 'failed'); assert.match(j.error, /free ChatGPT plan can't.*do not have that tool/);
+  let kill; act = () => new Promise((_, no) => { kill = no; }); j = go(); await m.stop(j.id); kill(new Error('codex ended with code 143')); await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(m.get(j.id).error, 'Stopped by you.'); assert.strictEqual(stopped, j.id);
+  j = go(); const m2 = createMaker(opts); m2.resume(); await new Promise((r) => setTimeout(r, 30)); assert.match(m2.get(j.id).error, /closed before the picture/);
+  assert.throws(() => go({ prompt: ' ' }), /what should be in the picture/);
+});
+
+test('what you type: pictures are recognised, apps and questions about pictures are not', () => {
+  const p = (t) => makeIntent(t);
+  assert.deepStrictEqual([p('draw me a picture of a llama surfing').kind, p('draw me a picture of a llama surfing').prompt], ['picture', 'a llama surfing']);
+  assert.match(p('create a logo for a coffee shop called Alpaca').prompt, /^logo for a coffee shop called Alpaca$/); assert.strictEqual(p('generate an image').prompt, '');
+  assert.strictEqual(p('make a wide banner image of a beach').wide, true); assert.strictEqual(p('make a vertical photo of a cat').tall, true);
+  for (const t of ['make the picture of a cat', 'I need a poster for my band', 'give me a picture: a red car', 'make a sticker that says hello', 'Create an image!']) assert.strictEqual(p(t)?.kind, 'picture', t);
+  assert.strictEqual(p('make a 3D model from this picture').kind, '3d'); assert.strictEqual(p('generate a video of a painting').kind, 'video');
+  for (const t of ['make an image viewer app', 'make a picture gallery website', 'build a photo editor', 'draw a conclusion from this', 'what is in this picture?', 'make a list of logos', 'write a description of the image', 'build an app with images', 'make a website with pictures of cats', 'create an image upload page', '@claude draw a picture of a cat', 'we need a plan for the logo', 'paint the button blue', 'make the logo bigger', 'make the picture smaller', 'I need the image to load faster', 'make the images responsive', 'make images smaller', 'make the video louder', 'make my video shorter', 'make the 3D model rotate faster', 'make the button image for the menu bigger'])
+    assert.strictEqual(makeIntent(t), null, t);
+});
+
 test('what you type: requests to make a model are recognised, everything else goes to the AIs', () => {
   const yes = { 'I want to make an asset with Meshy': ['', 'game'], 'make me a 3D model of a llama for 3D printing, 12 cm tall': ['a llama, 12 cm tall', 'print', 120],
     'Can you create a low-poly tree asset for my game?': [/low-poly tree/, 'game'], 'Generate an STL of a phone stand 80mm': [/phone stand/, 'print', 80], 'Make a 3D asset for AutoCAD: an office chair': ['an office chair', 'cad'],
     'make a medieval sword with meshy': ['medieval sword', 'game'], 'I need a 3d printed dragon': ['dragon', 'print'], 'make a game asset: wooden barrel': ['wooden barrel', 'game'] };
   for (const [t, [p, use, mm = 0]] of Object.entries(yes)) { const m = makeIntent(t); assert.ok(m, t); if (p instanceof RegExp) assert.match(m.prompt, p); else assert.strictEqual(m.prompt, p, t); assert.strictEqual(m.use, use, t); assert.strictEqual(m.heightMm, mm, t); }
   for (const t of ['how do I make a 3D model?', 'make a 3D model viewer app', 'make a game asset pipeline', 'build a to-do app', '@claude make a 3d model of a cat', 'make a video game with a llama', 'Make a list of 3D models I need', 'make a website for my 3d printing business',
-    'Make a browser game where a llama dodges falling rocks', 'is this 3D model good?', 'make a plan for 3D printing', 'design a logo', 'make an app that sells 3D models', '']) assert.strictEqual(makeIntent(t), null, t);
+    'Make a browser game where a llama dodges falling rocks', 'is this 3D model good?', 'make a plan for 3D printing', 'make an app that sells 3D models', '']) assert.strictEqual(makeIntent(t), null, t);
 });
 
 test('grades: reads each score and better description, ignores the ones without a score', () => {

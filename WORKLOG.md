@@ -388,3 +388,10 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Chosen: Wan 2.2 5B built in; LTX, HunyuanVideo and others through the person's own exported ComfyUI workflow; Veo, Kling, Runway, Seedance only as links (no account-based way in was found without a paid API). Sora left out: reported shut down in 2026.
 - Verified: real ComfyUI 0.50.0 on CPU accepted the Wan steps (text and picture start) and made, listed and returned a real mp4 from a small workflow. NOT verified: a real Wan video (model files and a graphics card are not available here), how long it takes, the site links, port 8000.
 - Tests: comfy.test.js (7), make-ui.test.js (+2).
+
+## 2027-01-01 — v0.8.32: make a picture from the chat (Claude, cloud session)
+- Asked: make assets from the chat and have the AIs grade them. Pictures complete 3D (v0.8.30) and video (v0.8.31), and feed both.
+- How: Codex's built-in image_gen tool (read in the openai/codex source: on by default, not on the free plan, saved under generated_images/<thread id>). ComfyUI: Z-Image Turbo.
+- Found by the new tests: "make the logo bigger" opened the Make window; the same flaw was live for videos and 3D models in v0.8.30 and v0.8.31. Fixed for all three.
+- Verified: the real ComfyUI 0.50 accepted the Z-Image steps, and a small picture workflow made a real PNG. NOT verified: a real ChatGPT sign-in making a picture, the real Z-Image model, Antigravity pictures (left out).
+- Tests: maker (+2), comfy (+1), make-ui (+2). All 199 pass (34 + 17 + 9 + 139, run in four groups).

@@ -1,4 +1,5 @@
-// 🎨 Make: 3D models made from the chat with your own Meshy account, and 🎬 free videos made on this computer (comfy.js).
+// 🎨 Make: 3D models made from the chat with your own Meshy account, and 🎬 videos and 🖼 pictures: free on this computer
+// (comfy.js), or pictures with the image tool inside the person's own ChatGPT account (draw).
 // - Nothing is paid for without your click: the page shows the estimate first and sends back the most it may cost.
 // - Never paid twice: every job has its own id in Meshy's journal, and the task's id is saved before anything else.
 //   A lost connection, a timeout or closing omniAI only means looking again at the same task.
@@ -42,7 +43,8 @@ function objToStl(text) {
 }
 
 // opts: meshy() -> command or null; file: makes.json; log; pollMs
-function createMaker({ meshy, comfy, file, log = () => {}, pollMs = 6000 }) {
+// draw(who, { prompt, image, turnId }) -> { file, said }: a picture made by an AI account; stopDraw(turnId) ends it.
+function createMaker({ meshy, comfy, draw, stopDraw = () => false, file, log = () => {}, pollMs = 6000 }) {
   const valid = (v) => v && typeof v === 'object' && !Array.isArray(v);
   const all = () => readJson(file, {}, { ok: valid, log });
   const get = (id) => (ID.test(id) ? all()[id] || null : null);
@@ -103,22 +105,52 @@ function createMaker({ meshy, comfy, file, log = () => {}, pollMs = 6000 }) {
     return get(id);
   }
 
-  // o: { prompt, recipe, size, seconds, image, baseDir, chatId }. Free: it runs on this computer.
+  // A picture by an AI's own image tool: { prompt, recipe: 'ai:chatgpt', by, size, image, baseDir, chatId }
+  function startDraw(o) {
+    const prompt = clean(o.prompt, 2000);
+    if (!prompt) throw new MakeError('Say what should be in the picture.');
+    const id = 'mk-' + crypto.randomBytes(8).toString('hex'), dir = path.join(o.baseDir, `picture-${slug(prompt)}-${id.slice(3, 9)}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const image = o.image ? path.join(dir, `reference.${o.image.ext}`) : '';
+    if (image) fs.writeFileSync(image, o.image.buf);
+    save(id, { id, kind: 'picture', chatId: o.chatId, prompt, recipe: o.recipe, by: o.by, size: ['wide', 'tall'].includes(o.size) ? o.size : 'square', image, dir, status: 'making', progress: 0, created: Date.now() });
+    log('make-start', id, 'picture');
+    runDraw(id);
+    return get(id);
+  }
+  async function runDraw(id) {
+    active.add(id);
+    try {
+      const job = get(id), shape = { square: 'square', wide: 'wide (landscape, 16:9)', tall: 'tall (portrait, 9:16)' }[job.size];
+      const r = await draw(job.recipe.slice(3), { prompt: job.prompt, shape, image: job.image, turnId: id });
+      if (get(id).status === 'failed') return; // stopped by you
+      if (!r.file) return fail(id, `${job.by} made no picture. A free ChatGPT plan can't make pictures this way (it needs Plus or higher), and a plan can run out for a while. ComfyUI can make it free on your own computer.${r.said ? ` It said: “${clean(r.said, 250)}”` : ''}`);
+      fs.copyFileSync(r.file, path.join(job.dir, `result${path.extname(r.file).toLowerCase()}`));
+      saved(id);
+    } catch (e) { fail(id, e.message); } finally { active.delete(id); }
+  }
+  function saved(id) {
+    const files = listFiles(get(id).dir);
+    save(id, { status: 'done', files, preview: files.find((f) => /^result/.test(f.name))?.name || '', facts: {}, notes: [], error: '', finished: Date.now() });
+    log('make-done', id);
+  }
+  // o: { kind, prompt, recipe, size, seconds, image, baseDir, chatId }. Free: it runs on this computer.
   async function startVideo(o) {
-    const prompt = clean(o.prompt, 2000), recipe = String(o.recipe || '').slice(0, 60);
-    if (!prompt) throw new MakeError('Say what should happen in the video.');
+    const prompt = clean(o.prompt, 2000), recipe = String(o.recipe || '').slice(0, 60), kind = o.kind === 'picture' ? 'picture' : 'video';
+    if (!prompt) throw new MakeError(kind === 'picture' ? 'Say what should be in the picture.' : 'Say what should happen in the video.');
     const st = await comfy.status();
     if (!st.running) throw new MakeError('ComfyUI is not open. Open it, then try again.');
     const r = st.recipes.find((x) => x.id === recipe);
-    if (!r) throw new MakeError('Pick what makes the video.');
+    if (!r || ![kind, 'any'].includes(r.kind)) throw new MakeError('Pick what makes it.');
+    if (o.image && r.id === 'z-image') throw new MakeError('Z-Image makes pictures from words only. Take the picture out, or pick ChatGPT.');
     if (!r.ready) throw new MakeError(`ComfyUI is missing: ${r.missing.join(', ')}.`);
-    const id = 'mk-' + crypto.randomBytes(8).toString('hex'), dir = path.join(o.baseDir, `video-${slug(prompt)}-${id.slice(3, 9)}`);
-    const job = { id, kind: 'video', chatId: o.chatId, prompt, recipe, by: r.label, size: String(o.size || 'wide').slice(0, 20), seconds: [2, 3, 5].includes(Number(o.seconds)) ? Number(o.seconds) : 3, dir, comfyId: crypto.randomUUID(), status: 'sending', progress: 0, created: Date.now() };
+    const id = 'mk-' + crypto.randomBytes(8).toString('hex'), dir = path.join(o.baseDir, `${kind}-${slug(prompt)}-${id.slice(3, 9)}`);
+    const job = { id, kind, chatId: o.chatId, prompt, recipe, by: r.label, size: String(o.size || 'wide').slice(0, 20), seconds: [2, 3, 5].includes(Number(o.seconds)) ? Number(o.seconds) : 3, dir, comfyId: crypto.randomUUID(), status: 'sending', progress: 0, created: Date.now() };
     fs.mkdirSync(dir, { recursive: true });
     if (o.image) fs.writeFileSync(path.join(dir, `reference.${o.image.ext}`), o.image.buf);
     save(id, job);
     try { save(id, { comfyId: await comfy.queue(st.base, job.comfyId, { recipe, prompt, size: job.size, seconds: job.seconds, image: o.image }), status: 'making' }); } catch (e) { fail(id, e.message); return get(id); }
-    log('make-start', id, 'video');
+    log('make-start', id, kind);
     run(id);
     return get(id);
   }
@@ -130,7 +162,7 @@ function createMaker({ meshy, comfy, file, log = () => {}, pollMs = 6000 }) {
         if (get(id).status === 'failed') return; // stopped by you
         const c = await comfy.find(), l = c && await comfy.look(c.base, job.comfyId).catch(() => null);
         if (!l || l.state === 'gone') { // closed, restarting, or its list was cleared
-          if (++lost >= 10) return fail(id, 'ComfyUI was closed or forgot this video before it was finished. It was free, so just make it again.');
+          if (++lost >= 10) return fail(id, 'ComfyUI was closed or forgot this before it was finished. It was free, so just make it again.');
         } else {
           lost = 0;
           if (l.state === 'error') return fail(id, /out of memory|allocat/i.test(l.error) ? `${l.error} — your graphics card ran out of memory: choose a shorter video or the small size.` : l.error);
@@ -138,9 +170,7 @@ function createMaker({ meshy, comfy, file, log = () => {}, pollMs = 6000 }) {
             save(id, { progress: 100, status: 'saving' });
             if (!l.files.length) return fail(id, 'ComfyUI finished but made no video or picture. Does the workflow end in a Save node?');
             for (const [i, f] of l.files.slice(0, 8).entries()) await comfy.save(c.base, f, path.join(job.dir, `result${i ? `-${i + 1}` : ''}${path.extname(f.filename).toLowerCase()}`));
-            const files = listFiles(job.dir);
-            save(id, { status: 'done', files, preview: files.find((f) => /^result/.test(f.name))?.name || '', facts: {}, notes: [], error: '', finished: Date.now() });
-            return log('make-done', id);
+            return saved(id);
           }
           off ||= comfy.follow(c.base, job.comfyId, (p) => { steps = p; });
           const waiting = l.state === 'waiting';
@@ -152,7 +182,9 @@ function createMaker({ meshy, comfy, file, log = () => {}, pollMs = 6000 }) {
     } finally { off?.(); }
   }
   async function stop(id) {
-    const job = get(id), c = job?.kind === 'video' && await comfy.find();
+    const job = get(id);
+    if (job && !job.comfyId && job.kind === 'picture') { if (job.status === 'making') { fail(id, 'Stopped by you.'); stopDraw(id); } return get(id); }
+    const c = job?.comfyId && await comfy.find();
     if (!c) throw new MakeError('ComfyUI is not open, so there is nothing to stop.');
     await comfy.stop(c.base, job.comfyId);
     if (['sending', 'making'].includes(get(id).status)) fail(id, 'Stopped by you.');
@@ -172,7 +204,8 @@ function createMaker({ meshy, comfy, file, log = () => {}, pollMs = 6000 }) {
     active.add(id);
     try {
       let job = get(id);
-      if (job.kind === 'video') return await runVideo(id);
+      if (job.comfyId) return await runVideo(id);
+      if (job.kind === 'picture') return fail(id, 'omniAI was closed before the picture was ready. Make it again.');
       if (!job.taskId) {
         // After a restart or "Look again": ask Meshy's journal. Only a job that was never tried may be sent.
         let taskId = '';
@@ -212,7 +245,7 @@ function createMaker({ meshy, comfy, file, log = () => {}, pollMs = 6000 }) {
       const d = await cli(['download', job.taskId, '-o', job.dir], 900000);
       if (!d.ok) return fail(id, `The model is made, but saving it failed: ${explain(d)} Press “Look again” to save it (no new credits).`, 'unsure');
       await finish(job);
-    } catch (e) { log('make-error', id, e.message); if (get(id).kind === 'video') fail(id, e.message); else fail(id, `${e.message} Press “Look again” (no new credits).`, 'unsure'); } finally { active.delete(id); }
+    } catch (e) { log('make-error', id, e.message); if (get(id).kind !== '3d') fail(id, e.message); else fail(id, `${e.message} Press “Look again” (no new credits).`, 'unsure'); } finally { active.delete(id); }
   }
 
   const listFiles = (dir) => fs.readdirSync(dir).filter((n) => !n.startsWith('.') && !/meta\.json$/.test(n) && fs.statSync(path.join(dir, n)).isFile()).map((name) => ({ name, size: fs.statSync(path.join(dir, name)).size }));
@@ -255,7 +288,7 @@ function createMaker({ meshy, comfy, file, log = () => {}, pollMs = 6000 }) {
   }
   // What the page may see.
   const view = (j) => j && { id: j.id, kind: j.kind, prompt: j.prompt, use: j.use, heightMm: j.heightMm, recipe: j.recipe, by: j.by, size: j.size, length: j.seconds, waiting: !!j.waiting, status: j.status, progress: j.progress, credits: j.credits ?? null, error: j.error || '', facts: j.facts || {}, notes: j.notes || [], files: j.files || [], preview: j.preview || '', dir: j.dir, seconds: Math.round(((j.finished || Date.now()) - j.created) / 1000) };
-  return { estimate, start, startVideo, stop, get: (id) => view(get(id)), dirOf: (id) => get(id)?.dir || null, again: (id) => view(again(id)), resume, filePath, view, cli };
+  return { estimate, start, startVideo, startDraw, stop, get: (id) => view(get(id)), dirOf: (id) => get(id)?.dir || null, again: (id) => view(again(id)), resume, filePath, view, cli };
 }
 
 module.exports = { createMaker, objToStl, MakeError, USES };

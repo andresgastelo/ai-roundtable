@@ -381,7 +381,7 @@
     <form id="f">
       <input type="file" id="fileInput" multiple hidden>
       <button id="attach" type="button" title="Attach files or pictures (you can also paste or drop them here)" aria-label="Attach files">📎</button>
-      <button id="makeBtn" type="button" title="Make a 3D model or a video. You can also just type: make me a 3D model of…, or: generate a video of…" aria-label="Make a 3D model or a video">🎨</button>
+      <button id="makeBtn" type="button" title="Make a picture, a 3D model or a video. You can also just type: draw me…, make me a 3D model of…, generate a video of…" aria-label="Make a picture, 3D model or video">🎨</button>
       <textarea id="input" rows="1" aria-label="Message to the AIs" placeholder="Ask your AI team anything…"></textarea>
       <button id="teamBtn" type="button" title="Give the whole AI team one goal (a game, an app…) and let them plan, build, review and fix it together">🚀 Build a game or app</button>
       <button id="stop" type="button" title="Stop">■ Stop</button>
@@ -534,19 +534,19 @@
     <div id="impList" class="muted small">Loading…</div></div>
   <div class="dlgfoot"><span></span><button type="button" id="impClose">Close</button></div>
 </dialog>
-<dialog id="makeDlg" aria-label="Make a 3D model or a video">
+<dialog id="makeDlg" aria-label="Make a picture, 3D model or video">
   <h2>🎨 Make</h2>
-  <div class="row" role="tablist" style="margin-bottom:8px"><button type="button" id="mk3d" role="tab">🧊 3D model</button> <button type="button" id="mkVid" role="tab">🎬 Video</button></div>
+  <div class="row" role="tablist" style="margin-bottom:8px"><button type="button" id="mkPicB" role="tab">🖼 Picture</button> <button type="button" id="mk3d" role="tab">🧊 3D model</button> <button type="button" id="mkVid" role="tab">🎬 Video</button></div>
   <p class="sub" id="mkSub"></p>
   <div class="field"><label for="mkPrompt" id="mkPromptL">What should it look like?</label>
     <textarea id="mkPrompt" maxlength="2000"></textarea>
     <div class="help" id="mkPic"></div></div>
   <div id="mkVideo">
-    <div class="field"><label for="mkRecipe">Made by (on this computer, free)</label>
+    <div class="field"><label for="mkRecipe">Made by</label>
       <div class="row"><select id="mkRecipe"></select> <button type="button" class="small" id="mkAddWf" title="LTX, HunyuanVideo, Wan 14B or any other: in ComfyUI choose File › Export (API), then pick that file here">＋ Add a ComfyUI workflow</button><input type="file" id="mkWfFile" accept=".json,application/json" hidden></div></div>
-    <div class="field row" id="mkWan" style="flex-wrap:wrap; gap:8px 16px"><label>Shape <select id="mkShape"><option value="wide">Wide (YouTube)</option><option value="tall">Tall (TikTok, Reels)</option></select></label>
-      <label>Length <select id="mkSecs"><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select></label>
-      <label>Size <select id="mkSize"><option value="">720p (best)</option><option value="-small">480p (faster, less detail)</option></select></label></div>
+    <div class="field row" id="mkWan" style="flex-wrap:wrap; gap:8px 16px"><label>Shape <select id="mkShape"><option value="square">Square</option><option value="wide">Wide (YouTube)</option><option value="tall">Tall (TikTok, Reels)</option></select></label>
+      <label id="mkSecsL">Length <select id="mkSecs"><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select></label>
+      <label id="mkSizeL">Size <select id="mkSize"><option value="">720p (best)</option><option value="-small">480p (faster, less detail)</option></select></label></div>
     <details class="help" id="mkWeb"><summary>Or make it on a website with your own account there</summary>
       <p>omniAI can't run these for you: they have no official way in without a paid API key. The button copies your description and opens the site; then drop the finished video into this chat. Check each site's own free amount, watermark and rules.</p>
       <div class="row" id="mkSites"></div></details>
@@ -723,7 +723,7 @@ const ROLES = [
   { v: 'review', icon: '🔍', t: 'Reviews', tip: 'Reviews: after the others answer or change files, gives feedback on their work' },
   { v: 'off', icon: '✕', t: 'Off', tip: 'Off: not in this conversation' },
 ];
-const EXAMPLES = ['Compare your answers: best way to learn Spanish fast?', 'Make a 3D model of a llama with a striped blanket', 'Generate a video of a llama surfing at sunset', 'Plan a 3-day trip to Cusco', 'Review this idea for an app and find the weak spots', '@claude @gemini explain quantum computing simply'];
+const EXAMPLES = ['Compare your answers: best way to learn Spanish fast?', 'Make a 3D model of a llama with a striped blanket', 'Generate a video of a llama surfing at sunset', 'Draw a logo for a coffee shop called Alpaca', 'Plan a 3-day trip to Cusco', 'Review this idea for an app and find the weak spots', '@claude @gemini explain quantum computing simply'];
 const TEAM_EXAMPLES = ['Make a browser game where a llama dodges falling rocks', 'Build a to-do app with categories and dark mode'];
 const $ = (id) => document.getElementById(id);
 let providers = {};
@@ -1872,7 +1872,7 @@ const MAKE_USES = { game: 'a game or Blender', print: '3D printing', cad: 'CAD' 
 let making = null; // what the window is about: { msg, files, credits }
 function openMake(want = {}, msg = '', files = []) {
   if (!$('makeDlg').open) making = { msg, files: files.slice(0, 1), all: files, credits: 0, kind: want.kind || '3d' };
-  $('mkShape').value = want.tall ? 'tall' : 'wide'; $('mkSize').value = want.small ? '-small' : ''; $('mkWeb').open = false;
+  $('mkShape').value = want.tall ? 'tall' : want.wide || making.kind === 'video' ? 'wide' : 'square'; $('mkSize').value = want.small ? '-small' : ''; $('mkWeb').open = false;
   $('mkSecs').value = want.seconds > 3 ? '5' : want.seconds === 2 ? '2' : '3'; making.recipe = want.recipe || '';
   $('mkPrompt').value = want.prompt || ''; $('mkUse').value = want.use || 'game';
   $('mkHeight').value = want.heightMm || 100; $('mkColour').checked = !!want.colour;
@@ -1880,17 +1880,17 @@ function openMake(want = {}, msg = '', files = []) {
   paintMake(); $('makeDlg').showModal(); $('mkPrompt').focus(); priceMake();
 }
 function paintMake() {
-  const u = $('mkUse').value, video = making.kind === 'video', show = (id, on) => { $(id).style.display = on ? '' : 'none'; };
-  show('mkPrintRow', !video && u === 'print'); show('mkCad', !video && u === 'cad'); show('mkUseRow', !video); show('mkVideo', video);
-  show('mkWan', video && !/^own:/.test($('mkRecipe').value));
-  $('mk3d').className = video ? '' : 'primary'; $('mkVid').className = video ? 'primary' : ''; $('mk3d').setAttribute('aria-selected', !video); $('mkVid').setAttribute('aria-selected', video);
-  $('mkSub').textContent = video ? 'Made on your own computer with ComfyUI, a free program: no account, no credits, no limits. Then your AIs can grade it.' : 'omniAI makes it with your own Meshy account and puts it in this chat. Then your AIs can grade it.';
-  $('mkPromptL').textContent = video ? 'What happens in the video?' : 'What should it look like?';
-  $('mkPrompt').placeholder = video ? 'One scene: who, where, what moves, the light and the camera. For example: a llama in a striped blanket walks along a mountain path at sunrise, mist below, slow camera following from the side' : 'One object, described clearly. For example: a friendly cartoon llama with a striped blanket, standing, smooth shapes';
-  $('mkPic').textContent = making.files.length ? `It starts from your picture (${making.files[0].name}).` : video ? 'Tip: attach a picture with 📎 first to bring it to life.' : 'Tip: attach a picture with 📎 first to make a model of what is in it.';
+  const u = $('mkUse').value, video = making.kind === 'video', pic = making.kind === 'picture', show = (id, on) => { $(id).style.display = on ? '' : 'none'; };
+  show('mkPrintRow', making.kind === '3d' && u === 'print'); show('mkCad', making.kind === '3d' && u === 'cad'); show('mkUseRow', making.kind === '3d'); show('mkVideo', video || pic);
+  show('mkWan', !/^own:/.test($('mkRecipe').value)); show('mkSecsL', video); show('mkSizeL', video); show('mkWeb', video); $('mkShape').options[0].hidden = video; if (video && $('mkShape').value === 'square') $('mkShape').value = 'wide';
+  for (const [id, k] of [['mkPicB', 'picture'], ['mk3d', '3d'], ['mkVid', 'video']]) { $(id).className = making.kind === k ? 'primary' : ''; $(id).setAttribute('aria-selected', making.kind === k); }
+  $('mkSub').textContent = pic ? 'Made with the picture tool in your own ChatGPT plan, or free on your computer with ComfyUI. Then your AIs can grade it, and you can turn it into a 3D model or a video.' : video ? 'Made on your own computer with ComfyUI, a free program: no account, no credits, no limits. Then your AIs can grade it.' : 'omniAI makes it with your own Meshy account and puts it in this chat. Then your AIs can grade it.';
+  $('mkPromptL').textContent = pic ? 'What is in the picture?' : video ? 'What happens in the video?' : 'What should it look like?';
+  $('mkPrompt').placeholder = pic ? 'What, where, which style, and any words that must be in it. For example: a logo for a coffee shop called Alpaca, a smiling alpaca holding a cup, flat style, two colours, white background' : video ? 'One scene: who, where, what moves, the light and the camera. For example: a llama in a striped blanket walks along a mountain path at sunrise, mist below, slow camera following from the side' : 'One object, described clearly. For example: a friendly cartoon llama with a striped blanket, standing, smooth shapes';
+  $('mkPic').textContent = making.files.length ? `It starts from your picture (${making.files[0].name}).` : pic ? 'Tip: attach a picture with 📎 first to have it changed.' : video ? 'Tip: attach a picture with 📎 first to bring it to life.' : 'Tip: attach a picture with 📎 first to make a model of what is in it.';
 }
 function setMakeKind(k) { if (making.kind === k) return; making.kind = k; making.credits = 0; paintMake(); priceMake(); }
-$('mk3d').onclick = () => setMakeKind('3d'); $('mkVid').onclick = () => setMakeKind('video');
+$('mk3d').onclick = () => setMakeKind('3d'); $('mkVid').onclick = () => setMakeKind('video'); $('mkPicB').onclick = () => setMakeKind('picture');
 // Websites people can use with their own account. Opened in the browser, never driven by omniAI.
 for (const [name, url] of [['Gemini (Veo)', 'https://gemini.google.com/app'], ['Kling', 'https://app.klingai.com/'], ['Runway', 'https://app.runwayml.com/'], ['Dreamina (Seedance)', 'https://dreamina.capcut.com/']]) {
   const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = `📋 ${name} ↗`;
@@ -1904,28 +1904,31 @@ $('mkWfFile').onchange = async () => {
   try { making.recipe = (await post('/api/make/workflow', { name: f.name, text: await f.text() })).id; await priceVideo(making); } catch (e) { $('mkCost').textContent = e.message; }
 };
 async function priceVideo(m) {
-  const go = $('mkGo'); go.disabled = true; go.textContent = '🎬 Make it · free'; $('mkCost').textContent = 'Looking for ComfyUI on this computer…';
+  const go = $('mkGo'); go.disabled = true; go.textContent = m.kind === 'picture' ? '🖼 Make it' : '🎬 Make it · free'; $('mkCost').textContent = 'Looking at what you have…';
   let c; try { c = await (await fetch('/api/make/video')).json(); } catch { c = { running: false, recipes: [] }; }
-  if (m !== making || m.kind !== 'video') return;
+  if (m !== making || m.kind === '3d') return;
+  const kind = m.kind; c.recipes = c.recipes.filter((r) => r.kind === kind || r.kind === 'any');
   m.comfy = c; const sel = $('mkRecipe'); sel.innerHTML = '';
-  for (const r of c.recipes.length ? c.recipes : [{ id: 'wan22-5b', label: 'Wan 2.2 5B (free, open)' }]) { const o = document.createElement('option'); o.value = r.id; o.textContent = r.label; sel.appendChild(o); }
+  for (const r of c.recipes.length ? c.recipes : [kind === 'picture' ? { id: 'z-image', label: 'Z-Image Turbo (free, on this computer)' } : { id: 'wan22-5b', label: 'Wan 2.2 5B (free, open)' }]) { const o = document.createElement('option'); o.value = r.id; o.textContent = r.label; sel.appendChild(o); }
   const want = c.recipes.find((r) => r.id === m.recipe) || c.recipes.find((r) => r.ready); if (want) sel.value = want.id;
   paintMake(); readyVideo(c);
 }
 function readyVideo(c) {
   const cost = $('mkCost'), go = $('mkGo'), r = c?.recipes.find((x) => x.id === $('mkRecipe').value); go.disabled = true; cost.textContent = '';
   const btn = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = t; b.onclick = fn; cost.append(' ', b); };
-  const again = () => btn('↻ Check again', () => priceVideo(making));
+  const again = () => btn('↻ Check again', () => priceVideo(making)), pic = making.kind === 'picture', tpl = r?.template || (pic ? 'Templates › Image › “Z-Image-Turbo”' : 'Templates › Video › “Wan 2.2 5B”');
+  if (/^ai:/.test(r?.id || '')) { cost.textContent = 'Counts toward what your ChatGPT plan includes (Plus or higher; the free plan has no pictures here). Usually takes a minute or two.'; go.disabled = false; return; }
   if (!c?.running) {
-    cost.textContent = 'ComfyUI is not open. One time only: 1) get it (free), install it and open it. 2) In ComfyUI choose Templates › Video › “Wan 2.2 5B” and let it download the files it asks for (many gigabytes). After that, just keep ComfyUI open when you want a video. You need a good graphics card: NVIDIA with 8 GB or more is a fair start.';
+    cost.textContent = `${pic ? 'For pictures you can connect ChatGPT in 🔌 Connect AIs, or use ComfyUI. ' : ''}ComfyUI is not open. One time only: 1) get it (free), install it and open it. 2) In ComfyUI choose ${tpl} and let it download the files it asks for (many gigabytes). After that, just keep ComfyUI open when you want to make something. You need a good graphics card: NVIDIA with 8 GB or more is a fair start.`;
     btn('⬇ Get ComfyUI', () => post('/api/make/comfy', {}).catch((e) => alert(e.message))); return again();
   }
-  if (!r?.ready) { cost.textContent = `ComfyUI is open, but these files are missing: ${(r?.missing || []).join(', ')}. In ComfyUI choose Templates › Video › “Wan 2.2 5B” and let it download them.`; return again(); }
-  cost.textContent = (c.cpuOnly ? '⚠ ComfyUI is not using a graphics card, so a video can take many hours. ' : c.vramGb && c.vramGb < 8 ? `⚠ Your graphics card has ${c.vramGb} GB; this model wants 8 GB or more, so it may fail or be very slow. ` : '') + 'Free. Takes from a few minutes to half an hour or more, depending on your graphics card. You can keep chatting; keep ComfyUI open.';
+  if (!r?.ready) { cost.textContent = `ComfyUI is open, but these files are missing: ${(r?.missing || []).join(', ')}. In ComfyUI choose ${tpl} and let it download them.`; return again(); }
+  if (r.id === 'z-image' && making.files.length) { cost.textContent = 'Z-Image makes pictures from words only. To change your picture, pick ChatGPT or your own workflow.'; return; }
+  cost.textContent = (c.cpuOnly ? `⚠ ComfyUI is not using a graphics card, so this can take ${pic ? 'very long' : 'many hours'}. ` : c.vramGb && c.vramGb < 8 ? `⚠ Your graphics card has ${c.vramGb} GB; this model wants 8 GB or more, so it may fail or be very slow. ` : '') + (pic ? 'Free. Usually quick with a good graphics card.' : 'Free. Takes from a few minutes to half an hour or more, depending on your graphics card.') + ' You can keep chatting; keep ComfyUI open.';
   go.disabled = false;
 }
 async function priceMake() {
-  if (making.kind === 'video') return priceVideo(making);
+  if (making.kind !== '3d') return priceVideo(making);
   const m = making, cost = $('mkCost'), go = $('mkGo');
   go.disabled = true; go.textContent = '🎨 Make it'; cost.textContent = 'Asking Meshy for the price (this is free)…';
   const connect = (t, label) => { cost.textContent = t + ' '; const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = label; b.onclick = () => { closeMake(true); $('connect').click(); }; cost.appendChild(b); };
@@ -1947,7 +1950,7 @@ function closeMake(back) { const m = making; making = null; $('makeDlg').close()
 $('makeBtn').onclick = () => {
   if (taskOf()) return alert('In a project task the AIs make models themselves when you ask them to. To make one yourself, open a normal chat.');
   const files = pendingFiles.filter((f) => MAKE_PIC.test(f.type)), typed = $('input').value.trim(), want = omni.makeIntent(typed) || { prompt: typed };
-  openMake(want, '', files);
+  openMake({ kind: 'picture', ...want }, '', files);
 };
 $('mkUse').onchange = paintMake;
 $('mkCancel').onclick = () => closeMake(true);
@@ -1960,24 +1963,24 @@ $('mkExact').onclick = () => {
 };
 $('mkGo').onclick = async () => {
   const m = making; if (!m) return;
-  const video = m.kind === 'video';
+  const video = m.kind !== '3d'; // a video or a picture: no Meshy credits
   if (!video && !m.credits) return priceMake();
-  const prompt = $('mkPrompt').value.trim(), use = video ? 'video' : $('mkUse').value;
+  const prompt = $('mkPrompt').value.trim(), use = video ? m.kind : $('mkUse').value;
   if (!prompt && (video || !m.files.length)) { $('mkCost').textContent = 'Say what to make first.'; return $('mkPrompt').focus(); }
   if (taskOf()) return;
   $('mkGo').disabled = true; $('mkGo').textContent = 'Starting…';
   if (!video && prompt.length > 800) return void ($('mkCost').textContent = `Meshy takes up to 800 characters; this has ${prompt.length}.`, $('mkGo').disabled = false, $('mkGo').textContent = `🎨 Make it · ${m.credits} credits`);
-  const what = video ? `🎬 Make a video: ${prompt}` : `🎨 Make a 3D model for ${MAKE_USES[use]}: ${prompt || 'from my picture'}`;
+  const what = m.kind === 'picture' ? `🖼 Make a picture: ${prompt}` : video ? `🎬 Make a video: ${prompt}` : `🎨 Make a 3D model for ${MAKE_USES[use]}: ${prompt || 'from my picture'}`;
   const chat = ensureChat(what);
   try {
-    const j = await post('/api/make/start', { kind: m.kind, recipe: $('mkRecipe').value, size: $('mkShape').value + $('mkSize').value, seconds: Number($('mkSecs').value), prompt, use, heightMm: Number($('mkHeight').value), colour: $('mkColour').checked, files: sendable(m.files), maxCredits: m.credits, chatId: chat.id, workdir: workdir() });
+    const j = await post('/api/make/start', { kind: m.kind, recipe: $('mkRecipe').value, size: $('mkShape').value + (m.kind === 'video' ? $('mkSize').value : ''), seconds: Number($('mkSecs').value), prompt, use, heightMm: Number($('mkHeight').value), colour: $('mkColour').checked, files: sendable(m.files), maxCredits: m.credits, chatId: chat.id, workdir: workdir() });
     const grade = $('mkGrade').checked;
     if (making === m) closeMake(false);
     if (m.files.length) { pendingFiles = pendingFiles.filter((f) => !m.files.includes(f)); paintAttachments(); }
     if (!m.msg && $('input').value.trim()) { $('input').value = ''; autosize(); } // it is in the card now
-    chat.history.push({ user: what, kind: 'make', make: { id: j.id, prompt, use, grade, ...(video ? { kind: 'video', recipe: j.recipe, seconds: j.length, tall: /^tall/.test(j.size), small: /small$/.test(j.size) } : { heightMm: j.heightMm }) }, replies: {}, ms: {}, errors: {}, order: [], ...(settings.userName ? { by: settings.userName } : {}), ...(m.files.length ? { files: m.files.map((f) => f.name), thumbs: m.files.map((f) => f.thumb || '') } : {}) });
+    chat.history.push({ user: what, kind: 'make', make: { id: j.id, prompt, use, grade, ...(video ? { kind: m.kind, recipe: j.recipe, seconds: j.length, tall: /^tall/.test(j.size), wide: /^wide/.test(j.size), small: /small$/.test(j.size) } : { heightMm: j.heightMm }) }, replies: {}, ms: {}, errors: {}, order: [], ...(settings.userName ? { by: settings.userName } : {}), ...(m.files.length ? { files: m.files.map((f) => f.name), thumbs: m.files.map((f) => f.thumb || '') } : {}) });
     saveChats(); addMakeRound(chat);
-  } catch (e) { if (making === m) { $('mkCost').textContent = e.message; m.credits = 0; $('mkGo').textContent = m.kind === 'video' ? '🎬 Try again · free' : '↻ Check the price again'; $('mkGo').disabled = false; } else alert(e.message); }
+  } catch (e) { if (making === m) { $('mkCost').textContent = e.message; m.credits = 0; $('mkGo').textContent = video ? '↻ Try again' : '↻ Check the price again'; $('mkGo').disabled = false; } else alert(e.message); }
 };
 // The new card is added below instead of redrawing the chat (an AI may be answering).
 function addMakeRound(chat) {
@@ -2004,7 +2007,7 @@ async function updateMake(c) {
   c.dataset.live = over && !(done && round.make.grade) ? '' : '1';
   if (done && !round.make.told) {
     round.make.told = true;
-    (round.notes ||= []).push(`omniAI made this ${j.kind === 'video' ? `video on this computer with ${j.by}` : `with the user's Meshy account${j.credits !== null ? ` (${j.credits} credits)` : ''}`}: ${j.files.map((f) => f.name).join(', ')}, in ${j.dir}`.slice(0, 300)); saveChats();
+    (round.notes ||= []).push(`omniAI made this ${j.kind !== '3d' ? `${j.kind} with ${j.by}` : `with the user's Meshy account${j.credits !== null ? ` (${j.credits} credits)` : ''}`}: ${j.files.map((f) => f.name).join(', ')}, in ${j.dir}`.slice(0, 300)); saveChats();
   }
   makeSeen[j.id] = j; const key = makeKey(j);
   if (c.dataset.key !== key) { c.dataset.key = key; paintMakeCard(c, j); }
@@ -2021,12 +2024,16 @@ function paintMakeCard(c, j) {
   if (j.status === 'done') {
     if (isMovie(j.preview)) { const v = document.createElement('video'); v.className = 'pic'; v.style.cssText = 'width:min(420px, 100%); aspect-ratio:auto'; v.controls = true; v.loop = true; v.muted = true; v.playsInline = true; v.setAttribute('aria-label', 'The video: ' + j.prompt); v.src = makeFile(j, j.preview); c.appendChild(v); }
     else if (j.preview) { const i = document.createElement('img'); i.className = 'pic'; i.alt = 'Picture of it: ' + j.prompt; i.onload = () => { const l = $('log'); if (l.scrollHeight - l.scrollTop - l.clientHeight < 300) l.scrollTop = l.scrollHeight; }; i.src = makeFile(j, j.preview); c.appendChild(i); }
-    line(j.kind === 'video' ? `✓ Ready · ${j.by} · free` : `✓ Ready${j.credits !== null ? ` · ${j.credits} Meshy credits` : ''}`).style.fontWeight = '600';
+    line(j.kind !== '3d' ? `✓ Ready · ${j.by}` : `✓ Ready${j.credits !== null ? ` · ${j.credits} Meshy credits` : ''}`).style.fontWeight = '600';
     const s = j.facts.size; line([j.facts.triangles ? `${j.facts.triangles.toLocaleString()} triangles` : '', s && j.use !== 'print' ? `${[s.x, s.y, s.z].map((n) => Number(n).toFixed(2)).join(' × ')} m` : '', j.heightMm ? `${j.heightMm} mm tall` : ''].filter(Boolean).join(' · '), 'muted small');
-    const files = line('Files: ', 'small'); j.files.filter((f) => (j.kind === 'video' || f.name !== j.preview) && !/^reference/.test(f.name)).forEach((f) => { const a = document.createElement('a'); a.href = makeFile(j, f.name); a.download = f.name; a.textContent = f.name; files.append(a, `${/^print-/.test(f.name) ? ' ← print this one' : ''}  `); });
+    const files = line('Files: ', 'small'); j.files.filter((f) => (j.kind !== '3d' || f.name !== j.preview) && !/^reference/.test(f.name)).forEach((f) => { const a = document.createElement('a'); a.href = makeFile(j, f.name); a.download = f.name; a.textContent = f.name; files.append(a, `${/^print-/.test(f.name) ? ' ← print this one' : ''}  `); });
     for (const n of j.notes) line('ℹ ' + n, 'muted small');
     if (j.facts.printability) { const d = document.createElement('details'); d.className = 'small'; d.innerHTML = '<summary>Meshy’s printability check</summary><code></code>'; d.querySelector('code').textContent = j.facts.printability; info.appendChild(d); }
-    if (j.kind !== 'video') act('🧊 Turn it around', 'Opens the model in a 3D viewer in your browser', () => post('/api/make/view', { id: j.id }));
+    if (j.kind === 'picture' && /\.(png|jpe?g|webp)$/i.test(j.preview)) {
+      act('🧊 Make it 3D', 'Opens the 3D window with this picture (shows the price first)', async () => openMake({ kind: '3d' }, '', [await madePicture(j)]));
+      act('🎬 Bring it to life', 'Opens the video window with this picture', async () => openMake({ kind: 'video', prompt: j.prompt }, '', [await madePicture(j)]));
+    }
+    if (j.kind === '3d') act('🧊 Turn it around', 'Opens the model in a 3D viewer in your browser', () => post('/api/make/view', { id: j.id }));
     act('📂 Open folder', j.dir, () => post('/api/make/open', { id: j.id }));
     act('⭐ Grade it', 'Your AIs look at the picture and give it a score out of 10', async () => { c._round.make.grade = false; await gradeMake(c._round, j); });
     act('🔁 Make another', 'Opens the window with this description, so you can change it. Nothing is made until you click Make it there', async () => remake(c._round, j.prompt));
@@ -2035,13 +2042,15 @@ function paintMakeCard(c, j) {
     if (j.status === 'unsure') act('🔎 Look again', 'Checks the same one on Meshy. Never makes or pays for a new one', async () => { await post('/api/make/again', { id: j.id }); c.dataset.live = '1'; await updateMake(c); });
     else act('🔁 Try again', 'Opens the window again', async () => remake(c._round, j.prompt));
   } else {
-    if (j.kind === 'video') line(j.status === 'saving' ? 'Saving the video…' : j.waiting ? 'Waiting: ComfyUI is busy with another one…' : `Your computer is making the video…${j.progress ? ` ${j.progress}%` : ' (loading the model first)'}`);
+    if (j.kind === 'picture') line(j.waiting ? 'Waiting: ComfyUI is busy with another one…' : `${j.by} is making the picture…${j.progress ? ` ${j.progress}%` : ''}`);
+    else if (j.kind === 'video') line(j.status === 'saving' ? 'Saving the video…' : j.waiting ? 'Waiting: ComfyUI is busy with another one…' : `Your computer is making the video…${j.progress ? ` ${j.progress}%` : ' (loading the model first)'}`);
     else line({ sending: 'Sending it to Meshy…', making: `Meshy is making it… ${j.progress || 0}%`, saving: 'Saving and checking the files…' }[j.status] || 'Working…');
     const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = '<i></i>'; b.firstChild.style.width = Math.max(3, j.progress || 0) + '%'; info.appendChild(b);
-    line('', 'muted small time'); if (j.kind === 'video') act('■ Stop', 'Stops this video in ComfyUI', () => post('/api/make/stop', { id: j.id }).then(() => updateMake(c))); line(j.kind === 'video' ? 'You can keep chatting. Keep ComfyUI open.' : 'You can keep chatting, or close omniAI: it goes on from here next time.', 'muted small');
+    line('', 'muted small time'); if (j.kind !== '3d') act('■ Stop', 'Stops making it', () => post('/api/make/stop', { id: j.id }).then(() => updateMake(c))); line(j.kind !== '3d' ? `You can keep chatting. Keep ${/^ai:/.test(j.recipe) ? 'omniAI' : 'ComfyUI'} open.` : 'You can keep chatting, or close omniAI: it goes on from here next time.', 'muted small');
   }
   info.appendChild(acts); c.appendChild(info);
 }
+async function madePicture(j) { const b = await (await fetch(makeFile(j, j.preview))).blob(); return { name: 'my-picture.jpg', type: 'image/jpeg', data: await shrinkImage(b, 2000, 0.92), thumb: await shrinkImage(b, 192, 0.7).catch(() => '') }; }
 function remake(round, prompt) { openMake({ ...round.make, prompt }, '', []); }
 async function gradeMake(round, j) {
   if (busy || blockedByTurn()) return;
@@ -2058,7 +2067,8 @@ async function gradeMake(round, j) {
     pics.push({ name: name === j.preview ? 'result.jpg' : 'what-the-user-wanted.jpg', type: 'image/jpeg', data: await shrinkImage(blob, 1200), thumb: '' });
   }
   const f = j.facts, facts = [f.triangles ? `${f.triangles} triangles` : '', j.heightMm ? `will be printed ${j.heightMm} mm tall` : '', f.printability ? `Meshy's printability check: ${f.printability}` : '', `files: ${j.files.map((x) => x.name).join(', ')}`].filter(Boolean).join('; ');
-  const message = video ? `(omniAI: grade the video that was just made for the user with ${j.by}. ${isMovie(j.preview) ? 'You get pictures taken from it in order: near the start, the middle and the end' : 'You get the picture it made'}${pics.some((p) => /^what/.test(p.name)) ? '; "what-the-user-wanted.jpg" is the picture it started from' : ''}.\nThe user asked for: "${j.prompt}".\nBe an honest, strict judge: 5 is usable, 8 is good, 10 is as good as a professional would make. Judge only what you can see: does it match the request, do things keep their shape from one picture to the next, hands, faces, light. You can't see the movement between the pictures or hear sound, so say so instead of guessing. If you can't open the pictures, say so and give no score.\nAnswer in exactly this form:\n**Score:** N/10\n**Good:** what works\n**Problems:** what doesn't, most important first\n**Better prompt:** one complete description (under 700 characters) of one scene that would give a better video: who, where, what moves, light, camera.)`
+  const message = j.kind === 'picture' ? `(omniAI: grade the picture "result.jpg" that was just made for the user by ${j.by}${pics.length > 1 ? '; "what-the-user-wanted.jpg" is the picture it started from' : ''}.\nThe user asked for: "${j.prompt}".\nBe an honest, strict judge, also if you made it yourself: 5 is usable, 8 is good, 10 is as good as a professional would make. Judge only what you can see: does it match the request, is any text in it spelled right, hands, faces, edges, light, composition. If you can't open the picture, say so and give no score.\nAnswer in exactly this form:\n**Score:** N/10\n**Good:** what works\n**Problems:** what doesn't, most important first\n**Better prompt:** one complete description (under 700 characters) that would give a better picture.)`
+    : video ? `(omniAI: grade the video that was just made for the user with ${j.by}. ${isMovie(j.preview) ? 'You get pictures taken from it in order: near the start, the middle and the end' : 'You get the picture it made'}${pics.some((p) => /^what/.test(p.name)) ? '; "what-the-user-wanted.jpg" is the picture it started from' : ''}.\nThe user asked for: "${j.prompt}".\nBe an honest, strict judge: 5 is usable, 8 is good, 10 is as good as a professional would make. Judge only what you can see: does it match the request, do things keep their shape from one picture to the next, hands, faces, light. You can't see the movement between the pictures or hear sound, so say so instead of guessing. If you can't open the pictures, say so and give no score.\nAnswer in exactly this form:\n**Score:** N/10\n**Good:** what works\n**Problems:** what doesn't, most important first\n**Better prompt:** one complete description (under 700 characters) of one scene that would give a better video: who, where, what moves, light, camera.)`
     : `(omniAI: grade the 3D model that was just made for the user. The picture "result.jpg" shows it from one side${pics.length > 1 ? '; "what-the-user-wanted.jpg" is the picture it was made from' : ''}.\nThe user asked for: "${j.prompt || 'a model of the picture'}". It is for ${MAKE_USES[j.use]}.\nMeasured: ${facts}.\nBe an honest, strict judge: 5 is usable with work, 8 is good, 10 is as good as a professional would make. Judge only what you can see or what was measured; say what you can't tell from one picture. If you can't open the picture, say so and give no score.\nAnswer in exactly this form:\n**Score:** N/10\n**Good:** what works\n**Problems:** what doesn't, most important first, including anything that matters for ${MAKE_USES[j.use]}\n**Better prompt:** one complete description (under 700 characters) that would give a better model. Describe one object: shape, pose, style, materials.)`;
   await runTurn(async () => {
     const g = await playRound(message, ordered(ids), 'grade', { files: pics, workdir: '', gradeOf: round.make.id });

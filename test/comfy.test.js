@@ -48,6 +48,14 @@ test('Stop ends it and it stays stopped; a restart picks up a video that was bei
   const again = createMaker({ meshy: () => null, comfy, file, pollMs: 20 }), n = fake.state.prompts.length; again.resume();
   assert.strictEqual((await end(b.id, again)).status, 'done'); assert.strictEqual(fake.state.prompts.length, n, 'not made a second time');
 });
+test('🖼 a free picture with Z-Image: your words and shape; not with a picture to start from; a video model can not be picked for it', async () => {
+  fake.state.picture = true; const p = (x) => o({ kind: 'picture', recipe: 'z-image', size: 'wide', ...x });
+  const j = await end((await m.startVideo(p())).id), g = fake.state.prompts.at(-1).prompt; fake.state.picture = false;
+  assert.strictEqual(j.status, 'done', j.error); assert.strictEqual(j.kind, 'picture'); assert.strictEqual(j.preview, 'result.png');
+  assert.deepStrictEqual([g[27].inputs.text, g[13].inputs.width, g[13].inputs.height], ['a "llama" surfing', 1280, 720]);
+  await assert.rejects(m.startVideo(p({ image: { ext: 'png', buf: Buffer.from('x') } })), /from words only/);
+  await assert.rejects(m.startVideo(p({ recipe: 'wan22-5b' })), /Pick what makes/); await assert.rejects(m.startVideo(o({ recipe: 'z-image' })), /Pick what makes/);
+});
 test('only ComfyUI on this computer is ever used', async () => {
   for (const u of ['http://example.com:8188', 'https://127.0.0.1:8188', 'http://127.0.0.1.evil.test:8188', 'file:///etc/passwd', 'x']) assert.strictEqual(await createComfy({ url: () => u, dir: home }).find(), null, u);
 });

@@ -25,7 +25,7 @@ test.before(async () => {
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(`${base}/api/version`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   browser = await chromium.launch(); page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-  await page.route('**/api/reply', (r) => { const b = r.request().postDataJSON(); asked.push(b); return r.fulfill({ json: { text: /grade the (3D model|video)/.test(b.message) ? `**Score:** ${b.provider === 'claude' ? 6 : 8}/10\n**Good:** the shape\n**Problems:** the legs are thin\n**Better prompt:** a sturdy llama by ${b.provider}` : 'ok' } }); });
+  await page.route('**/api/reply', (r) => { const b = r.request().postDataJSON(); asked.push(b); return r.fulfill({ json: { text: /grade the (3D model|video|picture)/.test(b.message) ? `**Score:** ${b.provider === 'claude' ? 6 : 8}/10\n**Good:** the shape\n**Problems:** the legs are thin\n**Better prompt:** a sturdy llama by ${b.provider}` : 'ok' } }); });
   page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
   await page.goto(base); await page.waitForSelector('.member .seg'); await page.selectOption('#rounds', '0');
 });
@@ -77,12 +77,12 @@ test('the next message tells the AIs what was made; files open only through thei
 
 test('too few credits, a price above your limit, or no Meshy: it says so and can not be started', { skip }, async () => {
   for (const [mode, why] of [['poor', /don’t have enough/], ['dear', /more than the 30 per model/]]) {
-    fs.writeFileSync(path.join(home, 'mode'), mode); await page.click('#makeBtn'); await page.fill('#mkPrompt', 'x');
+    fs.writeFileSync(path.join(home, 'mode'), mode); await page.click('#makeBtn'); await page.click('#mk3d'); await page.fill('#mkPrompt', 'x');
     await page.waitForFunction(() => /credits/.test($('mkCost').textContent) && /have/.test($('mkCost').textContent));
     assert.match(await page.textContent('#mkCost'), why); assert.ok(await page.isDisabled('#mkGo')); await page.click('#mkCancel');
   }
   fs.writeFileSync(path.join(home, 'mode'), '');
-  await page.route('**/api/tools', (r) => r.fulfill({ json: {} })); await page.click('#makeBtn');
+  await page.route('**/api/tools', (r) => r.fulfill({ json: {} })); await page.click('#makeBtn'); await page.click('#mk3d');
   await page.waitForFunction(() => /not set up yet/.test($('mkCost').textContent)); await page.click('#mkCancel'); await page.unroute('**/api/tools');
   assert.strictEqual(paid(), 1); assert.deepStrictEqual(alerts, []);
 });
@@ -96,7 +96,7 @@ test('🎬 "generate a video of…": free, made on this computer, plays in the c
   await page.waitForFunction(() => !busy && current().history.at(-1).kind === 'grade' && current().history.at(-1).notes?.length);
   assert.strictEqual(comfy.state.prompts.length, 1); assert.strictEqual(paid(), 1, 'no credits');
   assert.ok(asked.length); for (const a of asked) { assert.deepStrictEqual(a.files.map((f) => f.name), ['1-start.jpg', '2-middle.jpg', '3-end.jpg']); assert.strictEqual(new Set(a.files.map((f) => f.data)).size, 3, 'three different moments'); }
-  const card = page.locator('.makecard').last(); assert.match(await card.textContent(), /Ready · Wan 2\.2 5B .* free[\s\S]*result\.webm/);
+  const card = page.locator('.makecard').last(); assert.match(await card.textContent(), /Ready · Wan 2\.2 5B \(free[\s\S]*result\.webm/);
   await page.waitForFunction(() => [...document.querySelectorAll('.makecard video')].at(-1)?.videoWidth === 160); if (process.env.SHOTS) await page.waitForTimeout(900); await shot('video-card');
   const url = await card.locator('video').getAttribute('src'), part = await fetch(base + url, { headers: { range: 'bytes=10-19' } });
   assert.strictEqual(part.status, 206); assert.strictEqual((await part.arrayBuffer()).byteLength, 10); assert.strictEqual((await fetch(base + url, { headers: { range: 'bytes=99999999-' } })).status, 416);
@@ -108,4 +108,30 @@ test('🎬 without ComfyUI or its files: it explains the free setup, and Make it
   await page.route('**/api/make/video', (r) => r.fulfill({ json: { running: false, recipes: [] } })); await page.press('#input', 'Enter');
   await page.waitForFunction(() => /ComfyUI is not open/.test($('mkCost').textContent)); await shot('video-setup'); assert.ok(await page.isDisabled('#mkGo')); await page.click('#mkCancel'); await page.fill('#input', '');
   assert.deepStrictEqual(alerts, []);
+});
+
+test('🖼 "draw a logo…": your ChatGPT account makes it, the AIs grade it, one click makes it 3D or a video', { skip }, async () => {
+  asked.length = 0; comfy.state.models = true; await page.unroute('**/api/make/video'); const before = paid();
+  await say('draw a logo for a coffee shop called Alpaca'); await page.waitForSelector('#mkGo:not([disabled])');
+  assert.strictEqual(await page.inputValue('#mkRecipe'), 'ai:chatgpt'); assert.strictEqual(await page.inputValue('#mkShape'), 'square'); assert.ok(!(await page.isVisible('#mkSecs')) && !(await page.isVisible('#mkWeb')));
+  assert.ok((await page.locator('#mkRecipe option').allTextContents()).some((t) => /Z-Image/.test(t))); await shot('picture-dialog'); await page.click('#mkGo');
+  await page.waitForFunction(() => { const h = current().history; return !busy && h.at(-2)?.make?.kind === 'picture' && h.at(-1).kind === 'grade' && h.at(-1).notes?.length; });
+  const card = page.locator('.makecard').last(); assert.match(await card.textContent(), /Ready · ChatGPT[\s\S]*result\.png/); assert.ok(asked.length && asked.every((a) => a.files[0].name === 'result.jpg' && /grade the picture/.test(a.message)));
+  assert.match(fs.readFileSync(path.join(home, 'codex.args'), 'utf8'), /-s read-only/); assert.match(fs.readFileSync(path.join(home, 'codex.prompt'), 'utf8'), /coffee shop called Alpaca/); if (process.env.SHOTS) await page.waitForTimeout(700); await shot('picture-card');
+  await card.getByText('🧊 Make it 3D').click(); await page.waitForSelector('#mkGo:not([disabled])'); assert.match(await page.textContent('#mkGo'), /30 credits/); assert.match(await page.textContent('#makeDlg'), /my-picture\.jpg/); await page.click('#mkCancel');
+  await card.getByText('🎬 Bring it to life').click(); await page.waitForSelector('#mkGo:not([disabled])'); assert.strictEqual(await page.inputValue('#mkRecipe'), 'wan22-5b'); assert.strictEqual(await page.inputValue('#mkShape'), 'wide'); await page.click('#mkCancel');
+  assert.strictEqual(paid(), before); assert.deepStrictEqual(alerts, []);
+});
+
+test('🖼 a plan without pictures says why; Stop ends the AI’s work; a second ChatGPT account uses its own sign-in', { skip }, async () => {
+  const api = async (p, b) => (await fetch(`${base}/api/${p}`, { method: b ? 'POST' : 'GET', headers: { 'content-type': 'application/json', origin: base, 'x-omniai': '1' }, body: b && JSON.stringify(b) })).json();
+  const go = (recipe) => page.evaluate((r) => post('/api/make/start', { kind: 'picture', prompt: 'a cat', recipe: r, size: 'square', chatId: current().id, files: [] }), recipe);
+  const end = async (id) => { for (let i = 0; i < 100; i++) { const j = await api(`make?id=${id}`); if (j.status !== 'making') return j; await new Promise((r) => setTimeout(r, 100)); } throw new Error('never ended'); };
+  fs.writeFileSync(path.join(home, 'draw'), 'no'); assert.match((await end((await go('ai:chatgpt')).id)).error, /Plus or higher[\s\S]*do not have that tool/);
+  fs.writeFileSync(path.join(home, 'draw'), 'slow'); const s = await go('ai:chatgpt'); await new Promise((r) => setTimeout(r, 400)); await page.evaluate((id) => post('/api/make/stop', { id }), s.id);
+  await new Promise((r) => setTimeout(r, 500)); assert.strictEqual((await api(`make?id=${s.id}`)).error, 'Stopped by you.');
+  fs.writeFileSync(path.join(home, 'draw'), ''); const a = await page.evaluate(() => post('/api/accounts/add', { provider: 'chatgpt', name: 'Brother' }).catch((e) => e.message));
+  const r = await end((await go('ai:chatgpt:brother')).id); assert.strictEqual(r.status, 'done', JSON.stringify([r.error, a])); assert.match(r.by, /Brother/);
+  assert.ok(fs.readdirSync(path.join(home, 'data', 'accounts', 'chatgpt-brother', 'generated_images')).some((d) => /^0199/.test(d)));
+  assert.match(await page.evaluate(() => post('/api/make/start', { kind: 'picture', prompt: 'x', recipe: 'ai:claude', chatId: current().id }).catch((e) => e.message)), /Connect ChatGPT/);
 });

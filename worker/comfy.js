@@ -8,7 +8,7 @@ const crypto = require('crypto');
 
 const NEGATIVE = "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走";
 const WAN = {
-  id: 'wan22-5b', label: 'Wan 2.2 5B (free, open)',
+  id: 'wan22-5b', label: 'Wan 2.2 5B (free, open)', kind: 'video', template: 'Templates › Video › “Wan 2.2 5B”',
   files: { unet: ['diffusion_models', 'wan2.2_ti2v_5B_fp16.safetensors'], clip: ['text_encoders', 'umt5_xxl_fp8_e4m3fn_scaled.safetensors'], vae: ['vae', 'wan2.2_vae.safetensors'] },
   build: ({ prompt, width, height, seconds, seed, image, names }) => ({
     37: { class_type: 'UNETLoader', inputs: { unet_name: names.unet, weight_dtype: 'default' } },
@@ -25,6 +25,25 @@ const WAN = {
     58: { class_type: 'SaveVideo', inputs: { video: ['57', 0], filename_prefix: 'omniAI/video', format: 'auto', codec: 'auto' } },
   }),
 };
+// 🖼 Z-Image-Turbo (open): ComfyUI's own template, 8 quick steps.
+const ZIMAGE = {
+  id: 'z-image', label: 'Z-Image Turbo (free, on this computer)', kind: 'picture', template: 'Templates › Image › “Z-Image-Turbo”',
+  files: { unet: ['diffusion_models', 'z_image_turbo_bf16.safetensors'], clip: ['text_encoders', 'qwen_3_4b.safetensors'], vae: ['vae', 'ae.safetensors'] },
+  build: ({ prompt, width, height, seed, names }) => ({
+    28: { class_type: 'UNETLoader', inputs: { unet_name: names.unet, weight_dtype: 'default' } },
+    30: { class_type: 'CLIPLoader', inputs: { clip_name: names.clip, type: 'lumina2', device: 'default' } },
+    29: { class_type: 'VAELoader', inputs: { vae_name: names.vae } },
+    11: { class_type: 'ModelSamplingAuraFlow', inputs: { model: ['28', 0], shift: 3 } },
+    27: { class_type: 'CLIPTextEncode', inputs: { clip: ['30', 0], text: prompt } },
+    33: { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['27', 0] } },
+    13: { class_type: 'EmptySD3LatentImage', inputs: { width, height, batch_size: 1 } },
+    3: { class_type: 'KSampler', inputs: { model: ['11', 0], positive: ['27', 0], negative: ['33', 0], latent_image: ['13', 0], seed, steps: 8, cfg: 1, sampler_name: 'res_multistep', scheduler: 'simple', denoise: 1 } },
+    8: { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['29', 0] } },
+    9: { class_type: 'SaveImage', inputs: { images: ['8', 0], filename_prefix: 'omniAI/picture' } },
+  }),
+};
+const RECIPES = [WAN, ZIMAGE];
+const PICTURE_SIZES = { square: [1024, 1024], wide: [1280, 720], tall: [720, 1280] };
 const SIZES = { wide: [1280, 704], tall: [704, 1280], 'wide-small': [832, 480], 'tall-small': [480, 832] };
 const MEDIA = /\.(mp4|webm|mov|mkv|gif|webp|png|jpe?g)$/i;
 
@@ -86,9 +105,9 @@ function createComfy({ url = () => '', dir }) {
     fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, id + '.json'), JSON.stringify(w, null, 2));
     return `own:${id}`;
   }
-  async function wanNames(base) {
+  async function modelNames(base, recipe) {
     const names = {}, missing = [];
-    for (const [k, [folder, file]] of Object.entries(WAN.files)) {
+    for (const [k, [folder, file]] of Object.entries(recipe.files)) {
       const have = await (await call(base, `/models/${folder}`, { raw: true })).json().catch(() => []);
       const hit = Array.isArray(have) && have.find((f) => String(f).split(/[\\/]/).pop() === file);
       if (hit) names[k] = hit; else missing.push(`${file} (in models/${folder})`);
@@ -97,10 +116,10 @@ function createComfy({ url = () => '', dir }) {
   }
   async function status() {
     const c = await find();
-    const recipes = own().map((n) => ({ id: `own:${n}`, label: `${n} (your workflow)`, ready: true, missing: [] }));
+    const recipes = own().map((n) => ({ id: `own:${n}`, label: `${n} (your workflow)`, kind: 'any', ready: true, missing: [] }));
     if (!c) return { running: false, recipes };
-    const { missing } = await wanNames(c.base);
-    return { running: true, ...c, recipes: [{ id: WAN.id, label: WAN.label, ready: !missing.length, missing }, ...recipes] };
+    const built = await Promise.all(RECIPES.map(async (r) => { const { missing } = await modelNames(c.base, r); return { id: r.id, label: r.label, kind: r.kind, template: r.template, ready: !missing.length, missing }; }));
+    return { running: true, ...c, recipes: [...built, ...recipes] };
   }
 
   async function upload(base, image) {
@@ -112,11 +131,12 @@ function createComfy({ url = () => '', dir }) {
   async function queue(base, id, o) {
     const image = o.image ? await upload(base, o.image) : '', seed = crypto.randomInt(2 ** 47);
     let graph;
-    if (o.recipe === WAN.id) {
-      const { names, missing } = await wanNames(base);
+    const built = RECIPES.find((r) => r.id === o.recipe);
+    if (built) {
+      const { names, missing } = await modelNames(base, built);
       if (missing.length) throw new Error(`ComfyUI is missing: ${missing.join(', ')}.`);
-      const [width, height] = SIZES[o.size] || SIZES.wide;
-      graph = WAN.build({ prompt: o.prompt, width, height, seconds: o.seconds, seed, image, names });
+      const sizes = built.kind === 'picture' ? PICTURE_SIZES : SIZES, [width, height] = sizes[o.size] || Object.values(sizes)[0];
+      graph = built.build({ prompt: o.prompt, width, height, seconds: o.seconds, seed, image, names });
     } else {
       const n = String(o.recipe).replace(/^own:/, '');
       if (!own().includes(n)) throw new Error('That workflow is not there any more.');

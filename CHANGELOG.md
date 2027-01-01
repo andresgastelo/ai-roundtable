@@ -2,6 +2,17 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.32 — 2027-01-01
+**🖼 Make a picture by asking for it in the chat.** Type "draw a logo for a coffee shop called Alpaca" (or press 🎨).
+- **With your own ChatGPT plan, no API key:** omniAI uses the picture tool inside the Codex app. It needs Plus or higher. A second ChatGPT account works too, with its own sign-in.
+- **Or free on your own computer** with ComfyUI and Z-Image Turbo, or your own ComfyUI workflow.
+- Choose square, wide or tall. Attach a picture (📎) to have it changed (ChatGPT, or your own workflow).
+- **Your AIs grade it**, and one click opens the window with a better description.
+- **One picture, more uses:** "🧊 Make it 3D" and "🎬 Bring it to life" start from the picture you just made. You still see the price first.
+- Fixed: "make the video louder" or "make the 3D model rotate faster" opened the Make window. Changes to something you already have now go to your AIs.
+- Not included yet: pictures by Antigravity, because how it saves them could not be confirmed.
+- Tested with a stand-in for Codex, and the Z-Image steps were accepted by the real ComfyUI. Not yet run with a real ChatGPT sign-in or the real Z-Image model.
+
 ## 0.8.31 — 2027-01-01
 **🎬 Make a video by asking for it in the chat, free, on your own computer.** Type "generate a video of a llama surfing" (or press 🎨 › Video).
 - Made with **ComfyUI**, a free program on your computer: no account, no credits, no limits. omniAI finds it, tells you what is missing, sends the job, shows progress, and plays the video in the chat.

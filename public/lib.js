@@ -81,25 +81,35 @@
   function makeIntent(text) {
     const t = String(text).replace(/\s+/g, ' ').trim();
     if (!t || t.length > 900 || /(^|\s)@[a-z]/i.test(t)) return null;
-    const m = t.match(/^(?:(?:hey|hi|ok|okay|now|please|omni ?ai)[,!]? )*(?:(?:can|could|would|will) you (?:please )?|(?:i|we)(?: want| need|(?: would|'d|’d) like)(?: you)? to |let(?:'|’)?s )?(?:please )?(?:make|create|generate|build|design|model|sculpt|(?:i|we) (?:want|need)|give me)\b(.*)$/i);
+    const m = t.match(/^(?:(?:hey|hi|ok|okay|now|please|omni ?ai)[,!]? )*(?:(?:can|could|would|will) you (?:please )?|(?:i|we)(?: want| need|(?: would|'d|’d) like)(?: you)? to |let(?:'|’)?s )?(?:please )?(?:make|create|generate|build|design|model|sculpt|draw|paint|(?:i|we) (?:want|need)|give me)\b(.*)$/i);
     if (!m) return null;
     const rest = m[1].trim();
+    // "make the logo bigger", "make the video louder": a change to something that is already there, so that is for the AIs.
+    const fresh = (m) => { const after = rest.slice(m[0].length).trim(); return /^(?:(?:me|us) )?(?:the|my|our|your|this|that|these|those)\b/i.test(rest) ? /^of\b/i.test(after) : /^(?:$|[^a-z]|(?:of|for|about|showing|where|that|which|with|using|in|on|from|as|like|called|named|saying|and|at)\b)/i.test(after); };
     // 🎬 "generate a video of a llama surfing"
     const v = rest.match(/^(?:(?:me|us) )?(?:(?:an?|the|some|one|my|another|new) )*((?:[\w'’-]+ ){0,5}?)(videos?(?: clips?)?|movie clip|film clip|short film|animated clip)\b(?! ?(?:game|games|player|app|application|web|site|page|editor|editing|script|call|chat|conference|platform|library|tutorial|plan|list|title|description|downloader|converter|generator|tool|idea|ideas|store|intro text))/i);
-    if (v && !/\b(?:of|for|about|list|plan|web ?site|site|app|application|page|script|guide|game|store|outline|storyboard)\b/i.test(v[1])) {
+    if (v && fresh(v) && !/\b(?:of|for|about|list|plan|web ?site|site|app|application|page|script|guide|game|store|outline|storyboard)\b/i.test(v[1])) {
       const s = t.match(/\b(\d+) ?-?(?:s|sec|secs|seconds?)\b/i);
       const p = `${v[1]}${rest.slice(v[0].length)}`.replace(/\b(?:with|using|in) (?:comfy ?ui|wan(?: ?2\.2)?)\b/gi, '').replace(/\s+/g, ' ').replace(/^[ ,.:-]+|[ ,]+$/g, '').replace(/^(?:of|about|showing|where|that shows|with) /i, '').trim();
       return { kind: 'video', prompt: /^[.!?]*$/.test(p) ? '' : p, seconds: s ? Number(s[1]) : 0, tall: /\b(?:tiktok|reels?|shorts|vertical|portrait|9:16)\b/i.test(t) };
     }
+    // 🖼 "draw me a logo of…", "create a picture of…"
+    const g = rest.match(/^(?:(?:me|us) )?(?:(?:an?|the|some|one|my|another|new) )*((?:[\w'’-]+ ){0,5}?)(pictures?|images?|photos?|drawings?|illustrations?|paintings?|logos?|posters?|wallpapers?|stickers?|sprites?|textures?)\b(?! ?(?:viewer|app|application|web|site|page|gallery|editor|editing|script|uploader|upload|generator|library|plan|list|tool|folder|book|album|frame|carousel|slider|game|recognition|classifier|converter|description|prompt))/i);
+    if (g && fresh(g) && !/\b(?:of|for|about|list|plan|web ?site|site|app|application|page|script|guide|game with|store|with|from)\b/i.test(g[1]) && !/\bmeshy\b/i.test(t)) {
+      const keep = /^(?:picture|image|photo)/i.test(g[2]) ? '' : g[2] + ' ';
+      const p = `${g[1]}${keep}${rest.slice(g[0].length).trim()}`.replace(/\s+/g, ' ').replace(/^[ ,.:-]+|[ ,]+$/g, '').replace(/^(?:of|showing|where|that shows|with) /i, '').trim();
+      return { kind: 'picture', prompt: /^[.!?]*$/.test(p) ? '' : p, tall: /\b(?:tiktok|reels?|story|vertical|portrait|9:16|poster|phone wallpaper)\b/i.test(t), wide: /\b(?:wide|landscape|banner|16:9|thumbnail|desktop wallpaper)\b/i.test(t) };
+    }
     const noun = /^(?:(?:me|us) )?(?:(?:an?|the|some|one|my|another|new) )*((?:[\w'’-]+ ){0,5}?)(3-?d[- ](?:printable )?(?:model|asset|object|character|print|figure|figurine|prop|mesh|sculpture)|(?:game|blender|unreal|unity|meshy) (?:asset|model|prop)|asset|stl|glb|fbx|(?:printable|low[- ]poly) (?:model|figure|figurine)|3-?d[- ]printed(?= \w))s?\b(?! ?(?:viewer|app|application|web|site|page|player|editor|script|plan|list|guide|tutorial|generator|library|store|shop|pipeline|manager|game|tool|folder|file format))/i;
     const n = rest.match(noun), meshy = /\b(?:with|using|in|on|from) meshy\b/i.test(t), printed = /\b(?:for|to) (?:my )?3-?d[- ]?print(?:ing|er)?\b/i.test(t);
+    if (n && !/printed/i.test(n[2]) && /^(?:(?:me|us) )?(?:the|my|our|your|this|that)\b/i.test(rest) && !fresh(n)) return null;
     const other = /\b(?:of|for|about|list|plan|web ?site|site|app|application|page|script|guide|tutorial|video|game|store|shop|business|budget|logo|comparison)\b/i;
     if (n ? other.test(n[1].replace(/\bgame $/i, '')) : !(meshy || printed) || other.test(rest.replace(/\bfor (?:my )?3-?d[- ]?print(?:ing|er)?\b.*$/i, '').split(/\b(?:of|with)\b/i)[0])) return null;
     const size = t.match(/(\d+(?:[.,]\d+)?) ?(mm|millimet(?:er|re)s?|cm|centimet(?:er|re)s?|in|inch|inches)\b/i);
     const mm = size ? Math.round(parseFloat(size[1].replace(',', '.')) * (/^m/i.test(size[2]) ? 1 : /^c/i.test(size[2]) ? 10 : 25.4)) : 0;
     const use = /\bprint(?:able|ing|er|ed)?\b|\bstl\b/i.test(t) ? 'print' : /\b(?:auto ?cad|cad|fusion(?: 360)?|solidworks|sketchup|revit)\b/i.test(t) ? 'cad' : 'game';
     let p = n ? `${n[1]}${rest.slice(n[0].length)}` : rest.replace(/^(?:(?:me|us) )?(?:(?:an?|the|some|one) )*/i, '');
-    p = p.replace(/\b(?:with|using|in|on|from) meshy\b/gi, '').replace(/\b(?:for|to) (?:my )?(?:3-?d[- ]?print(?:ing|er)?|print(?:ing)?|blender|unreal(?: engine)?|unity|auto ?cad|cad|fusion(?: 360)?|solidworks|sketchup|revit)\b/gi, '')
+    p = p.replace(/^(?:from|of|out of) (?:this|the|my|that|the attached) (?:picture|image|photo|drawing)\b/i, '').replace(/\b(?:with|using|in|on|from) meshy\b/gi, '').replace(/\b(?:for|to) (?:my )?(?:3-?d[- ]?print(?:ing|er)?|print(?:ing)?|blender|unreal(?: engine)?|unity|auto ?cad|cad|fusion(?: 360)?|solidworks|sketchup|revit)\b/gi, '')
       .replace(/\s+/g, ' ').replace(/^[ ,.:-]+|[ ,]+$/g, '').replace(/^(?:of|for|that is|which is|showing|like) /i, '').replace(/ ([,.])/g, '$1').trim();
     return { kind: '3d', prompt: /^(?:or something(?: like that)?)?[.!?]*$/i.test(p) ? '' : p, use, heightMm: use === 'print' ? mm : 0 };
   }
