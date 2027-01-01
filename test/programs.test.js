@@ -39,6 +39,11 @@ test('installs only what is missing, goes on after a failure, and believes the c
   assert.throws(() => installMissing('everything'), /choose none, core, all/);
 });
 
+test('finds programs in a folder the person chose for npm', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-npm-'));
+  try { const at = process.platform === 'win32' ? dir : path.join(dir, 'bin'); assert.strictEqual(require('../worker/programs.js').folders({ npm_config_prefix: dir })[0], at); } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
 test('the Windows installer keeps Windows line ends (cmd loses its labels without them)', () => {
   const t = fs.readFileSync(path.join(__dirname, '..', 'install', 'install.cmd'), 'latin1');
   assert.ok(!/[^\r]\n/.test(t)); assert.ok(!/[^\x00-\x7f]/.test(t));

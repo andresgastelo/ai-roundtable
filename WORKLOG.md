@@ -457,4 +457,5 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Installer: asked by the owner to bring every program along. They are downloaded from their makers, not packed in: that keeps them signed, current and under their own licences. build.yml now takes Node.js off a real Windows machine and runs the installer and the program list there. Tried on Linux: Codex and Muse really installed; claude.ai refuses this cloud machine, which showed that Mac and Linux needed the npm way as a second try.
 - The test for the new default found that it never applied (the page stored an empty chat list first). Fixed.
 - NOT verified: a real microphone (tested with a stand-in), Windows voices, and whether real answers get better with the new discussion rules.
-- Tests: programs (5, new), server (+1), e2e (+2), operator, release, teach. All 265 pass.
+- Tests: programs (5, new), server (+1), e2e (+2), operator, release, teach. All 266 pass.
+- First try on a real Windows machine without Node.js: Node.js, omniAI, Claude Code, Antigravity and Muse installed by themselves; Codex installed but was not found, because npm's programs were in another folder there. Fixed.

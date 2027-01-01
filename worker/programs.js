@@ -13,12 +13,19 @@ const IS_WIN = process.platform === 'win32';
 const winget = (id) => `winget install -e --id ${id} --accept-source-agreements --accept-package-agreements`;
 const ps = (url) => `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm ${url} | iex"`;
 
+// Some people keep npm's programs in a folder of their own (npm config set prefix …).
+function npmFolder(env) {
+  let dir = env.npm_config_prefix || env.NPM_CONFIG_PREFIX || '';
+  if (!dir) { try { dir = (fs.readFileSync(path.join(os.homedir(), '.npmrc'), 'utf8').match(/^\s*prefix\s*=\s*"?(.+?)"?\s*$/m) || [])[1] || ''; } catch {} }
+  dir = dir.replace(/^~(?=[\\/])/, os.homedir()).replace(/\$\{(\w+)\}/g, (x, k) => env[k] ?? x);
+  return dir && path.isAbsolute(dir) ? (IS_WIN ? dir : path.join(dir, 'bin')) : '';
+}
 // Where these programs end up. A window that was already open keeps its old PATH, so look here too.
 function folders(env = process.env) {
-  const home = os.homedir();
-  if (!IS_WIN) return [path.join(home, '.local', 'bin'), path.join(home, '.omniAI', 'node', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.bun', 'bin')];
+  const home = os.homedir(), npm = npmFolder(env);
+  if (!IS_WIN) return [npm, path.join(home, '.local', 'bin'), path.join(home, '.omniAI', 'node', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.bun', 'bin')].filter(Boolean);
   const local = env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), files = env.ProgramFiles || 'C:\\Program Files';
-  return [path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm'), path.join(home, '.local', 'bin'), path.join(files, 'nodejs'),
+  return [npm, path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'npm'), path.join(home, '.local', 'bin'), path.join(files, 'nodejs'),
     // Muse's Windows installer puts muse.cmd in %LOCALAPPDATA%\Programs\muse (read from dev.meta.ai/install.ps1, 2026-12-31).
     env.MUSE_INSTALL_DIR, path.join(local, 'Programs', 'muse'), path.join(local, 'Programs', 'Ollama'),
     path.join(files, 'GitHub CLI'), path.join(files, 'Git', 'cmd'),
