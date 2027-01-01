@@ -73,7 +73,12 @@ const turns = new Map();
 const TURN_ID = /^[\w-]{6,64}$/;
 function turnInfo(id) {
   const t = turns.get(id);
-  return t ? { id, label: t.label, started: t.started, seconds: Math.round((Date.now() - t.started) / 1000), tail: t.tail, stopped: !!t.stopped } : null;
+  return t ? { id, label: t.label, started: t.started, seconds: Math.round((Date.now() - t.started) / 1000), tail: t.tail, last: lastLine(t), stopped: !!t.stopped } : null;
+}
+// The newest line the app printed that is its own: some apps (Codex) print omniAI's whole prompt back first.
+function lastLine(t) {
+  const lines = t.tail.split(/\r?\n/).map((l) => l.trim()).filter((l) => /[\p{L}\p{N}]/u.test(l));
+  return lines.reverse().find((l) => !t.sent.includes(l)) || '';
 }
 function stopTurn(id) {
   const t = turns.get(id);
@@ -107,15 +112,15 @@ function runSafe(cmd, args, opts = {}) {
   const { cwd, env = process.env, input = '', timeoutMs = 180000, turnId = '', label = path.basename(String(cmd)) } = opts;
   return new Promise((resolve, reject) => {
     let file, argv, extra;
-    try { [file, argv, extra] = plan(cmd, args.map(String), env); } catch (e) { return reject(e); }
+    try { [file, argv, extra] = opts.raw || plan(cmd, args.map(String), env); } catch (e) { return reject(e); }
     let child;
     try {
       child = spawn(file, argv, { cwd, env, windowsHide: true, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'], ...extra });
     } catch (e) { return reject(new Error(`Could not start ${label}: ${e.message}`)); }
     let t = null;
     if (turnId && TURN_ID.test(turnId)) {
-      t = turns.get(turnId) || { label, started: Date.now(), tail: '', children: new Set(), stopped: false };
-      t.children.add(child); t.label = label;
+      t = turns.get(turnId) || { label, started: Date.now(), tail: '', sent: '', children: new Set(), stopped: false };
+      t.children.add(child); t.label = label; t.sent = `${input}\n${args.join('\n')}`;
       turns.set(turnId, t);
       if (t.stopped) killTree(child);
     }
@@ -132,4 +137,14 @@ function runSafe(cmd, args, opts = {}) {
   });
 }
 
-module.exports = { scrubEnv, resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };
+// Run a whole command line the way a terminal would (the test command YOU set, never text from an AI).
+// Windows: cmd.exe does its own quoting. Without windowsVerbatimArguments Node turns every " into \", so
+// node -e "process.exit(1)" ran as a harmless piece of text, ended with 0, and a failing test looked passed.
+function shellPlan(line, env = process.env, win = IS_WIN) {
+  return win
+    ? [env.ComSpec || process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true }]
+    : ['/bin/sh', ['-c', line], {}];
+}
+function runShell(line, opts = {}) { return runSafe('shell', [], { ...opts, raw: shellPlan(String(line), opts.env) }); }
+
+module.exports = { runShell, shellPlan, scrubEnv, resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };

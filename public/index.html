@@ -640,6 +640,11 @@
     <label for="combiner">★ Who writes "Combine answers"</label>
     <select id="combiner"></select>
   </div>
+  <div class="field">
+    <label>⬆ Version and updates</label>
+    <div class="row"><span id="setVer"></span><button type="button" id="setUpd">Check for updates</button></div>
+    <div class="help" id="setUpdMsg" role="status"></div>
+  </div>
   <div class="tips">
     <b>Tips</b><br>
     • Type <code>@claude</code>, <code>@chatgpt</code>, <code>@gemini</code>, <code>@antigravity</code> or <code>@muse</code> to ask only those AIs. Everyone else keeps listening.<br>
@@ -877,7 +882,8 @@ function setBody(d, text, { ms, error, onRetry, model } = {}) {
     if (onRetry) { const b = document.createElement('button'); b.type = 'button'; b.textContent = '↻ Retry'; b.onclick = onRetry; tools.appendChild(b); }
     return;
   }
-  body.innerHTML = omni.renderMarkdown(omni.planForDisplay(text, label));
+  if (/^\W*pass\W*$/i.test(text)) body.innerHTML = '<span class="muted">👍 Nothing new to add.</span>'; // the word the AIs use in a discussion
+  else body.innerHTML = omni.renderMarkdown(omni.planForDisplay(text, label));
   const copy = document.createElement('button');
   copy.type = 'button'; copy.textContent = 'Copy';
   copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = '✓ Copied'; setTimeout(() => (copy.textContent = 'Copy'), 1200); } catch {} };
@@ -1046,8 +1052,7 @@ function watchTurn(turnId, b) {
       if (!alive || t.done || !body.querySelector('.dots')) return;
       let p = body.querySelector('.progress');
       if (!p) { p = document.createElement('div'); p.className = 'progress'; body.appendChild(p); }
-      const last = String(t.tail || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
-      p.textContent = `${t.step || 'Working'} · ${t.seconds}s` + (last ? ` · ${last.slice(0, 140)}` : '');
+      p.textContent = `${t.step || 'Working'} · ${t.seconds}s` + (t.last ? ` · latest output: ${t.last.slice(0, 120)}` : '');
     } catch {}
     if (alive) setTimeout(tick, 1500);
   };
@@ -1457,6 +1462,7 @@ function fillEfforts() {
   $('effortSel').innerHTML = '<option value="">Default</option>' + efforts.map((e) => `<option value="${e}">${EFFORT_NAMES[e] || e}</option>`).join('');
   $('effortSel').value = efforts.includes(keep) ? keep : '';
 }
+const listAge = (l) => (l.saved ? ` (The app didn't answer just now; this is the list it gave on ${new Date(l.at).toLocaleDateString()}.)` : '');
 function openModelDlg(id) {
   modelFor = id;
   const list = modelLists[baseOf(id)] || { models: [] };
@@ -1469,8 +1475,8 @@ function openModelDlg(id) {
   $('modelSel').value = known ? cur.model || '' : '__other';
   $('modelCustom').value = known ? '' : cur.model;
   $('modelCustom').style.display = known ? 'none' : '';
-  $('modelSource').textContent = list.via === 'antigravity' && list.source === 'app' ? `✓ Gemini runs through Antigravity on this computer, so this list comes from Antigravity's own app: the Gemini models your Google plan can use right now.`
-    : list.source === 'app' ? `✓ This list comes from ${label(id)}'s own app on this computer, so it shows exactly the models your plan can use right now. Pick a lighter model or a lower thinking level to use less of your limit.`
+  $('modelSource').textContent = list.via === 'antigravity' ? (list.source === 'app' ? `✓ Gemini answers through Antigravity on this computer, so these are the Gemini models Antigravity's own app lists for your Google plan.${listAge(list)}` : `Gemini answers through Antigravity on this computer. Antigravity couldn't list its models just now, so these are the names from Google's documentation. ↻ Refresh list to try again.`)
+    : list.source === 'app' ? `✓ This list comes from ${label(id)}'s own app on this computer, so it shows exactly the models your plan can use right now. Pick a lighter model or a lower thinking level to use less of your limit.${listAge(list)}`
     : list.source === 'known' ? (baseOf(id) === 'chatgpt' ? `${label(id)}'s app couldn't list its models, so this is OpenAI's list (checked ${list.checked}). If a model isn't on your plan, ${label(id)} will say so. ↻ Refresh list after signing in to see your plan's own list.`
       : `${label(id)} runs Google's Gemini models, like Gemini Neon. If a model isn't on your plan, ${label(id)} will say so; pick another or keep the default. ↻ Refresh list to read your plan's list from the app.`)
     : list.source === 'aliases' ? `These names always point to ${label(id)}'s newest model of each kind (versions checked ${list.checked}), so they stay current. Sonnet and Haiku use less of your limit than Opus. You can also type a full model name.`
@@ -1789,7 +1795,7 @@ function paintTaskBar() {
     </div>
     <div class="row"><div class="phases" id="tbPhases" role="group" aria-label="Phase"></div>
       <label class="small">Implementer <select id="tbImpl"></select></label>
-      <label class="small">Tests <input id="tbCmd" style="width:150px" placeholder="e.g. npm test"></label>
+      <label class="small">Tests <input id="tbCmd" autocomplete="off" spellcheck="false" style="width:150px" placeholder="e.g. npm test"></label>
       <label class="small" title="Most time one implementer turn may take, fix rounds included. When it is used up, omniAI stops starting fix rounds.">⏱ <select id="tbBudget"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
       <label class="small" title="This task's code only goes to AIs on this computer (Ollama), never to an online service."><input type="checkbox" id="tbPrivate"> 🔒 Local only</label>
       <button type="button" class="ghost small" id="tbReplay" title="Run this task again from the same starting point with another AI, to compare how they do">🔁 Replay</button>
@@ -1823,14 +1829,18 @@ function paintTaskBar() {
   const tests = t.tests;
   // Say which version the tests ran on, and whether that is the candidate being reviewed.
   const testedOther = tests && t.candidateSha && tests.sha !== t.candidateSha;
-  $('tbTests').textContent = !tests ? 'Tests: not run' : testedOther ? `Tests ran on an earlier version (${short(tests.sha)}): run again` : tests.passed ? `✓ Tests passed${t.candidateSha ? ' on this candidate' : ''} (${short(tests.sha)})` : `✗ Tests failed (exit ${tests.code})`;
+  $('tbTests').textContent = !tests ? 'Tests: not run' : testedOther ? `Tests ran on an earlier version (${short(tests.sha)}): run again` : tests.passed ? `✓ Tests passed${t.candidateSha ? ' on this candidate' : ''} (${short(tests.sha)})` : `✗ Tests failed (exit ${tests.code}${tests.quiet ? ', no output' : ''})`;
+  if (!tests && t.retest) { $('tbTests').textContent = 'Tests: run again'; $('tbTests').title = 'The earlier result came from a version of omniAI that could show a failing test as passed on Windows (commands with quotes), so it no longer counts.'; }
   $('tbTests').title = tests?.testedSha ? `Run on ${short(tests.testedSha)}, which has exactly the same files as the candidate ${short(tests.sha)}.` : '';
   $('tbTests').className = 'pill' + (!tests || testedOther ? '' : tests.passed ? ' ok' : ' bad');
   if (tests?.log) { $('tbLog').style.display = ''; $('tbLog').onclick = async (e) => { e.preventDefault(); const r = await (await fetch(`/api/task?id=${t.id}&log=${tests.log}`)).json(); openDiff('Test log', r.log || r.error, ''); }; }
   $('tbRunTests').onclick = () => {
     // No test command yet: ask for one right here instead of a pop-up.
     if (!$('tbCmd').value.trim()) { $('tbHelp').textContent = '▶ First type the command that runs this project\'s tests in the "Test command" box (for example npm test, pytest, or echo ok for a project without tests), then press Enter and click ▶ Run tests again.'; $('tbCmd').focus(); $('tbCmd').classList.add('needs'); return; }
-    taskAction('/api/task/test', {}, $('tbRunTests'), 'Running tests…');
+    taskAction('/api/task/test', {}, $('tbRunTests'), 'Running tests…').then((ok) => {
+      const r = ok && taskState?.task.tests; if (!r) return;
+      $('tbHelp').textContent = `${r.passed ? '✓ Tests passed' : '✗ Tests failed'}: \`${r.cmd}\` ended with exit code ${r.code} after ${r.seconds} s${r.quiet ? ' and printed nothing' : ''}. Click "log" for the full output.`;
+    });
   };
   for (const ph of ['plan', 'implement', 'review', 'ship']) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = PHASE_NAMES[ph];
@@ -1843,6 +1853,7 @@ function paintTaskBar() {
   const sel = $('tbImpl');
   sel.innerHTML = '<option value="">Choose…</option>';
   for (const id of connected()) { const o = document.createElement('option'); o.value = id; o.textContent = label(id); sel.appendChild(o); }
+  addUnavailable(sel);
   sel.value = t.implementer || '';
   sel.onchange = async () => {
     const prev = t.implementer, next = sel.value, hadApproval = !!t.approval;
@@ -1880,8 +1891,9 @@ function paintTaskBar() {
       const last = current()?.history.at(-1); if (last && r.synced) { (last.notes ||= []).push(n); saveChats(); }
       divider($('log'), n); $('log').scrollTop = $('log').scrollHeight;
       $('tbHelp').textContent = n;
-      b.disabled = false; b.textContent = r.synced ? '✓ Updated' : '✓ Already up to date';
-      setTimeout(() => { b.textContent = '⟳ Update from base'; }, 5000);
+      const nb = $('tbSync'); // painting the bar made a new button
+      nb.textContent = r.synced ? '✓ Updated' : '✓ Already up to date';
+      setTimeout(() => { nb.textContent = '⟳ Update from base'; }, 5000);
       return;
     } catch (e) { $('tbHelp').textContent = '⟳ ' + e.message; alert(e.message); }
     b.disabled = false; b.textContent = '⟳ Update from base';
@@ -1914,7 +1926,7 @@ function paintTaskBar() {
 async function taskAction(url, body, btn, busyText) {
   const old = btn?.textContent;
   if (btn) { btn.disabled = true; if (busyText) btn.textContent = busyText; }
-  try { taskState = await post(url, { id: taskOf(), ...body }); paintTaskBar(); }
+  try { taskState = await post(url, { id: taskOf(), ...body }); paintTaskBar(); return true; }
   catch (e) { alert(e.message); refreshTask(); }
   finally { if (btn) { btn.disabled = false; if (busyText) btn.textContent = old; } }
 }
@@ -2234,6 +2246,10 @@ async function openOutcomes(p) {
 }
 $('outClose').onclick = () => $('outDlg').close();
 
+// AIs that can't be picked now stay visible, greyed out, so nobody wonders where they went.
+function addUnavailable(sel) {
+  for (const id of ORDER.filter((x) => !connected().includes(x))) { const o = document.createElement('option'); o.disabled = true; o.textContent = `${label(id)} (not connected)`; sel.appendChild(o); }
+}
 // 🔁 Replay: same start, another AI, same first request.
 let replayFrom = null;
 function openReplay(t) {
@@ -2244,6 +2260,9 @@ function openReplay(t) {
   const builders = connected().filter((id) => BUILDERS.includes(baseOf(id)) && ['account', 'local'].includes(providers[id]?.mode) && (!t.private || /^ollama/.test(id)));
   $('replayWho').innerHTML = '';
   for (const id of builders) { const o = document.createElement('option'); o.value = id; o.textContent = label(id) + (id === t.implementer ? ' (this task’s current implementer)' : ''); $('replayWho').appendChild(o); }
+  for (const id of connected().filter((x) => !builders.includes(x))) addOff(id, t.private && !/^ollama/.test(id) ? 'this task is local only' : 'can’t edit files here');
+  addUnavailable($('replayWho'));
+  function addOff(id, why) { const o = document.createElement('option'); o.disabled = true; o.textContent = `${label(id)} (${why})`; $('replayWho').appendChild(o); }
   $('replayWho').value = builders.find((id) => id !== t.implementer) || builders[0] || '';
   $('replayNote').textContent = builders.length ? '' : 'Connect an AI that can build first.';
   $('replayDlg').showModal();
@@ -2260,7 +2279,7 @@ $('replayGo').onclick = async () => {
     const chat = taskChat(st.task);
     chat.title = '🔁 ' + nt.title; saveChats(); renderChats();
     $('replayDlg').close();
-    chat.pendingNote = `🔁 Replay of "${t.title}" from the same starting commit ${short(t.baseSha)}, built by ${label(pid)}. omniAI sent the first request below for you.`;
+    chat.pendingNote = `🔁 Replay of "${t.title}" from the same starting commit ${short(t.baseSha)}, built by ${label(pid)}. omniAI sends the same first request again for you.`;
     openTask(st.task);
     await refreshTask();
     // Sent through the normal chat, so you see it working (and can't send it twice while it runs).
@@ -2655,6 +2674,7 @@ async function loadSetup() {
     else if (id === 'ollama') msg.textContent = a.signedIn === true ? 'Free: runs on this computer, no account and no usage limits. Pick the model with the model button under Ollama (a "coder" model is used by default when you have one). The first reply after starting takes 1–2 minutes while the model loads. It can also build: it writes whole files, omniAI saves them in the project and runs the tests for it.' : 'Free: runs AI models on this computer. No account, no usage limits, no payment. Needs a fairly recent PC (8 GB of memory or more).';
     else if (id === 'claude' && a.signedIn !== true) msg.textContent = 'Claude’s app needs a paid Claude plan (Pro or Max) to sign in. Ollama (below) is free and runs on this computer.';
     else if (id === 'antigravity') msg.textContent = 'Uses your own Google account and its Antigravity plan (sign in once in the Antigravity app), including the Gemini models such as Gemini Neon.' + (a.signedIn == null && a.installed ? ' omniAI can’t check its sign-in yet: if it replies with an error, click Sign in.' : '');
+    else if (id === 'chatgpt' && a.signedIn === true) msg.textContent = '✓ Codex is connected too: it uses this same ChatGPT sign-in and has its own seat in Your AI team, where it can implement tasks.';
     else if (id === 'muse' && a.installed && a.signedIn == null) msg.textContent = `omniAI can’t check ${a.label}’s sign-in yet. If it replies with an error, click Sign in.`;
     $('cards').appendChild(card);
   }
@@ -2780,7 +2800,7 @@ $('closeSetup').onclick = async () => { $('setup').close(); await loadProviders(
 async function loadVersion(manual = false) {
   try {
     const v = await (await fetch('/api/version')).json();
-    $('ver').textContent = 'version ' + v.version;
+    $('ver').textContent = 'version ' + v.version; $('setVer').textContent = 'omniAI ' + v.version;
     const u = await (await fetch('/api/update')).json();
     if (u.lastError) showUpdateProblem(u.lastError);
     if (!u.available) { if (manual) alert(u.managed ? `omniAI ${v.version}. Updates are managed by your organization.` : u.reason ? `Couldn’t check for updates (${u.reason}).` : `You have the latest version (${v.version}).`); return; }
@@ -2812,6 +2832,15 @@ async function loadVersion(manual = false) {
   } catch {}
 }
 $('ver').onclick = () => loadVersion(true);
+$('setUpd').onclick = async () => {
+  $('setUpd').disabled = true; $('setUpdMsg').textContent = 'Checking…';
+  try {
+    const u = await (await fetch('/api/update')).json();
+    $('setUpdMsg').textContent = u.managed ? 'Updates are managed by your organization.' : u.available ? `omniAI v${u.latest} is ready: close Settings and click ⬆ Update now at the top.` : u.reason ? `Couldn’t check for updates (${u.reason}).` : '✓ You have the latest version.';
+    if (u.available) loadVersion();
+  } catch (e) { $('setUpdMsg').textContent = 'Couldn’t check for updates: ' + e.message; }
+  $('setUpd').disabled = false;
+};
 // An update that Windows blocked (or that did not start) never replaces the working version: say what happened and what to do.
 function showUpdateProblem(text) {
   const box = $('update');

@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { runSafe, resolveCommand, scrubEnv } = require('./process.js');
+const { runSafe, runShell, resolveCommand, scrubEnv } = require('./process.js');
 
 let cfg = { dataDir: () => path.join(os.homedir(), '.omniAI'), projectsDir: () => path.join(os.homedir(), 'omniAI Projects'), log: () => {} };
 function init(options) { cfg = { ...cfg, ...options }; cache = null; }
@@ -24,10 +24,16 @@ const slug = (t) => String(t).toLowerCase().normalize('NFKD').replace(/[\u0300-\
 // ---------- storage ----------
 let cache = null;
 const file = (n) => path.join(cfg.dataDir(), n);
+// Up to v0.8.26, Windows ran test commands that contain quotes wrongly, and a failing one could look passed.
+// Results from then are not proof of anything: they count as "not run" (results since carry runner: 2).
+function untrusted(result, cmd, win = process.platform === 'win32') { return win && result.runner !== 2 && String(cmd || '').includes('"'); }
 function load() {
   if (cache) return cache;
   const read = (n) => { try { const v = JSON.parse(fs.readFileSync(file(n), 'utf8')); return Array.isArray(v) ? v : []; } catch { return []; } };
   cache = { projects: read('projects.json'), tasks: read('tasks.json') };
+  for (const t of cache.tasks) {
+    if (t.tests && untrusted(t.tests, t.tests.cmd)) { t.tests = null; t.approval = null; t.retest = true; }
+  }
   return cache;
 }
 function save() {
@@ -282,12 +288,18 @@ function autoFacts(dir) {
   if (has('index.html')) facts.push('Has index.html at the root (can be played in the browser with ▶ Play).');
   return facts;
 }
+const GENERAL_TEST = /^((npm|pnpm|yarn|bun) (run )?test|(python3? -m |py -m )?(pytest|unittest)|cargo test|go test( \.\/\.\.\.)?|dotnet test|mvn test|gradle test|(\.\/)?gradlew(\.bat)? test|make test|node --test)\s*$/;
 // The memory block for an AI's message: omniAI's own facts, the last verified test command, your confirmed facts.
 function memoryContext(t) {
   const p = projectOf(t);
   const lines = autoFacts(t.worktree).map((f) => `- ${f} (checked by omniAI)`);
-  const lastPass = load().tasks.filter((x) => x.projectId === p.id && x.tests?.passed).sort((a, b) => b.tests.at - a.tests.at)[0];
-  if (lastPass) lines.push(`- Tests run with \`${lastPass.tests.cmd}\` (passed in task "${lastPass.title}", ${new Date(lastPass.tests.at).toISOString().slice(0, 10)}; checked by omniAI)`);
+  // This task's own command. Without one, only a general command from another task (npm test, pytest…): a one-off check
+  // such as `node check-login.js` belongs to that other task, and made AIs go looking for its files.
+  if (t.testCmd) lines.push(`- This task's tests: \`${t.testCmd}\` (omniAI runs them itself)`);
+  else {
+    const lastPass = load().tasks.filter((x) => x.projectId === p.id && x.tests?.passed && GENERAL_TEST.test(x.tests.cmd)).sort((a, b) => b.tests.at - a.tests.at)[0];
+    if (lastPass) lines.push(`- This project's tests run with \`${lastPass.tests.cmd}\` (checked by omniAI)`);
+  }
   for (const m of (p.memory || []).filter((x) => x.verified)) lines.push(`- ${m.text}`);
   return lines.length ? `PROJECT MEMORY (verified facts about this project):\n${lines.join('\n')}\nIf you learn something lasting about this project, add a line starting with "MEMORY:" at the end of your reply; the user confirms it before it is used.` : 'If you learn something lasting about this project, add a line starting with "MEMORY:" at the end of your reply; the user confirms it before it is used.';
 }
@@ -354,14 +366,16 @@ async function recoverAfterRestart() {
 // One line per event: an implementer turn (tests, fix rounds, time), a review (ready or not), a push.
 function outcomesFile() { return path.join(cfg.dataDir(), 'outcomes.jsonl'); }
 function recordOutcome(ev) {
-  try { fs.mkdirSync(cfg.dataDir(), { recursive: true }); fs.appendFileSync(outcomesFile(), JSON.stringify({ at: Date.now(), ...ev }) + '\n'); } catch (e) { cfg.log('outcome-failed', e.message); }
+  try { fs.mkdirSync(cfg.dataDir(), { recursive: true }); fs.appendFileSync(outcomesFile(), JSON.stringify({ at: Date.now(), runner: 2, ...ev }) + '\n'); } catch (e) { cfg.log('outcome-failed', e.message); }
 }
 function readOutcomes() {
   try { return fs.readFileSync(outcomesFile(), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; }
 }
 // Per AI: how its work turned out, plus plain-English hints drawn from the numbers ("rules").
 function outcomeStats({ projectId = '' } = {}) {
-  const evs = readOutcomes().filter((e) => !projectId || e.projectId === projectId);
+  const cmdOf = Object.fromEntries(load().tasks.map((t) => [t.id, t.testCmd]));
+  const evs = readOutcomes().filter((e) => !projectId || e.projectId === projectId)
+    .map((e) => (e.type === 'implement' && e.tests && untrusted(e, cmdOf[e.taskId]) ? { ...e, tests: null } : e));
   const by = {};
   const row = (id) => (by[id] ||= { id, turns: 0, tested: 0, firstTry: 0, passed: 0, fixRounds: 0, ms: 0, reviews: 0, ready: 0, pushed: 0 });
   for (const e of evs) {
@@ -501,14 +515,11 @@ async function diff(id, { max = 200000, against } = {}) {
 async function runTests(id, { timeoutMs = 20 * 60000, turnId = '' } = {}) {
   const t = getTask(id);
   if (!t.testCmd) throw new TaskError('No test command set for this task. Set one in the task header (for example: npm test).');
-  const [shell, flag] = process.platform === 'win32' ? [process.env.ComSpec || 'cmd.exe', '/d /s /c'] : ['/bin/sh', '-c'];
   const t0 = Date.now();
   let r;
   try {
     // The test command is yours (set in the task), not an AI's, so it runs through the shell like in a terminal.
-    r = process.platform === 'win32'
-      ? await runSafe(shell, ['/d', '/s', '/c', t.testCmd], { cwd: t.worktree, env: scrubEnv({ ...process.env, ...aiEnv(), CI: '1' }).env, timeoutMs, turnId, label: 'tests' })
-      : await runSafe(shell, [flag, t.testCmd], { cwd: t.worktree, env: scrubEnv({ ...process.env, ...aiEnv(), CI: '1' }).env, timeoutMs, turnId, label: 'tests' });
+    r = await runShell(t.testCmd, { cwd: t.worktree, env: scrubEnv({ ...process.env, ...aiEnv(), CI: '1' }).env, timeoutMs, turnId, label: 'tests' });
   } catch (e) { r = { code: -1, out: '', err: e.message }; }
   const logDir = path.join(cfg.dataDir(), 'logs');
   fs.mkdirSync(logDir, { recursive: true });
@@ -519,14 +530,14 @@ async function runTests(id, { timeoutMs = 20 * 60000, turnId = '' } = {}) {
   const tail = (r.out + '\n' + r.err).trim().split('\n').slice(-40).join('\n').slice(-3000);
   const sha = await head(t).catch(() => '');
   const dirty = await isDirty(t).catch(() => false);
-  return update(id, (x) => { x.testRuns = n; x.tests = { cmd: x.testCmd, code: r.code, passed: r.code === 0, at: Date.now(), sha, dirty, log: path.basename(logFile), tail, seconds: Math.round((Date.now() - t0) / 1000) }; });
+  return update(id, (x) => { x.testRuns = n; delete x.retest; x.tests = { runner: 2, quiet: !tail, cmd: x.testCmd, code: r.code, passed: r.code === 0, at: Date.now(), sha, dirty, log: path.basename(logFile), tail, seconds: Math.round((Date.now() - t0) / 1000) }; });
 }
 function readLog(id, name) {
   const t = getTask(id);
   if (!new RegExp(`^${t.id}-\\d+\\.log$`).test(String(name))) throw new TaskError('No such log.');
   return fs.readFileSync(path.join(cfg.dataDir(), 'logs', name), 'utf8');
 }
-const testSummary = (t) => (t.tests ? `Tests (run by omniAI): \`${t.tests.cmd}\` exited with code ${t.tests.code}${t.tests.passed ? ' (passed)' : ' (FAILED)'}.${t.tests.passed ? '' : `\nLast lines of the output:\n\`\`\`\n${t.tests.tail}\n\`\`\``}` : 'Tests: not run yet.');
+const testSummary = (t) => (t.tests ? `Tests (run by omniAI): \`${t.tests.cmd}\` exited with code ${t.tests.code}${t.tests.passed ? ' (passed)' : ' (FAILED)'}.${t.tests.passed ? '' : !t.tests.tail ? ' It printed nothing.' : `\nLast lines of the output:\n\`\`\`\n${t.tests.tail}\n\`\`\``}` : 'Tests: not run yet.');
 
 // ---------- Chat-Diff Fallback ----------
 // An AI without file tools answers with a unified diff. omniAI checks it with `git apply --check` and keeps it
@@ -576,7 +587,7 @@ module.exports = {
   detectTestCmd,
   init, TaskError, PHASES, githubStatus, createGithubProject, listProjects, getProject, addLocalProject, cloneProject, removeProject,
   recordOutcome, readOutcomes, outcomeStats, setBudget, setPrivate, isLocalAi,
-  repairRoundsOf, setRepairRounds, commandPolicy, addMemory, setMemory, memoryList, autoFacts, memoryContext, proposeMemory, handoffNote, clearHandoff, syncFromBase, markRunning, clearRunning, recoverAfterRestart,
+  untrusted, repairRoundsOf, setRepairRounds, commandPolicy, addMemory, setMemory, memoryList, autoFacts, memoryContext, proposeMemory, handoffNote, clearHandoff, syncFromBase, markRunning, clearRunning, recoverAfterRestart,
   createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,
   checkpoint, restore, squashForReview, addReview, status, diff, runTests, readLog, testSummary,
   extractDiff, proposePatch, applyPatch, fileContext, aiEnv, git, gitOk, head, isDirty, update, invalidate, OMNI, ID,

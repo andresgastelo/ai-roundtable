@@ -222,7 +222,7 @@ test('Any implementer: omniAI runs the tests after its turn and sends failures b
   const r = await ok('/api/task/turn', { taskId: t4.id, provider: 'chatgpt', message: 'EDIT:f.txt:one' });
   assert.match(r.text, /fix round 1 of 1/);
   assert.match(r.text, /\*\*Fix round 1:\*\*/);
-  assert.match(r.text, /✗ omniAI ran the tests \(`exit 4`\): they fail \(exit 4\) after 1 fix round\./);
+  assert.match(r.text, /✗ omniAI ran the tests \(`exit 4`\): they fail \(exit 4, no output\) after 1 fix round\./);
   const st = await ok('/api/task/set', { id: t4.id });
   assert.strictEqual(st.task.testRuns, 2, 'tests ran twice: after the turn and after the one fix round');
   await assert.rejects(ok('/api/task/set', { id: t4.id, repairRounds: 9 }));
@@ -286,7 +286,7 @@ test('🧠 Project memory: omniAI facts and confirmed facts reach the AIs; facts
   const prompt = fs.readFileSync(path.join(home, 'codex.prompt'), 'utf8');
   assert.match(prompt, /PROJECT MEMORY \(verified facts about this project\):/);
   assert.match(prompt, /- Use tabs, not spaces\./);
-  assert.match(prompt, /Tests run with `[^`]+` \(passed in task/, 'the last command that passed, checked by omniAI');
+  assert.doesNotMatch(prompt, /tests run with `(?!npm test`)/i, 'a one-off check from another task is not shown here (AIs went looking for its files)');
   assert.match(r.text, /🧠 Proposed for the project memory \(you confirm it in 🧠 Memory\): The build needs Node 22\./);
   let m = await ok('/api/project/memory', { projectId: p1.id });
   const proposed = m.memory.find((x) => x.text === 'The build needs Node 22.');

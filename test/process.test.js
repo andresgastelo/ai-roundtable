@@ -36,6 +36,7 @@ test('Stop Turn ends the app and everything it started; progress is visible whil
   const info = turnInfo('turn-abc123');
   assert.strictEqual(info.label, 'slow');
   assert.match(info.tail, /step one/);
+  assert.strictEqual(info.last, 'step one', 'the newest line, for the progress line');
   const child = Number(fs.readFileSync(path.join(dir, 'child'), 'utf8'));
   assert.ok(alive(child));
   assert.ok(stopTurn('turn-abc123'));
@@ -52,4 +53,11 @@ test('timeouts end the whole tree and say so', { skip }, async () => {
   await assert.rejects(runSafe(script, [], { timeoutMs: 500, label: 'hang' }), /hang timed out/);
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(!alive(Number(fs.readFileSync(path.join(dir, 'child'), 'utf8'))));
+});
+
+test('the progress line never shows omniAI\'s own prompt that an app prints back', { skip }, async () => {
+  const p = runSafe('sh', ['-c', 'printf "reading %s\\n" files; cat; sleep 1'], { input: 'You are the IMPLEMENTER of this task.\nDo it well.', timeoutMs: 5000, turnId: 'turn-echo01', label: 'x' });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.strictEqual(turnInfo('turn-echo01').last, 'reading files');
+  await p;
 });

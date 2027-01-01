@@ -175,3 +175,14 @@ test('diagnostics are safe to paste in a public bug report', () => {
   assert.match(t, /~\/projects\/x/);
   assert.doesNotMatch(t, /abcdef123456|ghp_a|sk-ant-b/);
 });
+
+test('after other AIs\' replies, each AI is told it is now its own turn; copied replies are recognised', () => {
+  const { copiedFrom } = require('../server.js');
+  const last = buildMessages('ollama', [], 'Tabs or spaces?', { claude: 'Spaces.' }).at(-1).content;
+  assert.match(last, /Spaces\.[\s\S]*Now it is your turn, Ollama/);
+  assert.doesNotMatch(buildMessages('ollama', [], 'Hi', {}).at(-1).content, /your turn/);
+  const long = 'I would use spaces here because every editor shows them the same way and the linter can check it for the whole team.';
+  assert.strictEqual(copiedFrom(long + ' ', { claude: long }), 'claude');
+  assert.strictEqual(copiedFrom('Tabs are better for people who need a wider indent, since each person can set the width they can read.', { claude: long }), '');
+  assert.strictEqual(copiedFrom('Yes.', { claude: 'Yes.' }), '', 'short answers may be the same');
+});

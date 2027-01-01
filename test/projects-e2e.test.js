@@ -285,6 +285,18 @@ test('🧠 Memory dialog: omniAI facts, add a fact, stop using it, remove it', {
 test('🔁 Replay with another AI from the same start, then 📊 Outcomes shows both builders', { skip }, async () => {
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
   const orig = await page.evaluate(() => taskState.task);
+  // A test that fails without printing anything says so, in the pill and in the help line.
+  await page.fill('#tbCmd', 'node -e "process.exit(1)"'); await page.press('#tbCmd', 'Enter');
+  await page.waitForFunction(() => taskState.task.testCmd === 'node -e "process.exit(1)"');
+  await page.click('#tbRunTests');
+  await page.waitForFunction(() => /✗ Tests failed.*exit code 1.*printed nothing/.test(document.querySelector('#tbHelp').textContent), null, { timeout: 30000 });
+  assert.match(await page.textContent('#tbTests'), /✗ Tests failed \(exit 1, no output\)/);
+  if (await page.isVisible('#tbSync')) {
+    await page.click('#tbSync');
+    await page.waitForFunction(() => document.querySelector('#tbSync').textContent === '✓ Already up to date', null, { timeout: 30000 });
+  }
+  await page.fill('#tbCmd', orig.testCmd || ''); await page.press('#tbCmd', 'Enter');
+  await page.waitForFunction((c) => taskState.task.testCmd === c, orig.testCmd || '');
   await page.click('#tbReplay');
   await page.waitForSelector('#replayDlg[open]');
   assert.notStrictEqual(await page.inputValue('#replayWho'), orig.implementer, 'another AI is picked by default');

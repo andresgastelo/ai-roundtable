@@ -63,7 +63,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 5.7 Checkpoints before/after each implementer turn; ⏪ Restore; squash into one commit for review.
 - 5.8 ▶ Run tests: omniAI runs them; full log kept; AIs get the tail.
 - 5.9 AIs without file tools send a diff; omniAI checks it; you click Apply.
-- 5.12 Fix rounds: after every implementer turn omniAI runs the tests on that checkpoint and sends failures back (0–5 rounds, default 2). Ollama can make anchored edits and ask to read numbered lines.
+- 5.12 (v0.8.27: exit codes of test commands are proven on real Windows before each release; silent failures say so.) Fix rounds: after every implementer turn omniAI runs the tests on that checkpoint and sends failures back (0–5 rounds, default 2). Ollama can make anchored edits and ask to read numbered lines.
 - 5.13 Verification gate: Push needs the tests passed on exactly the approved commit, or your explicit OK; ▶ Run tests from the Push dialog. Secret isolation for AI apps and tests (OMNI_PASS_ENV to allow named variables); test-command policy.
 - 5.14 🧠 Project memory (verified facts only; AIs propose with "MEMORY:", you confirm). 🔁 Handoff note when the implementer changes. ⟳ Update from base (merge, conflicts refused). Crash recovery: unsaved task work becomes a checkpoint on restart.
 - 5.15 📊 Outcomes per project (local only) with tips; 🔁 Replay a task with another AI from the same start; ⏱ time budget per turn; 🔒 Local only tasks (Ollama only).

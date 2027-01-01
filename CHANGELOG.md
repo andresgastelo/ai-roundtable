@@ -2,6 +2,23 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.27 — 2027-01-01
+**Important fix: on Windows, a failing test could be shown as passed.**
+- **What was wrong:** on Windows, test commands containing quotes, like `node -e "process.exit(1)"`, were passed on wrongly. The test did not really run, and omniAI showed "✓ Tests passed". Fix rounds then never started, and the Push check could rely on a result that meant nothing. Commands without quotes, like `npm test`, were not affected.
+- **What changed:** the command now runs exactly as you typed it. This is tested on a real Windows computer before every release.
+- **Old results don't count:** earlier results from such commands on Windows are cleared, and any Push approval based on them is cancelled. The task says "Tests: run again", and 📊 Outcomes ignores them.
+- **Failing silently is visible:** the task bar says "✗ Tests failed (exit 1, no output)", and ▶ Run tests always tells you the command, exit code and time.
+
+**Other fixes from Muse's v0.8.26 test**
+- **AIs no longer look for files from another task:** project memory passed along another task's one-off test command. Each task now gets its own test command.
+- **Ollama copying another AI:** every AI is told when it is its own turn. If a local model still hands back another AI's reply, omniAI asks it once more for its own view, and tells you if it repeats again.
+- **Discussions:** "PASS" is shown as "👍 Nothing new to add."
+- **Progress line:** it no longer shows parts of omniAI's own instructions, and other text is labelled "latest output".
+- **⟳ Update from base:** the button really shows "✓ Already up to date" now.
+- **Gemini's model list:** when Gemini answers through Antigravity, only the models that work that way are shown. The last good list is kept if an app doesn't answer, and omniAI remembers that Google retired the Gemini app for your account.
+- **Pickers show every AI:** the ones you can't pick are greyed out, with the reason.
+- **⚙️ Settings:** shows your version, with a "Check for updates" button. 🔌 Connect AIs says that Codex uses your ChatGPT sign-in.
+
 ## 0.8.26 — 2027-01-01
 **Fixes from Muse's v0.8.25 test.**
 - **Gemini's model list comes from your computer:** Gemini runs through Antigravity now, so its list shows the Google models from Antigravity's own app (Neon, Helium, Hydrogen, Carbon…, whatever your plan has), and no longer says "type the model name".

@@ -358,3 +358,11 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
   7. A "Passed after fixes" column.
 - Crash recovery: Muse only closed the browser (the server kept running, so there was nothing to recover, which is correct). Killing and restarting the server is covered by the automated test.
 - Tests: localedit (loose blocks), projects (Ollama nudge → loose block saved; /api/turn step while tests run; done afterwards), server (Gemini list excludes Claude from agy), e2e (brief discoverable), projects-e2e (replay sent once via chat, note shown; outcomes column). npm test 143/143, e2e 34/34, projects-e2e 8/8.
+
+## 2027-01-01 — v0.8.27: false test passes on Windows, and Muse v0.8.26 report fixes (Claude, cloud session)
+- P0 cause: runTests/runTestCommand gave cmd.exe the command as a normal argument, so Node escaped its quotes (`\"`). `node -e "process.exit(1)"` then ran as a string literal and exited 0. Both now use process.js runShell() (windowsVerbatimArguments, whole line in quotes). Affected: every quoted test command on Windows up to v0.8.26, including earlier Muse "passes" with such commands.
+- Old results: no runner:2 + Windows + a quote in the command = untrusted. tasks.json results and approvals are dropped at load; outcomeStats counts them as not tested.
+- memoryContext: the task's own test command; another task's only if it is a general one (npm test, pytest…). This caused Codex to talk about qa-fix.txt.
+- QA-PROMPT and MEMORY-OK in Muse's report were its own saved ✍ Prompt and 🧠 Memory entry from the v0.8.25 test, not a leak.
+- Not fixed here (outside omniAI): Brave losing the foreground or the permission pop-up. Crash recovery is covered by an automated test only, not yet seen live.
+- Tests: testcmd (new, also on windows-latest), context (turn boundary, copy detection), process (progress line), projects (memory), projects-e2e (silent failure, sync button). npm test 149/149 (includes both browser suites).

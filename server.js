@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
-const { runSafe, resolveCommand, turnInfo, stopTurn, StoppedError, scrubEnv } = require('./worker/process.js');
+const { runSafe, runShell, resolveCommand, turnInfo, stopTurn, StoppedError, scrubEnv } = require('./worker/process.js');
 const localEdit = require('./worker/localedit.js');
 const proj = require('./worker/projects.js');
 const publisher = require('./worker/publish.js');
@@ -146,7 +146,7 @@ function buildMessages(me, history, message, sameRoundReplies, userName = '') {
   }
   const prefix = carry ? carry + '\n\n' : '';
   const current = fmtOthers(sameRoundReplies, me);
-  msgs.push({ role: 'user', content: `${prefix}${who()}:\n${message}${current ? '\n\n' + current : ''}` });
+  msgs.push({ role: 'user', content: `${prefix}${who()}:\n${message}${current ? `\n\n${current}\n\n[omniAI note]:\nThe replies above are from the other assistants. Now it is your turn, ${labelOf(me)}: answer the user's message yourself, in your own words. Do not copy or repeat their replies.` : ''}` });
   return msgs;
 }
 
@@ -661,7 +661,10 @@ function flatten(system, messages, work, runCmds = false, tools = {}, workdir = 
 }
 
 // Turn an AI app's failure output into a short, useful message.
-let geminiRetired = false; // Google stopped Gemini CLI for personal accounts (seen on a real Windows run, 2026-12-31)
+const STATE_FILE = () => path.join(DATA_DIR(), 'state.json'); // small facts omniAI remembers between starts
+function readState() { try { return JSON.parse(fs.readFileSync(STATE_FILE(), 'utf8')) || {}; } catch { return {}; } }
+function saveState(patch) { try { fs.mkdirSync(DATA_DIR(), { recursive: true }); fs.writeFileSync(STATE_FILE(), JSON.stringify({ ...readState(), ...patch })); } catch {} }
+let geminiRetired = readState().geminiRetired === true && !process.env.GOOGLE_CLOUD_PROJECT && !process.env.GOOGLE_CLOUD_PROJECT_ID; // Google stopped Gemini CLI for personal accounts (seen on a real Windows run, 2026-12-31)
 function explainFailure(cmd, text) {
   const clean = String(text)
     .replace(/[^\n.]*256-color support[^.\n]*\.?/gi, '')
@@ -669,7 +672,7 @@ function explainFailure(cmd, text) {
     .replace(/\x1b\[[0-9;]*m/g, '')
     .replace(/\s+/g, ' ').trim();
   if (/no longer supported for Gemini Code Assist for individuals/i.test(clean)) {
-    geminiRetired = true;
+    if (!geminiRetired) { geminiRetired = true; saveState({ geminiRetired: true }); modelCache.at = 0; }
     return 'Google no longer lets personal Google accounts use the Gemini app (Gemini CLI). Use Antigravity instead: it is Google\'s app with the Gemini models, including Gemini Neon (pick it with the model button under Antigravity). ' +
       'Connect it in 🔌 Connect AIs, then set Gemini to ✕ Off. (Work or school Google Cloud accounts can keep using Gemini: add GOOGLE_CLOUD_PROJECT=your-project-id to omniAI\'s .env file.)';
   }
@@ -945,9 +948,8 @@ async function ollamaEdit(system, messages, workdir, choice, access) {
   return `${said.at(-1) || 'Done.'}\n\n${lines.join('\n')}`;
 }
 async function runTestCommand(dir, cmd, turnId = '') {
-  const [shell, args] = IS_WIN ? [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', cmd]] : ['/bin/sh', ['-c', cmd]];
   let r;
-  try { r = await runSafe(shell, args, { cwd: dir, env: scrubEnv({ ...process.env, ...proj.aiEnv(), CI: '1' }).env, timeoutMs: 5 * 60000, turnId, label: 'tests' }); }
+  try { r = await runShell(cmd, { cwd: dir, env: scrubEnv({ ...process.env, ...proj.aiEnv(), CI: '1' }).env, timeoutMs: 5 * 60000, turnId, label: 'tests' }); }
   catch (e) { r = { code: -1, out: '', err: e.message }; }
   return { code: r.code, passed: r.code === 0, tail: (r.out + '\n' + r.err).trim().split('\n').slice(-40).join('\n').slice(-3000) };
 }
@@ -1249,9 +1251,9 @@ function checkWorkdir(dir) {
 // --- Models and thinking level per AI ---
 // Lists come from each app itself where it can tell us, so they stay current; any name can also be typed in.
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-let modelCache = { at: 0, data: null };
+let modelCache = { at: 0, ttl: 0, data: null };
 async function listModels() {
-  if (modelCache.data && Date.now() - modelCache.at < 10 * 60000) return modelCache.data;
+  if (modelCache.data && Date.now() - modelCache.at < modelCache.ttl) return modelCache.data;
   const out = {};
   const installed = (id) => modeOf(id) === 'account';
   // Claude Code's names always mean its newest model of each kind (Anthropic docs, 2026-12: Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2).
@@ -1271,7 +1273,9 @@ async function listModels() {
     } catch {}
   }
   out.gemini = { models: [], efforts: [], source: 'none' };
-  if (installed('gemini')) {
+  const agyReady = installed('antigravity');
+  const geminiViaAgy = agyReady && (geminiRetired || !installed('gemini')); // its own app can't answer, so its own list is no use
+  if (installed('gemini') && !geminiViaAgy) {
     const r = await check(CLI.gemini(), ['--list-models']);
     out.gemini.models = [...r.out.matchAll(/^([\w.\-]+) \(([^)]*)\)\s*$/gm)].map((m) => ({ id: m[1], name: m[2] === m[1] ? m[1] : `${m[2]} (${m[1]})` }));
     if (out.gemini.models.length) out.gemini.source = 'app';
@@ -1287,7 +1291,7 @@ async function listModels() {
   // (any name: Neon, Helium, Hydrogen, Carbon…), not the Claude or GPT models Antigravity also offers.
   const viaAgy = out.antigravity.models.filter((m) => !/claude|gpt|opus|sonnet|haiku|openai|anthropic|orchestrator/i.test(`${m.id} ${m.name}`))
     .map((m) => ({ id: `agy:${m.id}`, name: `${m.name.replace(/ \([^)]*\)$/, (x) => (x.includes(m.id) ? '' : x))} · via Antigravity` }));
-  out.gemini.models = geminiRetired ? [...viaAgy, ...out.gemini.models] : [...out.gemini.models, ...viaAgy];
+  out.gemini.models = [...out.gemini.models, ...viaAgy];
   if (viaAgy.length && out.gemini.source === 'none') { out.gemini.source = out.antigravity.source === 'app' ? 'app' : 'known'; out.gemini.via = 'antigravity'; }
   out.muse = { models: [], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], source: 'none' };
   if (installed('muse') && !process.env.MUSE_CLI_COMMAND) {
@@ -1295,9 +1299,20 @@ async function listModels() {
     const found = parseModelList(r.out);
     if (r.code === 0 && found.length) Object.assign(out.muse, { models: found, source: 'app' });
   }
+  // An app that could not list its models this time (slow start, offline): keep the last list it gave, and ask again soon.
+  const saved = readState().models || {};
+  let missed = false;
+  for (const id of ['chatgpt', 'gemini', 'antigravity', 'muse']) {
+    if (out[id].source === 'app') saved[id] = { ...out[id], at: Date.now() };
+    else if (modeOf(id) === 'account') {
+      missed = true;
+      if (saved[id] && (saved[id].via || '') === (out[id].via || (id === 'gemini' && geminiViaAgy ? 'antigravity' : ''))) out[id] = { ...saved[id], saved: true };
+    }
+  }
+  saveState({ models: saved });
   const ol = await ollamaStatus(true);
   out.ollama = { models: ol.models.map((n) => ({ id: n, name: n })), efforts: [], source: ol.models.length ? 'app' : 'none' };
-  modelCache = { at: Date.now(), data: out };
+  modelCache = { at: Date.now(), ttl: missed ? 60000 : 10 * 60000, data: out };
   return out;
 }
 const KNOWN_CHECKED = '2027-01-01';
@@ -1727,6 +1742,31 @@ async function fetchRetry(url, opts, tries = 3) {
   }
 }
 
+// Small local models sometimes hand back another AI's reply instead of their own. Ask once more, and say so if it happens again.
+const wordsOf = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ');
+function copiedFrom(text, others = {}) {
+  const a = wordsOf(text);
+  if (a.length < 12) return ''; // short answers ("yes", "4") are often rightly the same
+  const grams = (w) => new Set(w.slice(2).map((_, i) => w.slice(i, i + 3).join(' ')));
+  const ga = grams(a);
+  for (const [id, other] of Object.entries(others || {})) {
+    const gb = grams(wordsOf(other));
+    if (!gb.size) continue;
+    let same = 0; for (const g of ga) if (gb.has(g)) same++;
+    if (same / ga.size > 0.8) return id;
+  }
+  return '';
+}
+async function askOwnView(pid, others, system, messages, ...rest) {
+  const text = await callProvider(pid, system, messages, ...rest);
+  if (participant(pid)?.base !== 'ollama') return text;
+  const from = copiedFrom(text, others);
+  if (!from) return text;
+  log('echo', pid, from);
+  const again = await callProvider(pid, system, messages.concat({ role: 'assistant', content: text },
+    { role: 'user', content: `[omniAI note]:\nThat is almost word for word ${labelOf(from)}'s reply. Write your own answer to the user's message. If you agree, say so in one sentence and add one point of your own.` }), ...rest);
+  return copiedFrom(again, others) ? `${again}\n\n_omniAI: this model repeated ${labelOf(from)}'s reply, also when asked again. A larger model usually does better._` : again;
+}
 async function callProvider(pid, system, messages, workdir = null, access = 'edit', choice = {}, tools = {}, files = [], agent = null) {
   const who = participant(pid);
   const id = who.base;
@@ -1859,7 +1899,7 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   const sys = systemPrompt(provider, present, instructions, { brief, turn: 'task' });
   // In a task, omniAI itself runs the tests after the implementer's turn (the same for every AI), so Ollama does not test on its own.
   const choice = { model, effort, turnId, env, testCmd: '' };
-  text = await callProvider(provider, sys, messages, workdir, access, choice, {}, files);
+  text = await askOwnView(provider, perm === 'write' ? {} : sameRoundReplies, sys, messages, workdir, access, choice, {}, files);
   const out = { text, perm };
   if (perm === 'write' && c.implement === 'native') {
     out.checkpoint = await proj.checkpoint(taskId, `${who.label}: ${String(message).split('\n')[0].slice(0, 100)}`, authorOf(provider));
@@ -1875,11 +1915,11 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
         const tt = (await proj.runTests(taskId, { turnId })).tests;
         out.tests = tt;
         if (tt.passed) { parts.push(`✓ omniAI ran the tests (\`${tt.cmd}\`) on this work: passed${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}.`); break; }
-        if (budgetMs && Date.now() - started > budgetMs && round < max) { parts.push(`⏱ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code}). The task's time budget (${t.budgetMin} min) is used up, so no more fix rounds this turn.`); out.fixRounds = round; break; }
-        if (round >= max || turnStopped(turnId)) { parts.push(`✗ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code})${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}. ${max ? '' : 'Fix rounds are off for this task. '}See ▶ the test log; the task stays in Implement until you decide.`); break; }
+        if (budgetMs && Date.now() - started > budgetMs && round < max) { parts.push(`⏱ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code}${tt.tail ? '' : ', no output'}). The task's time budget (${t.budgetMin} min) is used up, so no more fix rounds this turn.`); out.fixRounds = round; break; }
+        if (round >= max || turnStopped(turnId)) { parts.push(`✗ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code}${tt.tail ? '' : ', no output'})${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}. ${max ? '' : 'Fix rounds are off for this task. '}See ▶ the test log; the task stays in Implement until you decide.`); break; }
         parts.push(`🔁 Tests failed (exit ${tt.code}): omniAI sent the output back to ${who.label} (fix round ${round + 1} of ${max}).`);
         setStep(turnId, `🔁 Tests failed (exit ${tt.code}) · fix round ${round + 1} of ${max}: ${who.label} is fixing`);
-        convo = convo.concat({ role: 'assistant', content: text }, { role: 'user', content: `omniAI ran the task's tests (\`${tt.cmd}\`) on your work and they FAILED (exit code ${tt.code}). End of the output:\n\`\`\`\n${tt.tail}\n\`\`\`\nFix the cause in the code (change a test only if the test itself is wrong). Do not commit or push. End with a short list of changed files.` });
+        convo = convo.concat({ role: 'assistant', content: text }, { role: 'user', content: `omniAI ran the task's tests (\`${tt.cmd}\`) on your work and they FAILED (exit code ${tt.code}). ${tt.tail ? `End of the output:\n\`\`\`\n${tt.tail}\n\`\`\`` : 'The command printed nothing, so the exit code is the only clue: read the command and the files it uses.'}\nFix the cause in the code (change a test only if the test itself is wrong). Do not commit or push. End with a short list of changed files.` });
         text = await callProvider(provider, sys, convo, workdir, access, choice, {}, []);
         parts.push(`**Fix round ${round + 1}:**\n${text}`);
         const cp = await proj.checkpoint(taskId, `${who.label}: fix round ${round + 1}`, authorOf(provider));
@@ -2322,7 +2362,7 @@ const server = http
         const turn = work ? 'work' : agent ? 'agent' : files.length ? 'files' : 'chat';
         if (turnId) netTurns.set(turnId, new AbortController());
         try {
-          const text = await callProvider(provider, systemPrompt(provider, present, instructions, { brief, turn }), messages, work, access, { model, effort, turnId }, tools && typeof tools === 'object' ? tools : {}, files, agent);
+          const text = await askOwnView(provider, work ? {} : sameRoundReplies, systemPrompt(provider, present, instructions, { brief, turn }), messages, work, access, { model, effort, turnId }, tools && typeof tools === 'object' ? tools : {}, files, agent);
           noteUsage(provider, { reply: text });
           return send(res, 200, { text });
         } catch (e) {
@@ -2401,4 +2441,4 @@ function start(port, triesLeft = 10) {
 
 if (require.main === module || PACKAGED || globalThis.OMNI_START) start(Number(PORT)); // OMNI_START: started by the installer's launch.js
 
-module.exports = { latestRelease, shareable, buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide, findCommandLines, commandLineGuide, assetsGuide, assetInventory, suggestionUrl };
+module.exports = { latestRelease, shareable, buildMessages, newer, isLocalHost, slug, withEnv, systemPrompt, copiedFrom, limitInfo, toolGuide, npmInstall, explainFailure, gitGuide, findCommandLines, commandLineGuide, assetsGuide, assetInventory, suggestionUrl };
