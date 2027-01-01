@@ -2,6 +2,12 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.36 — 2027-01-01
+**🌐 One click gives your AIs a web browser.** In 🔌 Connect AIs › 🧰 Shared tools, click **Use a web browser**, then **Add**.
+- It is Playwright, a free tool by Microsoft. Claude, ChatGPT / Codex and Gemini (when it builds) can open pages, click, and take pictures of them, for example to test what they build.
+- Each AI gets its own empty window, so several can use it at the same time. It does not use your sign-ins.
+- Shared tools get short, readable names, like "playwright" instead of "mcp".
+
 ## 0.8.35 — 2027-01-01
 **🧰 Shared tools: add a tool once, and your AIs can use it.** Open 🔌 Connect AIs › 🧰 Shared tools.
 - Works with any tool that speaks **MCP** and runs on your computer (many apps offer one: databases, notes, browsers, design apps). Paste the text from its instructions, or its command.

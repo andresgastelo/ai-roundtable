@@ -26,7 +26,8 @@ const startOf = (s, role) => { const r = s.m.forApp('claude', role, s.dir); retu
 test('reads what people paste: full JSON, a part of it, or a command line; addresses and nonsense are refused', () => {
   assert.deepStrictEqual(readPaste('{"mcpServers":{"a":{"command":"npx","args":["-y","x"],"env":{"K":"1"}}}}'), [{ name: 'a', command: 'npx', args: ['-y', 'x'], env: { K: '1' } }]);
   assert.strictEqual(readPaste('"a": {"command": "uvx", "args": ["y"]},')[0].name, 'a'); assert.strictEqual(readPaste('{"command":"z"}')[0].command, 'z');
-  assert.deepStrictEqual(readPaste('npx -y @x/files "C:\\My Docs\\a" D:\\b')[0], { name: '@x/files', command: 'npx', args: ['-y', '@x/files', 'C:\\My Docs\\a', 'D:\\b'], env: {} });
+  assert.deepStrictEqual(readPaste('npx -y @x/files "C:\\My Docs\\a" D:\\b')[0], { name: 'files', command: 'npx', args: ['-y', '@x/files', 'C:\\My Docs\\a', 'D:\\b'], env: {} });
+  for (const [t, n] of [['npx -y @playwright/mcp@latest --isolated', 'playwright'], ['npx -y @modelcontextprotocol/server-filesystem /x', 'filesystem'], ['uvx mcp-server-git', 'git'], ['C:\\me@home\\t.exe', 'C:\\me@home\\t.exe']]) assert.strictEqual(readPaste(t)[0].name, n);
   for (const [t, why] of [['', /Paste/], ['{"mcpServers":{', /complete JSON/], ['{"mcpServers":{"a":{"url":"https://x"}}}', /web address/], ['https://x.dev/mcp', /web address/], ['{"mcpServers":{}}', /no tool/], ['{"a":{"command":5}}', /no command/], ['{"a":{"command":"x","env":{"A B":"1"}}}', /not a valid/]]) assert.throws(() => readPaste(t), why, t);
 });
 test('keys stay with the tool: not on the page, not in what the AI apps get, gone when it is removed', () => {

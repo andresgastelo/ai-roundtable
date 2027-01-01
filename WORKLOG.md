@@ -419,3 +419,8 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - An AI that is not sandboxed runs as the user and could read shared-tools.json from disk, so the keys are kept out of its way, not out of its reach.
 - Tests: mcp (6, new), ui-safety (+1).
 - Found while testing: a server left over from a stopped test run held port 3996, so the next run tested that old server and failed (about 1 run in 9). The tests now ask the system for a free port (test/fixtures/port.js). The app was not affected.
+
+## 2027-01-01 — v0.8.36: one-click web browser tool (Claude, cloud session)
+- Tried v0.8.35 with real third-party tools on Linux (filesystem, memory, everything, Playwright): all four start and list their tools. Through the gatekeeper as a builder: read and write work, the browser opens a page. As a reviewer: reading a file works, writing a file and steering the browser are refused.
+- Found: two AIs using Playwright at once fail unless it runs with --isolated. The button adds it.
+- NOT verified: the browser tool on Windows with Edge, and with real signed-in AIs.

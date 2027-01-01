@@ -13,6 +13,11 @@ const ROLES = ['chat', 'build', 'review'];
 const ID = /^[a-z][a-z0-9-]{0,29}$/;
 
 // "npx -y some-server C:\\docs" → parts. Quotes keep spaces together; a backslash is a normal character (Windows paths).
+// "@playwright/mcp@latest" → "playwright"; "@modelcontextprotocol/server-filesystem" → "filesystem": a name people (and the AIs) recognise.
+function shortName(n) {
+  const [, scope = '', rest] = n.match(/^@([^/]+)\/(.+)$/) || [, '', n], bare = rest.replace(/(.)@[^@/\\]*$/, '$1').replace(/^(mcp-)?server-|^mcp-|-mcp(-server)?$|-server$/gi, '');
+  return /^(mcp|server|mcp-server)$/i.test(bare) && scope ? scope : bare || n;
+}
 function splitLine(line) { return [...String(line).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]); }
 // What people paste: the { "mcpServers": … } text from a tool's own instructions, or one command line.
 function readPaste(text, name = '') {
@@ -23,7 +28,7 @@ function readPaste(text, name = '') {
     let j; try { j = JSON.parse(text); } catch { try { j = JSON.parse(`{${text.replace(/,\s*$/, '')}}`); } catch { throw new McpError('That text is not complete JSON. Copy all of it, from the first { to the last }.'); } }
     j = j.mcpServers || j.servers || j; if (typeof j.command === 'string' || typeof j.url === 'string') j = { [name || 'tool']: j };
     list = Object.entries(j).map(([n, s]) => ({ name: n, ...s }));
-  } else { const [command, ...args] = splitLine(text); list = [{ name: name || args.find((a) => !a.startsWith('-')) || command, command, args }]; }
+  } else { const [command, ...args] = splitLine(text); list = [{ name: name || shortName(args.find((a) => !a.startsWith('-')) || command), command, args }]; }
   if (!list.length) throw new McpError('There is no tool in that text.');
   return list.map((s) => {
     if (s.url || s.httpUrl || s.serverUrl || /^https?:/i.test(s.command || '')) throw new McpError('This tool is a web address. omniAI can only share tools that run on this computer for now.');

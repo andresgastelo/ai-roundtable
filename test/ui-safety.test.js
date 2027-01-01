@@ -158,6 +158,7 @@ test('🧰 a shared tool: paste it, omniAI checks it, and the AIs that can use i
   const log = path.join(homeDir, 'mcp.log'), before = alerts.length;
   await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close())); await page.click('#connect'); await page.click('#mcpBtn');
   await page.fill('#mcpText', 'https://example.com/mcp'); await page.click('#mcpAdd'); await page.waitForFunction(() => /web address/.test($('mcpMsg').textContent));
+  await page.click('#mcpBrowser'); assert.strictEqual(await page.inputValue('#mcpText'), 'npx -y @playwright/mcp@latest --isolated'); if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'shared-tools-browser.png') });
   await page.fill('#mcpText', JSON.stringify({ mcpServers: { Words: { command: process.execPath, args: [path.join(__dirname, 'fixtures', 'fake-mcp.js'), log] } } })); await page.fill('#mcpKeys', 'MY_TOKEN=s3cret'); await page.click('#mcpAdd');
   await page.waitForFunction(() => /It can: lookup \(read-only\), erase/.test($('mcpList').textContent)); assert.ok(!(await page.content()).includes('s3cret')); assert.match(await page.textContent('#mcpList'), /keys: MY_TOKEN/); assert.strictEqual(await page.inputValue('#mcpKeys'), '');
   assert.match(fs.readFileSync(log, 'utf8'), /^start s3cret/); if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'shared-tools.png') });

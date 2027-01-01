@@ -419,6 +419,7 @@
   <div id="mcpList"></div>
   <div class="field"><label for="mcpText">＋ Add a tool</label>
     <div class="help">Paste what its instructions give you: the text with <code>mcpServers</code>, or one command like <code>npx -y name-of-the-tool</code>. ⚠ A tool is a program that runs on your computer, so add only ones you trust.</div>
+    <button type="button" class="small" style="margin:0 0 8px" id="mcpBrowser" title="Playwright, a free tool by Microsoft. Your AIs can open pages, click and take pictures of them, for example to test what they build. It uses its own empty browser window, not your sign-ins.">🌐 Use a web browser</button>
     <textarea id="mcpText" maxlength="8000" spellcheck="false" style="height:64px; min-height:44px"></textarea></div>
   <div class="field"><label for="mcpKeys">Keys it needs (optional)</label><div class="help">One per line: NAME=value. They are saved on this computer and go only to this tool, not into the chat.</div>
     <textarea id="mcpKeys" maxlength="8000" spellcheck="false" autocomplete="off" style="height:44px; min-height:44px; -webkit-text-security:disc"></textarea></div>
@@ -3097,6 +3098,8 @@ async function mcpDo(what, body, wait = '') {
 }
 $('mcpBtn').onclick = async () => { $('mcpMsg').textContent = ''; $('mcpDlg').showModal(); paintMcp((await (await fetch('/api/mcp')).json()).tools); };
 $('mcpClose').onclick = () => $('mcpDlg').close();
+// --isolated: without it only one AI at a time can use the browser. Every Windows PC has Edge.
+$('mcpBrowser').onclick = () => { $('mcpText').value = `npx -y @playwright/mcp@latest --isolated${/Windows/.test(navigator.userAgent) ? ' --browser msedge' : ''}`; $('mcpMsg').textContent = 'Filled in: a free browser tool by Microsoft. Click Add.'; $('mcpAdd').focus(); };
 $('mcpAdd').onclick = async () => {
   const r = await mcpDo('add', { text: $('mcpText').value, keys: $('mcpKeys').value }); if (!r) return;
   $('mcpText').value = $('mcpKeys').value = ''; for (const t of r.done) await mcpDo('check', { id: t.id }, `Starting ${t.id}… the first time can take a minute, because it may download itself.`);
