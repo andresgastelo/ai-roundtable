@@ -230,6 +230,9 @@
   .who-replies b { color:var(--text); font-weight:600; }
 
   /* ---------- dialogs ---------- */
+  .parrow { display:grid; grid-template-columns:1fr 190px; gap:8px; margin-bottom:8px; }
+  .parrow input, .parrow select { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  #parProgress .st { display:grid; grid-template-columns:1fr auto auto; gap:8px; align-items:center; padding:6px 0; border-top:1px solid var(--line); }
   #impList { display:flex; flex-direction:column; gap:8px; max-height:300px; overflow:auto; }
   .sugg { border:1px solid var(--line); border-radius:10px; padding:8px 10px; display:grid; grid-template-columns:1fr auto; gap:4px 10px; align-items:center; }
   .sugg .meta { font-size:12px; color:var(--muted); }
@@ -440,6 +443,15 @@
   </div>
 </dialog>
 
+<dialog id="parDlg" aria-label="Parallel tasks" style="width:min(760px, 96vw)">
+  <h2>⚡ Parallel tasks · <span id="parProj"></span></h2>
+  <p class="sub">Up to 4 AIs build at the same time, each on its own task with its own branch and copy of the project. Only that AI writes there. When one finishes, the reviewers you pick review it blind (alone, without seeing each other). Nothing is pushed: you push each task yourself, after checking it.</p>
+  <div id="parRows"></div>
+  <div class="field"><label for="parDetails">Details every implementer gets (optional)</label><textarea id="parDetails" placeholder="For example: keep the style of the existing pages; run npm test before you finish."></textarea></div>
+  <div class="field"><label>🔍 Reviewers (review each finished task, blind)</label><div id="parRevs" class="small"></div></div>
+  <div id="parProgress" class="small"></div>
+  <div class="dlgfoot"><button type="button" id="parClose">Close</button><button type="button" class="primary" id="parStart">⚡ Start all</button></div>
+</dialog>
 <dialog id="projDlg">
   <h2>📁 Projects</h2>
   <p class="sub">Connect a project, then give your AI team a task. Each task gets its own branch and its own copy of the project (a git worktree), so your folder is never changed. You choose who implements and who reviews; only your click pushes and opens the pull request.</p>
@@ -1849,7 +1861,7 @@ async function paintProjects() {
   if (!projects.length) box.innerHTML = '<p class="sub">No projects yet. Add a folder or get one from GitHub above. For a first try, use your private test project <code>andresgastelo/omniai-sandbox</code> (sign in to GitHub first).</p>';
   for (const p of projects) {
     const d = document.createElement('div'); d.className = 'proj';
-    d.innerHTML = `<div class="row" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap"><b></b><span class="small muted"></span><span style="flex:1"></span><input placeholder="New task, e.g. Add a dark mode" style="min-width:220px; flex:1"><button type="button" class="primary small">＋ New task</button></div><div class="tasks"></div>`;
+    d.innerHTML = `<div class="row" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap"><b></b><span class="small muted"></span><span style="flex:1"></span><input placeholder="New task, e.g. Add a dark mode" style="min-width:220px; flex:1"><button type="button" class="primary small">＋ New task</button><button type="button" class="small par" title="Several AIs build at the same time, each on its own task">⚡ Parallel tasks</button></div><div class="tasks"></div>`;
     d.querySelector('b').textContent = p.name;
     d.querySelector('.muted').textContent = (p.remote || p.path) + ` · base ${p.base}`;
     const input = d.querySelector('input'), add = d.querySelector('button');
@@ -1861,6 +1873,7 @@ async function paintProjects() {
       add.disabled = false;
     };
     input.onkeydown = (e) => { if (e.key === 'Enter') add.click(); };
+    d.querySelector('button.par').onclick = () => openParallel(p);
     for (const t of tasks.filter((x) => x.projectId === p.id && !x.closed).reverse()) {
       const row = document.createElement('div'); row.className = 'task';
       row.innerHTML = '<span class="pill"></span><span></span><span style="flex:1"></span><button type="button">Open</button><button type="button" class="ghost">Close task</button>';
@@ -1873,6 +1886,110 @@ async function paintProjects() {
     box.appendChild(d);
   }
 }
+// ---------- ⚡ Parallel tasks: several implementers at once, one task (branch + copy) each ----------
+// Each AI is the single writer of its own task. Reviews are blind. Only you push.
+const PAR_PICKS = ['chatgpt:codex', 'antigravity', 'claude', 'ollama'];
+let parRunning = false;
+function taskChat(t) {
+  let chat = chats.find((c) => c.taskId === t.id);
+  if (!chat) { chat = { id: 'c' + Date.now() + Math.random().toString(36).slice(2, 5), title: '🛠 ' + t.title, created: Date.now(), history: [], taskId: t.id, order: roomOrder().slice(), rounds: 0, consolidate: false, agentic: 'off' }; chats.push(chat); }
+  return chat;
+}
+function openParallel(p) {
+  $('parProj').textContent = p.name; $('parDlg').dataset.project = p.id;
+  const builders = connected().filter((id) => BUILDERS.includes(baseOf(id)) && ['account', 'local'].includes(providers[id]?.mode));
+  const picks = [...PAR_PICKS.filter((id) => builders.includes(id)), ...builders.filter((id) => !PAR_PICKS.includes(id))];
+  $('parRows').innerHTML = '';
+  for (let i = 0; i < 4; i++) {
+    const row = document.createElement('div'); row.className = 'parrow';
+    row.innerHTML = `<input placeholder="Task ${i + 1}${i ? ' (optional)' : ''}, e.g. ${['Add a dark mode', 'Add a search box', 'Write tests for the cart', 'Fix the footer links'][i]}" maxlength="120"><select></select>`;
+    const sel = row.querySelector('select');
+    sel.innerHTML = builders.map((id) => `<option value="${escHtml(id)}">${escHtml(label(id))} implements</option>`).join('') || '<option value="">No AI can edit files yet</option>';
+    if (picks[i]) sel.value = picks[i];
+    $('parRows').appendChild(row);
+  }
+  $('parRevs').innerHTML = '';
+  for (const id of connected()) {
+    const l = document.createElement('label'); l.className = 'radio'; l.style.display = 'inline-flex'; l.style.marginRight = '14px';
+    l.innerHTML = `<input type="checkbox" value="${escHtml(id)}"> ${escHtml(label(id))}`;
+    l.querySelector('input').checked = ['chatgpt', 'gemini'].includes(id);
+    $('parRevs').appendChild(l);
+  }
+  $('parProgress').innerHTML = ''; $('parStart').disabled = parRunning;
+  $('projDlg').close(); $('parDlg').showModal();
+}
+async function parTurn(t, chat, pid, message, present, blind = false) {
+  const turnId = newTurnId(); activeTurns.add(turnId);
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/api/task/turn', { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' },
+      body: JSON.stringify({ provider: pid, turnId, taskId: t.id, history: chat.history.slice(), message, sameRoundReplies: {}, present, instructions: settings.instructions, brief: chat.brief || '', userName: settings.userName || '', model: modelChoice[pid]?.model || '', effort: modelChoice[pid]?.effort || '' }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return { text: j.text, ms: Date.now() - t0 };
+  } catch (e) { return { error: e.message, ms: Date.now() - t0 }; }
+  finally { activeTurns.delete(turnId); }
+}
+function parRecord(chat, round) { chat.history.push(round); saveChats(); if (current()?.id === chat.id) renderChat(); renderChats(); }
+$('parClose').onclick = () => $('parDlg').close();
+$('parStart').onclick = async () => {
+  if (parRunning) return;
+  const projectId = $('parDlg').dataset.project;
+  const rows = [...$('parRows').children].map((r) => ({ title: r.querySelector('input').value.trim(), impl: r.querySelector('select').value })).filter((r) => r.title && r.impl);
+  if (!rows.length) return alert('Give at least one task a title.');
+  const dup = rows.map((r) => r.impl).find((id, i, a) => a.indexOf(id) !== i);
+  if (dup && !confirm(`${label(dup)} implements more than one task. It will work on them at the same time, in separate copies. Go ahead?`)) return;
+  const revs = [...$('parRevs').querySelectorAll('input:checked')].map((x) => x.value);
+  const details = $('parDetails').value.trim();
+  parRunning = true; $('parStart').disabled = true;
+  const prog = $('parProgress'); prog.innerHTML = '';
+  const items = rows.map((r) => {
+    const st = document.createElement('div'); st.className = 'st';
+    st.innerHTML = '<span></span><span class="muted"></span><button type="button" class="small" disabled>Open</button>';
+    st.children[0].textContent = `${r.title} · ${label(r.impl)}`;
+    prog.appendChild(st);
+    return { ...r, el: st, say: (x) => { st.children[1].textContent = x; } };
+  });
+  // 1. One after another: each task gets its own branch and copy (git can't make two copies at the same moment).
+  for (const it of items) {
+    it.say('making its own copy…');
+    try {
+      it.task = await post('/api/task/create', { projectId, title: it.title });
+      await post('/api/task/set', { id: it.task.id, implementer: it.impl });
+      await post('/api/task/set', { id: it.task.id, reviewers: revs.filter((x) => x !== it.impl) });
+      await post('/api/task/set', { id: it.task.id, phase: 'implement' });
+      it.chat = taskChat(it.task);
+      it.el.querySelector('button').disabled = false;
+      it.el.querySelector('button').onclick = () => { $('parDlg').close(); openTask(it.task); };
+      it.say('waiting to start…');
+    } catch (e) { it.failed = true; it.say('✗ ' + e.message); }
+  }
+  saveChats(); renderChats();
+  // 2. All at once: every implementer works in its own copy; then its reviewers review it, blind.
+  await Promise.all(items.filter((it) => !it.failed).map(async (it) => {
+    it.t0 = Date.now();
+    const tick = setInterval(() => it.say(`${label(it.impl)} is building… ${Math.round((Date.now() - it.t0) / 1000)} s`), 1000);
+    const message = `${it.title}${details ? `\n\n${details}` : ''}`;
+    const r = await parTurn(it.task, it.chat, it.impl, message, [it.impl, ...revs]);
+    clearInterval(tick);
+    parRecord(it.chat, { user: message, kind: 'user', replies: { [it.impl]: r.text ?? null }, ms: { [it.impl]: r.ms }, errors: r.error ? { [it.impl]: r.error } : {}, order: [it.impl], notes: ['⚡ Built in parallel with the other tasks, in this task’s own copy.'] });
+    if (r.error) return it.say(`✗ ${label(it.impl)}: ${r.error.slice(0, 160)}`);
+    const rv = revs.filter((x) => x !== it.impl);
+    if (!rv.length) return it.say(`✓ built in ${Math.round(r.ms / 1000)} s · no reviewers chosen`);
+    try { await post('/api/task/set', { id: it.task.id, phase: 'review' }); }
+    catch (e) { return it.say(`built in ${Math.round(r.ms / 1000)} s · can't review: ${e.message}`); }
+    it.say(`✓ built in ${Math.round(r.ms / 1000)} s · ${rv.map(label).join(', ')} reviewing (blind)…`);
+    const ask = 'Please review this change.';
+    const res = await Promise.all(rv.map((id) => parTurn(it.task, it.chat, id, ask, [it.impl, ...rv], true)));
+    const round = { user: ask, kind: 'user', replies: {}, ms: {}, errors: {}, order: rv.slice(), blind: true };
+    rv.forEach((id, i) => { round.replies[id] = res[i].text ?? null; round.ms[id] = res[i].ms; if (res[i].error) round.errors[id] = res[i].error; });
+    parRecord(it.chat, round);
+    const ready = res.filter((x) => x.text && /ready to ship|LGTM|no required fixes/i.test(x.text)).length;
+    it.say(`✓ built in ${Math.round(r.ms / 1000)} s · ${res.filter((x) => x.text).length} review${res.length === 1 ? '' : 's'}${ready ? ` (${ready} say ready)` : ''} · open it to test and push`);
+  }));
+  parRunning = false; $('parStart').disabled = false;
+  divider($('log'), `⚡ Parallel tasks finished: ${items.map((it) => it.title).join(', ')}. Open each one from 📁 Projects to check, test and push.`);
+};
 function openTask(t) {
   let chat = chats.find((c) => c.taskId === t.id);
   if (!chat) {

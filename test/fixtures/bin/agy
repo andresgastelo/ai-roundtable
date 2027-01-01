@@ -3,5 +3,8 @@
 if [ "$1" = "models" ]; then printf 'gemini-4-neon-xhigh   Gemini Neon (XHigh)\ngemini-4-neon-low   Gemini Neon (Low)\n'; exit 0; fi
 model=""; prev=""; for a in "$@"; do [ "$prev" = "--model" ] && model=$a; prev=$a; done
 echo "$PWD|model=$model" > "$HOME/agy.args"
+# "EDIT:name:text" in the prompt: write that file in the current folder (Antigravity edits where it runs).
+edit=$(printf '%s' "$2" | grep -o 'EDIT:[A-Za-z0-9._-]*:[A-Za-z0-9 ._-]*' | head -1)
+if [ "$1" = "-p" ] && [ -n "$edit" ] && printf '%s' "$2" | grep -q 'You are the IMPLEMENTER'; then printf '%s\n' "$(echo "$edit" | cut -d: -f3)" > "$PWD/$(echo "$edit" | cut -d: -f2)"; fi
 [ "$1" = "-p" ] && printf '%s' "$2" | grep -q 'said\]' && echo "agy saw $(printf '%s' "$2" | grep -c 'said\]') other replies" && exit 0
 echo "agy got a prompt"

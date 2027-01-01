@@ -11,7 +11,7 @@ let chromium;
 try { ({ chromium } = require('playwright')); } catch {}
 const skip = !chromium ? 'playwright not installed' : process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
 const PORT = 4500 + Math.floor(Math.random() * 90);
-let server, browser, page, home, bare, checkout, selfDir;
+let server, browser, page, home, bare, checkout, selfDir, ollamaStub;
 const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' }).trim();
 
 test.before(async () => {
@@ -34,7 +34,19 @@ test.before(async () => {
   fs.writeFileSync(path.join(selfSeed, 'package.json'), '{"name":"omniai","scripts":{"test":"node -e 0"}}');
   g(selfSeed, 'add', '-A'); g(selfSeed, 'commit', '-qm', 'start'); g(selfSeed, 'push', '-q', 'origin', 'HEAD:main');
   selfDir = path.join(home, 'ai-roundtable'); g(home, 'clone', '-q', selfBare, selfDir);
-  const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_SELF_DIR: selfDir,
+  // A stand-in Ollama: as an implementer it writes a file in omniAI's block format; otherwise it reviews.
+  ollamaStub = require('node:http').createServer((req, res) => {
+    let b = ''; req.on('data', (c) => (b += c));
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'qwen2.5-coder:7b' }] }));
+      if (req.url === '/api/ps') return res.end(JSON.stringify({ models: [] }));
+      const all = JSON.stringify(JSON.parse(b || '{}').messages || []);
+      res.end(JSON.stringify({ message: { content: /HOW YOU EDIT FILES HERE/.test(all) ? '<<<FILE ollama.txt\nfrom ollama\n>>>\nMade ollama.txt.' : 'Ollama review: ready to ship.' } }));
+    });
+  });
+  await new Promise((r) => ollamaStub.listen(0, '127.0.0.1', r));
+  const env = { ...process.env, OLLAMA_HOST: `127.0.0.1:${ollamaStub.address().port}`, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_SELF_DIR: selfDir,
     OMNI_SUGGESTIONS_FEED: 'data:application/json,' + encodeURIComponent(JSON.stringify([
       { number: 7, title: '💡 Export a chat as a PDF', body: 'For my class notes.', html_url: 'https://github.com/x/y/issues/7', user: { login: 'student1' }, reactions: { '+1': 5 }, comments: 2, created_at: '2026-12-30T00:00:00Z' },
       { number: 9, title: 'Dark/light switch', body: 'x', html_url: 'https://github.com/x/y/issues/9', user: { login: 'b' }, reactions: { '+1': 1 }, comments: 0, created_at: '2026-12-31T00:00:00Z' },
@@ -50,7 +62,7 @@ test.before(async () => {
   await page.goto(`http://localhost:${PORT}/`);
   await page.waitForSelector('.member .seg');
 });
-test.after(async () => { await browser?.close(); server?.kill(); });
+test.after(async () => { await browser?.close(); server?.kill(); ollamaStub?.close(); });
 const idle = () => page.waitForFunction(() => !document.querySelector('#send').disabled, null, { timeout: 30000 });
 async function say(text) { await page.fill('#input', text); await page.press('#input', 'Enter'); await page.waitForTimeout(150); await idle(); }
 
@@ -173,4 +185,44 @@ test('💡 Suggest a feature opens a filled-in GitHub form (the user sends it); 
   assert.strictEqual(u.searchParams.get('body'), `## What do you want to do?\nI want to talk to my AI team.\n\n## Your idea\n(not given)\n\n_Sent from omniAI ${require('../package.json').version} on ${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'Mac' : 'Linux'}._`);
   assert.ok(fs.existsSync(path.join(__dirname, '..', '.github', 'ISSUE_TEMPLATE', 'suggestion.md')), 'the template the address names exists');
   await page.click('#sgCancel');
+});
+
+test('⚡ Parallel tasks: Codex, Antigravity, Claude and Ollama build at the same time, each in its own task; ChatGPT and Gemini review blind; nothing is pushed', { skip }, async () => {
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  await page.click('#projectsBtn');
+  await page.waitForSelector('.projlist .proj');
+  await page.locator('.projlist .proj', { hasText: 'my-project' }).locator('button.par').click();
+  await page.waitForSelector('#parDlg[open]');
+  const picks = await page.locator('#parRows select').evaluateAll((s) => s.map((x) => x.value));
+  assert.deepStrictEqual(picks, ['chatgpt:codex', 'antigravity', 'claude', 'ollama'], 'the four implementers are picked by default');
+  const titles = ['Codex part EDIT:codex.txt:from codex', 'Antigravity part EDIT:agy.txt:from agy', 'Claude part EDIT:claude.txt:from claude', 'Ollama part'];
+  for (let i = 0; i < 4; i++) await page.locator('#parRows input').nth(i).fill(titles[i]);
+  const revs = await page.locator('#parRevs input:checked').evaluateAll((s) => s.map((x) => x.value));
+  assert.deepStrictEqual(revs.sort(), ['chatgpt', 'gemini']);
+  await page.click('#parStart');
+  await page.waitForFunction(() => [...document.querySelectorAll('#parProgress .st')].length === 4 &&
+    [...document.querySelectorAll('#parProgress .st span.muted')].every((x) => /open it to test and push|✗/.test(x.textContent)), null, { timeout: 60000 });
+  const lines = await page.locator('#parProgress .st').allInnerTexts();
+  assert.ok(lines.every((l) => /✓ built in \d+ s · 2 reviews/.test(l)), JSON.stringify(lines));
+  // Each task: its own branch and copy, with only its own implementer's file, a candidate, and two blind reviews.
+  const { tasks } = await (await fetch(`http://localhost:${PORT}/api/projects`)).json();
+  const mine = titles.map((t) => tasks.find((x) => x.title === t));
+  const files = { 'chatgpt:codex': 'codex.txt', antigravity: 'agy.txt', claude: 'claude.txt', ollama: 'ollama.txt' };
+  for (const t of mine) {
+    assert.strictEqual(t.phase, 'review');
+    assert.ok(t.candidateSha, t.title);
+    const changed = g(t.worktree, 'diff', '--name-only', t.baseSha, t.candidateSha).split('\n').filter(Boolean);
+    assert.deepStrictEqual(changed, [files[t.implementer]], `${t.title}: only its implementer's file`);
+    const st = await (await fetch(`http://localhost:${PORT}/api/task?id=${t.id}`)).json();
+    assert.strictEqual(st.reviewsForCandidate, 2, t.title);
+  }
+  assert.strictEqual(new Set(mine.map((t) => t.branch)).size, 4, 'four separate branches');
+  const pushed = g(bare, 'branch', '--list', 'omniai/*');
+  for (const t of mine) assert.ok(!pushed.includes(t.branch), `${t.branch} must not be pushed — only you push`);
+  // The task chat shows the blind review round.
+  await page.locator('#parProgress .st').nth(3).getByRole('button', { name: 'Open' }).click();
+  await page.waitForFunction(() => /Ollama part/.test(document.querySelector('#taskBar')?.textContent || ''));
+  const log = await page.locator('#log').innerText();
+  assert.match(log, /omniAI saved 1 file for Ollama: ollama\.txt/);
+  assert.match(log, /🔒 Blind reviews/);
 });

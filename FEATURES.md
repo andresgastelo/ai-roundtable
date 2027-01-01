@@ -58,6 +58,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 5.7 Checkpoints before/after each implementer turn; ⏪ Restore; squash into one commit for review.
 - 5.8 ▶ Run tests: omniAI runs them; full log kept; AIs get the tail.
 - 5.9 AIs without file tools send a diff; omniAI checks it; you click Apply.
+- 5.11 ⚡ Parallel tasks: up to four tasks at once, each with its own builder (default Codex, Antigravity, Claude Code, Ollama), branch and copy; then blind reviews (default ChatGPT and Gemini) of each candidate. You open, test and push each one yourself.
 - 5.10 🚀 Push / Open PR: shows repo, base, branch and commit; you approve that exact commit; secret scan; exact push (never forced); one pull request (reused on retry). The AIs can never push.
 
 ## 6. App

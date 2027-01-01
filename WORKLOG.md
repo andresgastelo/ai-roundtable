@@ -312,3 +312,10 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Codex seat = built-in participant `chatgpt:codex` sharing the ChatGPT (Codex CLI) sign-in; "Codex" extra-account names get -2. modeOf handles seats.
 - Ollama: no tool calling needed (works with any model): whole-file blocks, omniAI writes with path checks (worker/localedit.js), runs the user's test command (never an AI command), feeds failures back (max 3), summary lines appended to its reply. Reviewer path unchanged (reads the diff).
 - Tests: localedit unit (blocks, fences, deletes; refuses ../, absolute, C:, .git, .env, keys, link out; context budget skips node_modules); projects (Ollama implementer: fails, gets test output, fixes, tests pass, refusals reported, checkpoint author "Ollama (omniAI)"; checkout untouched); server (Work-mode Ollama saves a file, num_ctx 16384; Codex seat answers as "Codex", name clash → -2); e2e (Codex seat Off, own icon, last). npm test 124/124, e2e 32/32, projects-e2e 3/3. Not live-tested: real Ollama on bufito (no Ollama in the cloud container) and Codex seat with the real Codex app.
+
+## 2027-01-01 — v0.8.21: ⚡ Parallel tasks (Claude, cloud session)
+- Owner: four real implementers at the same time, each in its own branch and worktree, single writer per task, blind reviews, user-only Push.
+- Built on existing per-task isolation: the new dialog creates up to 4 tasks, starts all implement turns at once, then runs blind reviews on each candidate. No push path added.
+- Fixtures: the claude and agy stand-ins now write a file on EDIT when implementing (acceptEdits / "You are the IMPLEMENTER"), like codex.
+- Test (projects-e2e): Codex seat, Antigravity, Claude and a stand-in Ollama server build at once. Each task's candidate changes only its own builder's file, with 4 separate branches and 2 blind reviews each. Nothing is pushed, and the Ollama task's chat shows "omniAI saved 1 file" and the blind banner. npm test 125/125, e2e 32/32, projects-e2e 4/4.
+- Not live-tested: real Codex, Claude, Antigravity and Ollama building at once on bufito (Muse to check).

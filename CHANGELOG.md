@@ -2,6 +2,13 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.21 — 2027-01-01
+**⚡ Parallel tasks: four AIs build at the same time.**
+- In 📁 Projects, each project has **⚡ Parallel tasks**. Give up to four tasks a short description each and pick who builds each one. The defaults are Codex, Antigravity, Claude Code and Ollama.
+- Each task gets its own branch and copy of the project, and only its builder can change it. The four builders work at the same time without touching each other's files or your folder.
+- When they finish, each task's work becomes one candidate commit. Your reviewers (ChatGPT and Gemini by default) then check every task **blind**: each reviewer sees only the code, not the other reviews.
+- A live list shows each task's progress: "✓ built in N s · 2 reviews (…say ready)". Press Open to test it, read the reviews and decide. Only you can push.
+
 ## 0.8.20 — 2027-01-01
 **Codex gets its own seat, and Ollama builds for real.**
 - **Codex seat.** Codex (ChatGPT's coding agent) now has its own seat in Your AI team, with a command-line icon, using your same ChatGPT sign-in. ChatGPT can discuss and review while Codex implements, or the other way round. Each seat has its own role, model and place in the speaking order. Codex starts ✕ Off and at the end of the order until you turn it on.

@@ -8,4 +8,7 @@ fi
 in=$(cat); printf '%s' "$in" > "$HOME/claude.prompt";
 # "SLOW": print progress, start a helper process (to check Stop ends the whole tree), then wait.
 if printf '%s' "$in" | grep -q 'SLOW'; then echo "reading files..."; sleep 60 & echo $! > "$HOME/slow-child.pid"; echo $$ > "$HOME/slow.pid"; wait; fi
+# "EDIT:name:text" while implementing (acceptEdits): write that file in the current folder, like the real app would.
+edit=$(printf '%s' "$in" | grep -o 'EDIT:[A-Za-z0-9._-]*:[A-Za-z0-9 ._-]*' | head -1)
+case " $* " in *" acceptEdits "*) if [ -n "$edit" ]; then printf '%s\n' "$(echo "$edit" | cut -d: -f3)" > "$PWD/$(echo "$edit" | cut -d: -f2)"; fi;; esac
 echo "claude saw $(printf '%s' "$in" | grep -c 'said\]') other replies"
