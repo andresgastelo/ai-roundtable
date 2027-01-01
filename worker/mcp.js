@@ -128,7 +128,8 @@ function ask(t, timeoutMs = 90000, quick = false) { // the first time, npx downl
     const say = (m) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
     child.stdin.on('error', () => {}); child.stderr.on('data', (d) => { err = (err + d).slice(-600); });
     child.on('error', (e) => end(no, new McpError(e.code === 'ENOENT' ? `“${t.command}” is not installed on this computer.` : `It could not start: ${e.message}`)));
-    child.on('exit', (c) => end(no, new McpError(`It stopped right away (code ${c}). ${err.trim().split('\n').slice(-3).join(' ').slice(0, 300)}`)));
+    const gone = (c) => end(no, new McpError(`It stopped right away (code ${c}). ${err.trim().split('\n').slice(-3).join(' ').slice(0, 300)}`));
+    child.on('close', gone); child.on('exit', (c) => setTimeout(gone, 1000, c)); // its last words (why it stopped) can arrive after it ended
     const found = [];
     lines(child.stdout, (l) => {
       const m = json(l); if (!m) return;

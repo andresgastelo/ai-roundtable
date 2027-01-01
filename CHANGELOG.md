@@ -2,6 +2,19 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.44 — 2027-01-01
+**"Continue development of X": your AIs keep building, step after step.**
+- **🔁 Keep going.** Type "continue development of <project>", or "keep going for 10 steps" in a task, or press 🔁 Keep going. One AI chooses the next useful step, builds it, tests it, and goes on: 5, 15 or up to 50 steps.
+  - It keeps its own notes in PROGRESS.md, so long work doesn't need the whole chat and uses less of your plan.
+  - The other AIs check the work every 3 steps. If an AI reaches its usage limit, the next one takes over, or it waits until the limit ends.
+  - It stops by itself when the goal is reached, when it needs you, or when two steps change nothing. ■ Stop ends it at once. It works in a safe copy and **never pushes anything**.
+- **Your own projects come first:** "continue development of my snake game" finds it in 📁 Projects or in the chat where your team built it.
+- **🚀 "Build me an emulator"** (or a game, a website, a compiler…) opens the team window, so you get a real project instead of code to copy. "Just answer in chat" is one click away.
+- **🔍 "Reverse engineer this."** Attach a file of any kind. omniAI asks once whether your AIs may run code in this chat's own folder. Then they look inside it, keep notes of what is certain and what is a guess, and explain it. They are told never to start the file itself.
+- **📚 Course offer:** understands more questions about jobs, such as "What does a software engineer do?" and "How do I write a cover letter?"
+- **Fixed: omniAI could close by itself** when it tried to open a folder or a window and the program for that was missing on the computer. Found by our own random-click test. Any other error that nothing expects is now written to the log and omniAI keeps running, so AIs at work are not lost.
+- **📱 Android apps** start again by themselves when Android closes their page to save memory; before, the app would close.
+
 ## 0.8.43 — 2027-01-01
 **"Make an Android app" ends in an app for your phone, and job questions come with a course.**
 - **📱 "Make an Android app that counts my glasses of water."** Your AI team builds it, and omniAI turns it into an APK file you can install. It downloads what is needed by itself the first time (Java, Gradle and Google's Android tools, each checked against its maker's checksum; about 1 GB in all). If the app can't be built, the AIs get the error and fix it, up to three times.

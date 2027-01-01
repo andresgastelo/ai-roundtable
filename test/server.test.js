@@ -539,3 +539,9 @@ test('Codex has its own seat (same ChatGPT sign-in): ChatGPT can review while Co
   assert.strictEqual(a.id, 'chatgpt:codex-2');
   await post('/api/accounts/remove', { id: a.id });
 });
+
+test('a program that is not there (no file manager) never ends omniAI', { skip }, async () => {
+  for (let i = 0; i < 3; i++) await post('/api/chatfiles', { chatId: 'c-no-opener', open: true }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 400));
+  assert.strictEqual(server.exitCode, null, 'still running'); assert.strictEqual((await fetch(base + '/api/version')).status, 200);
+});

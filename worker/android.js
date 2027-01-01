@@ -132,6 +132,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowInsets;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -175,6 +176,15 @@ public class MainActivity extends Activity {
                 } catch (IOException e) {
                     return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<String, String>(), new java.io.ByteArrayInputStream(new byte[0]));
                 }
+            }
+
+            /** Android may end the page's process (too little memory). Without this the whole app would crash; now it starts again. */
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                ((android.view.ViewGroup) v.getParent()).removeView(v);
+                v.destroy();
+                recreate();
+                return true;
             }
 
             @Override

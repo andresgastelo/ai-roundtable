@@ -102,7 +102,7 @@
     // "continue development of anyps5": a project of yours or an open-source one, worked on in steps.
     const on = s.match(/^(?:let(?:'|’)?s )?(?:continue|keep|resume|carry on|go on|push (?:on|through))(?: with)?(?: the)? (?:development|developing|work|working|building|coding|programming)(?: (?:of|on|for|with))? (.+)$/i)
       || s.match(/^(?:contin[uú]a(?:r)?|sigue|seguir|retoma(?:r)?)(?: con)?(?: el)? (?:desarrollo|desarrollando|trabajo|trabajando|programando)(?: (?:de|del|en|con))? (.+)$/i) || s.match(/^(?:继续|接着)(?:开发|做|编写|完善|研发)\s*(.+)$/);
-    if (on && !/^(?:my|our|mi|nuestr[oa]|我的|我们的)\b|^我/i.test(on[1])) { // your own projects are opened from 📁 Projects or their chat
+    if (on) {
       const parts = on[1].match(new RegExp(`^(.*?)(?:\\s*[,，.;:：]\\s*(?:(?:and|then|y|luego)\\s+)?|\\s+(?:and|then|y)\\s+|然后|并)((?:${CHANGE}\\b|${CHANGE_ZH}|把|focus|start|first|until|hasta|empieza|先).*)$`, 'i')), l = on[1].match(LINK);
       const name = l ? `${l[1]}/${l[2]}` : (parts ? parts[1] : on[1]).replace(/^(?:the|my|our|el|la|mi|nuestro|我的)\s*/i, '').replace(/\s+(?:project|repo|proyecto)$|项目$/i, '').replace(/["“”.。!！]/g, '').trim();
       if (!name || name.split(' ').length > 5 || /^(?:it|this|that|these|them|app|game|code|project|website|esto|eso|ello|app|juego|proyecto|它|这个|项目)(?:\s+(?:app|game|project|code))?$/i.test(name)) return null;
@@ -145,6 +145,14 @@
   }
   // "reverse engineer this file": taking something apart needs tools, so it runs with Agents › Also run code.
   const reverseIntent = (t) => !/^(?:what|how|why|is|are|can i|qu[eé]|c[oó]mo|什么|怎么|如何)\b/i.test(String(t).trim()) && /\b(?:reverse[- ]?engineer(?:ing)?|decompil\w*|disassembl\w*|(?:hacer |haz |haga )?ingenier[ií]a inversa|descompil\w*|desensambl\w*)\b|逆向|反编译|反汇编/i.test(t);
+  // In a task: "keep going", "continue for 10 steps", "don't stop". A plain "continue" stays a normal message.
+  function goOnIntent(text) {
+    const t = String(text).replace(/\s+/g, ' ').trim(); if (!t || t.length > 600 || /[?？]$/.test(t)) return null;
+    const m = t.match(/^(?:(?:ok|okay|now|please|great|good|ahora|bien|por favor|好|请)[,，!]? ?)*(?:keep (?:going|working|developing|building|improving|pushing)|(?:continue|carry on|go on)(?: (?:working|developing|building|the (?:work|development)|development))?(?= for \d| until|$)|push (?:on|through)|don(?:'|’)?t stop|sigue (?:trabajando|desarrollando|adelante|as[ií])|contin[uú]a(?: (?:trabajando|desarrollando|el (?:trabajo|desarrollo)))?(?= (?:durante|por|hasta) |$)|no pares|(?:继续|接着)(?:开发|做|干|努力|工作|改进)|别停|不要停)(.*)$/i);
+    if (!m || /^(?:continue|go on|contin[uú]a)[.!]?$/i.test(t)) return null;
+    const n = m[1].match(/(\d{1,3}) ?(?:steps?|rounds?|times?|pasos?|rondas?|veces|步|轮|次)/i), goal = m[1].replace(n ? n[0] : '', '').replace(/^(?:\s|[,，.:：;。!！]|(?:for|on|with|and|durante|por|en|con|y)\b)+/i, '').trim();
+    return { steps: Math.min(Math.max(n ? Number(n[1]) : /until|hasta|stop|pares|停/i.test(t) ? 50 : 5, 1), 50), goal: /^(?:until (?:i (?:say|press|tell)|you(?:'|’)?re done|it(?:'|’)?s (?:done|finished))|hasta que|直到)/i.test(goal) ? '' : goal };
+  }
   const androidName = (t) => slugify(String(t).replace(/^.*?\b(?:app|apk|application|game|aplicaci[oó]n|juego)\b(?: (?:for|para|de) (?:android|my phone|mi celular))?(?: (?:that|which|to|for|called|named|where|with|que|para|llamad[oa]|donde|con|de))?\s*/i, '').split(/[.,;:\n]/)[0]).split('-').slice(0, 4).join('-').replace(/^project$/, 'my-android-app');
   const heightOf = (t) => { const m = t.match(/(\d+(?:[.,]\d+)?) ?(mm|mil[ií]metros?|毫米|cm|cent[ií]metros?|厘米|公分|pulgadas?|英寸)/i); return m ? Math.round(parseFloat(m[1].replace(',', '.')) * (/^(?:mm|mil|毫)/i.test(m[2]) ? 1 : /^(?:cm|cent|厘|公)/i.test(m[2]) ? 10 : 25.4)) : 0; };
   const made = (t, kind, prompt, w) => {
@@ -383,7 +391,7 @@ function chatTitle(text) {
     if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon['’]?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
     return clean || /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapproved?\b|\bship it\b/.test(s);
   }
-  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, doIntent, openIntent, androidIntent, androidName, buildIntent, reverseIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, spoken, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
+  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, doIntent, openIntent, androidIntent, androidName, buildIntent, reverseIntent, goOnIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, spoken, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

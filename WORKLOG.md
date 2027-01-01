@@ -480,3 +480,13 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Found on the way: two test files that run at the same time could get the same port, and then one tested the other's server (2 tests failed once in 3 full runs). Each test process now looks in its own range.
 - Not in this version: long work by itself ("keep going" for many steps) and taking programs apart. lib.js already recognises those sentences (`buildIntent`, `reverseIntent`); nothing uses them yet.
 - Tests: android (4, new), teach (+1). All 282 pass.
+
+## 2027-01-01 — v0.8.44: keep going, build me an emulator, reverse engineer this (Claude, cloud session)
+- Asked by the owner: "build me an emulator or reverse engineer something", and "continue development of X, we push through".
+- Long work stays under the user's control: a fixed number of steps, ■ Stop, a safe copy, reviews by other AIs, and no push. Running code for reverse engineering is asked for first.
+- Found by starting the Android app on an emulated phone: when Android ends the page's process, the whole app crashed. Now it starts again.
+- The emulator here is very slow (no hardware help): the app installs, starts and is in front, but its page was never drawn, so how it looks on a phone is NOT verified.
+- An MCP tool that stops at once now always shows its reason (its last words could arrive too late).
+- Found by the random-click test: `spawn` of a missing program (here the file manager) without an error handler ended the whole server. All such starts now go through `launch()` in server.js; files are sent through `sendFile()`; `surprise()` is the last safety net.
+- NOT verified: long work with real AI accounts (tested with stand-ins), and a real program taken apart by a real AI.
+- Tests: keepgoing-ui (4, new), server (+1), teach (more sentences). All 287 pass.

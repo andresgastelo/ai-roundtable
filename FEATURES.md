@@ -51,6 +51,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 4.3o 🌐 English, Spanish, Simplified Chinese (v0.8.41): public/i18n.js translates at display time, dictionaries in public/lang/. AIs are told the language. AI and user text is never touched.
 - 4.3p 🍴 Change an open-source project from the chat (v0.8.42): `openIntent` in lib.js, worker/opensource.js (GitHub search, licence), a Projects task for the AI you pick, your own GitHub copy (fork) on your click before Push.
 - 4.3m 📚 Courses on request (v0.8.39): no button; worker/teach.js recognises the wish, one AI teaches, the others check. A question about a job ends with the offer of a course, "yes" starts it (v0.8.43).
+- 4.3r 🔁 Keep going (v0.8.44): `keepGoing` in index.html, up to 50 steps on a Projects task, notes in PROGRESS.md, takeover at a usage limit, reviews every 3 steps, never pushes. `goOnIntent`, `openIntent` with `go`, `buildIntent` (team window), `reverseIntent` (REVERSE guide in server.js) in lib.js.
 - 4.3q 📱 Android apps (v0.8.43): `androidIntent` in lib.js, "It should run: on an Android phone" in the team window, worker/android.js (tools, starter project, build, phone), 📱 APK button.
 - 4.3l 🚀 omniAI releases its own updates (v0.8.39): owner only, opt-in, worker/release.js; 📝 homework after each improvement.
 - 4.3k 🖥 Do it for me (v0.8.39): one AI in a visible browser with its own profile; you allow every step that sends. Websites only; desktop programs: not yet.

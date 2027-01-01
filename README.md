@@ -137,6 +137,8 @@ If an AI has an API key, omniAI uses the key. To force a choice, set `CLAUDE_MOD
 - **🍴 Change any open-source project:** type "get the open-source game 2048 and add a dark mode" (or paste a GitHub link). omniAI downloads a copy and shows its licence, an AI changes it, and you keep typing what to add next.
 - **🖥 Do it for me:** type "go to … and …" and one AI works in a browser window while you watch. Nothing is sent, bought or posted until you click Allow.
 - **📚 Ask to be taught:** "teach me Python" gets you a course, one lesson at a time, with exercises and quizzes. Ask about a job, and your AIs offer a course for it.
+- **🔁 Long work:** "continue development of X" lets one AI build step after step while the others check it. Nothing is pushed without you.
+- **🔍 Take things apart:** attach a file and type "reverse engineer this".
 - **📱 Android apps:** "make an android app that…" ends in an APK file for your phone. omniAI downloads the free tools it needs.
 - **⚡ Save tokens:** one switch that makes your plan limits last longer in long chats and brings answers sooner. Code and files are never shortened.
 - **🧰 Shared tools (MCP):** add a tool once in Connect AIs, and Claude, ChatGPT / Codex and Gemini (when it builds) can use it. You choose whether for chat, building or read-only in reviews. Its keys stay on your computer.

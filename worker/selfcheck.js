@@ -7,6 +7,7 @@ const KINDS = {
   'reply-error': (r, label) => { const m = r.match(/^(\S+) \S+ (.*)$/s); return m && [`${label(m[1])} could not answer`, m[2]]; },
   'task-error': (r, label) => { const m = r.match(/^(\S+) (.*)$/s); return m && [`${label(m[1])} failed in a project task`, m[2]]; },
   'server-error': (r) => ['omniAI itself had an error', r],
+  uncaught: (r) => ['omniAI had an error that nothing handled', r],
   'page-error': (r) => ['An error on omniAI’s page', r],
   'make-failed': (r) => { const m = r.match(/^\S+ (.*)$/s); return m && ['🎨 Make did not finish', m[1]]; },
   'make-error': (r) => ['🎨 Make had an error', r.replace(/^\S+ /, '')],

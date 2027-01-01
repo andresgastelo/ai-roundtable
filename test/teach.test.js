@@ -15,8 +15,8 @@ test('with Save tokens the course outline stays complete after many lessons', ()
   assert.ok(!JSON.stringify(shorten(h)).includes('Lesson 12: topic number 12'), 'without it the outline would be cut');
 });
 test('a question about a job ends with the offer of a course, once; "yes" starts it', () => {
-  for (const t of ['How do I become an electrician?', 'What skills do I need for a data analyst job?', 'I have a job interview at a bank tomorrow, any tips?', '¿Qué necesito para ser enfermera?', '怎么才能成为一名护士？']) assert.ok(offer([], t), t);
-  for (const t of ['My cron job fails, why?', 'good job!', 'Who was Steve Jobs?', 'How does the job queue work?', 'teach me to be a nurse', 'How do I become a better cook?']) assert.ok(!offer([], t), t);
+  for (const t of ['How do I become an electrician?', 'What skills do I need for a data analyst job?', 'I have a job interview at a bank tomorrow, any tips?', '¿Qué necesito para ser enfermera?', '怎么才能成为一名护士？', 'What does a software engineer do?', 'I want to be a pilot', 'How do I write a cover letter?', 'how do I get promoted?', '我想当厨师']) assert.ok(offer([], t), t);
+  for (const t of ['My cron job fails, why?', 'good job!', 'Who was Steve Jobs?', 'How does the job queue work?', 'teach me to be a nurse', 'How do I become a better cook?', 'what does this compiler do?', 'How does a database work?', 'write a story about a pilot', 'act as a teacher']) assert.ok(!offer([], t), t);
   const h = [{ kind: 'user', user: 'How do I become an electrician?', replies: { claude: 'Like this. 📚 I can build a course.' } }, { kind: 'discuss', user: '(discuss)', replies: { gemini: 'PASS' } }];
   assert.ok(!offer(h, 'What is the salary of an electrician?'), 'offered once'); assert.ok(course(h, 'yes please')); assert.ok(course(h, 'sí')); assert.ok(course(h, '好的')); assert.ok(!course(h, 'no thanks')); assert.ok(!course([{ user: 'a', replies: { claude: 'b' } }], 'yes'));
   assert.ok(course([...h, { kind: 'user', user: 'yes', replies: { claude: 'Lesson 1' } }], 'my answer is 4'), 'the course goes on');
