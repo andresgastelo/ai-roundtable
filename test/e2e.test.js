@@ -202,7 +202,7 @@ test('model picker: choose a model and thinking level per AI; it is sent and sho
   await page.selectOption('#modelSel', 'opus');
   await page.selectOption('#effortSel', 'high');
   await page.click('#modelSave');
-  assert.match(await page.locator('.member[data-id=claude] .modelbtn').innerText(), /Opus · high/);
+  assert.match(await page.locator('.member[data-id=claude] .modelbtn').innerText(), /^Opus 5\.6 · high$/);
   await page.locator('.member[data-id=chatgpt] .modelbtn').click();
   await page.selectOption('#modelSel', '__other');
   await page.fill('#modelCustom', 'gpt-6.3-astra');
@@ -211,7 +211,26 @@ test('model picker: choose a model and thinking level per AI; it is sent and sho
   await say('@claude @chatgpt which model are you?');
   const c = calls.find((x) => x.provider === 'claude'), g = calls.find((x) => x.provider === 'chatgpt');
   assert.deepStrictEqual([c.model, c.effort, g.model], ['opus', 'high', 'gpt-6.3-astra']);
-  assert.match(await page.locator('.msg.claude .meta').last().innerText(), /Opus · high/);
+  assert.match(await page.locator('.msg.claude .meta').last().innerText(), /Opus 5\.6 · high/);
+});
+
+test('✍ Prompt: saved for the chat, put before every typed message; the chat shows it folded; Off stops it', { skip }, async () => {
+  await page.click('#ppBtn');
+  await page.waitForSelector('#ppDlg[open]');
+  assert.strictEqual(await page.isVisible('#ppProjRow'), false, 'not a task chat: no project option');
+  await page.fill('#ppText', 'Answer in one word.');
+  await page.click('#ppSave');
+  assert.match(await page.locator('#ppBtn').innerText(), /Prompt ✓/);
+  await say('@claude what colour is the sky?');
+  const c = calls.find((x) => x.provider === 'claude');
+  assert.strictEqual(c.message, '[Project prompt]\nAnswer in one word.\n[/Project prompt]\n\n@claude what colour is the sky?');
+  const bubble = page.locator('.msg.user').last();
+  assert.strictEqual(await bubble.locator('.body').innerText(), '@claude what colour is the sky?');
+  assert.match(await bubble.locator('details.pp summary').innerText(), /with your prompt/);
+  await page.click('#ppBtn'); await page.uncheck('#ppOn'); await page.click('#ppSave');
+  assert.doesNotMatch(await page.locator('#ppBtn').innerText(), /✓/);
+  await say('@claude and now?');
+  assert.strictEqual(calls.find((x) => x.provider === 'claude').message, '@claude and now?');
 });
 
 test('more accounts: add "Claude (Brother)", it joins the team and answers @brother', { skip }, async () => {

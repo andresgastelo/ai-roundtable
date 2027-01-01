@@ -132,6 +132,8 @@ test('Run-commands access: each AI app gets its "may run commands" setting', { s
 test('model lists come from each AI app', { skip }, async () => {
   const m = await (await fetch(`${base}/api/models`)).json();
   assert.ok(m.claude.models.some((x) => x.id === 'opus'));
+  assert.match(m.claude.models.find((x) => x.id === 'opus').name, /^Opus 5\.6/, 'names say the current version');
+  assert.match(m.claude.models.find((x) => x.id === 'haiku').name, /uses the least/);
   assert.deepStrictEqual(m.claude.efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepStrictEqual(m.chatgpt.models.map((x) => x.id), ['gpt-6.3-astra'], 'hidden models are left out');
   assert.deepStrictEqual(m.chatgpt.models[0].efforts, ['low', 'high']);

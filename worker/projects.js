@@ -216,6 +216,13 @@ function setTestCmd(id, cmd) {
   if (cmd.length > 300 || /[\r\n]/.test(cmd)) throw new TaskError('Test command must be one line.');
   return update(id, (t) => { t.testCmd = cmd; });
 }
+// How many times omniAI sends failing test output back to the implementer after its turn (0 = never).
+function repairRoundsOf(t) { return Number.isInteger(t.repairRounds) ? t.repairRounds : 2; }
+function setRepairRounds(id, n) {
+  n = Number(n);
+  if (!Number.isInteger(n) || n < 0 || n > 5) throw new TaskError('Fix rounds must be 0 to 5.');
+  return update(id, (t) => { t.repairRounds = n; });
+}
 function closeTask(id) { return update(id, (t) => { t.closed = Date.now(); }); }
 
 // What the AI with this id may do in this task, decided here (never by the page or the AI):
@@ -382,6 +389,7 @@ async function fileContext(id, request, budget = 60000) {
 module.exports = {
   detectTestCmd,
   init, TaskError, PHASES, githubStatus, createGithubProject, listProjects, getProject, addLocalProject, cloneProject, removeProject,
+  repairRoundsOf, setRepairRounds,
   createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,
   checkpoint, restore, squashForReview, addReview, status, diff, runTests, readLog, testSummary,
   extractDiff, proposePatch, applyPatch, fileContext, aiEnv, git, gitOk, head, isDirty, update, invalidate, OMNI, ID,

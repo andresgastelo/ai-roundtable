@@ -4,7 +4,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { parseFileBlocks, safePath, applyFileBlocks, workspaceContext } = require('../worker/localedit.js');
+const le = require('../worker/localedit.js');
+const { parseFileBlocks, safePath, applyFileBlocks, workspaceContext } = le;
 
 test('file blocks are read, including ones wrapped in a Markdown fence, and deletes', () => {
   const b = parseFileBlocks('Intro\n<<<FILE a.js\nconst a = 1;\n>>>\n<<<FILE src/b.css\n```css\nbody{}\n```\n>>>\n<<<DELETE old.txt>>>\nDone');
@@ -43,4 +44,22 @@ test('the local AI sees the file list and the files that matter, within a budget
   assert.match(c, /<<<FILE notes\.txt\nnamed one\n>>>/);
   assert.match(c, /<<<FILE index\.html\n<h1>hi<\/h1>\n>>>/);
   assert.doesNotMatch(c, /node_modules/);
+});
+
+test('anchored edits change one exact place; missing or repeated anchors leave the file unchanged; READ shows numbered lines', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'le-anchor-'));
+  fs.writeFileSync(path.join(dir, 'a.js'), 'let x = 1;\nlet y = 2;\nlet y = 2;\nend();');
+  const blocks = le.parseFileBlocks('<<<EDIT a.js\n<<<<<<< SEARCH\nlet x = 1;\n=======\nlet x = 10;\n>>>>>>> REPLACE\n<<<<<<< SEARCH\nend();\n=======\nfinish();\n>>>>>>> REPLACE\n>>>');
+  assert.strictEqual(blocks[0].op, 'edit'); assert.strictEqual(blocks[0].pairs.length, 2);
+  assert.deepStrictEqual(le.applyFileBlocks(dir, blocks).written, ['a.js']);
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'let x = 10;\nlet y = 2;\nlet y = 2;\nfinish();', 'last line without newline still matches');
+  const twice = le.applyFileBlocks(dir, le.parseFileBlocks('<<<EDIT a.js\n<<<<<<< SEARCH\nlet y = 2;\n=======\nlet y = 3;\n>>>>>>> REPLACE\n>>>'));
+  assert.match(twice.refused[0], /appear 2 times/);
+  const none = le.applyFileBlocks(dir, le.parseFileBlocks('<<<EDIT a.js\n<<<<<<< SEARCH\nnope\n=======\nx\n>>>>>>> REPLACE\n>>>\n<<<EDIT missing.js\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\n>>>\n<<<EDIT ../out.js\n<<<<<<< SEARCH\na\n=======\nb\n>>>>>>> REPLACE\n>>>'));
+  assert.match(none.refused[0], /not found/); assert.match(none.refused[1], /no such file to edit/); assert.match(none.refused[2], /not allowed/);
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'let x = 10;\nlet y = 2;\nlet y = 2;\nfinish();');
+  assert.deepStrictEqual(le.parseReads('<<<READ a.js 2-3>>>\n<<<READ b.js>>>'), [{ path: 'a.js', from: 2, to: 3 }, { path: 'b.js', from: 1, to: 0 }]);
+  assert.strictEqual(le.readNumbered(dir, { path: 'a.js', from: 2, to: 3 }), 'a.js (lines 2-3 of 4):\n2| let y = 2;\n3| let y = 2;');
+  assert.match(le.readNumbered(dir, { path: '.env' }), /not allowed/);
+  assert.strictEqual(le.stripBlocks('Hi\n<<<READ a.js>>>\n<<<EDIT a.js\n<<<<<<< SEARCH\nq\n=======\nr\n>>>>>>> REPLACE\n>>>\nBye'), 'Hi\n\nBye');
 });

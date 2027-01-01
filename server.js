@@ -901,32 +901,42 @@ async function callOllama(system, messages, workdir, choice, files, access = 'ed
 // the folder and runs the project's own test command for it, then sends the failures back, up to 3 rounds.
 // The local model never runs commands itself.
 async function ollamaEdit(system, messages, workdir, choice, access) {
-  const rounds = [];
   const last = messages[messages.length - 1]?.content || '';
   const testCmd = choice.testCmd !== undefined ? choice.testCmd : access === 'run' ? proj.detectTestCmd(workdir) : '';
   let convo = messages.slice(0, -1).concat({ role: 'user', content: `${last}\n\n${localEdit.EDIT_RULES}\n\n${localEdit.workspaceContext(workdir, last + '\n' + messages.map((m) => m.content).join('\n').slice(-4000))}` });
-  let reply = '', allWritten = new Set(), allDeleted = new Set(), refused = [], tests = null;
-  for (let i = 0; i < 3; i++) {
+  let reply = '', allWritten = new Set(), allDeleted = new Set(), refused = [], tests = null, testRounds = 0, reads = 0;
+  const said = [];
+  // Up to 6 calls: reading files it asks for (line-numbered), anchored edits that did not match, and up to 3 test fixes.
+  for (let call = 0; call < 6; call++) {
     reply = await callOllama(`${system}\n\nYou are working in the user's project folder through omniAI.`, convo, null, { ...choice, numCtx: 16384 }, []);
+    const talk = localEdit.stripBlocks(reply); if (talk) said.push(talk);
     const blocks = localEdit.parseFileBlocks(reply);
-    if (!blocks.length) break; // it only talked (a question, or nothing to change)
-    const r = localEdit.applyFileBlocks(workdir, blocks);
-    r.written.forEach((f) => allWritten.add(f)); r.deleted.forEach((f) => allDeleted.add(f)); refused.push(...r.refused);
-    rounds.push(`round ${i + 1}: wrote ${r.written.length}, deleted ${r.deleted.length}${r.refused.length ? `, refused ${r.refused.length}` : ''}`);
-    if (!testCmd) break;
-    const t = await runTestCommand(workdir, testCmd, choice.turnId);
-    tests = t;
-    if (t.passed) break;
-    convo = convo.concat({ role: 'assistant', content: reply }, { role: 'user', content: `omniAI saved your files and ran the tests (\`${testCmd}\`): they FAILED (exit code ${t.code}). End of the output:\n\`\`\`\n${t.tail}\n\`\`\`\nFix it: write the complete corrected files in the same <<<FILE …>>> blocks.\n\n${localEdit.workspaceContext(workdir, t.tail + '\n' + [...allWritten].join('\n'), 16000)}` });
+    const want = localEdit.parseReads(reply);
+    const feedback = [];
+    let changed = false;
+    if (blocks.length) {
+      const r = localEdit.applyFileBlocks(workdir, blocks);
+      r.written.forEach((f) => allWritten.add(f)); r.deleted.forEach((f) => allDeleted.add(f)); refused.push(...r.refused);
+      changed = r.written.length + r.deleted.length > 0;
+      const anchors = r.refused.filter((x) => /SEARCH|EDIT block|no such file to edit/.test(x));
+      if (anchors.length) feedback.push(`These edits were NOT applied:\n- ${anchors.join('\n- ')}\nLook at the current lines below and try again.\n\n${anchors.map((x) => localEdit.readNumbered(workdir, { path: x.replace(/ \(.*$/, '') })).join('\n\n')}`);
+    }
+    if (want.length && reads < 3) { reads++; feedback.push(`The files you asked to see (the numbers are line numbers, not part of the file):\n\n${want.map((w) => localEdit.readNumbered(workdir, w)).join('\n\n')}`); }
+    if (changed && testCmd && !feedback.length) {
+      tests = await runTestCommand(workdir, testCmd, choice.turnId); testRounds++;
+      if (!tests.passed && testRounds < 3) feedback.push(`omniAI saved your files and ran the tests (\`${testCmd}\`): they FAILED (exit code ${tests.code}). End of the output:\n\`\`\`\n${tests.tail}\n\`\`\`\nFix it with <<<EDIT or <<<FILE blocks.\n\n${localEdit.workspaceContext(workdir, tests.tail + '\n' + [...allWritten].join('\n'), 16000)}`);
+    }
+    if (!feedback.length) break;
+    convo = convo.concat({ role: 'assistant', content: reply }, { role: 'user', content: feedback.join('\n\n') });
   }
-  const summary = reply.replace(/^<<<FILE[ \t]+[^\n]+\n[\s\S]*?\n>>>[ \t]*$/gm, '').replace(/^<<<DELETE[^\n]*>>>[ \t]*$/gm, '').trim();
   const lines = [];
   if (allWritten.size) lines.push(`📝 omniAI saved ${allWritten.size} file${allWritten.size === 1 ? '' : 's'} for Ollama: ${[...allWritten].join(', ')}`);
   if (allDeleted.size) lines.push(`🗑 Deleted: ${[...allDeleted].join(', ')}`);
   if (refused.length) lines.push(`⛔ Not saved: ${refused.join('; ')}`);
-  if (tests) lines.push(tests.passed ? `✓ Tests passed (\`${testCmd}\`)` : `✗ Tests still fail after ${rounds.length} tries (\`${testCmd}\`, exit ${tests.code})`);
+  if (reads) lines.push(`👀 Showed Ollama the files it asked for (${reads} time${reads === 1 ? '' : 's'}).`);
+  if (tests) lines.push(tests.passed ? `✓ Tests passed (\`${testCmd}\`)` : `✗ Tests still fail after ${testRounds} tries (\`${testCmd}\`, exit ${tests.code})`);
   if (!allWritten.size && !allDeleted.size) lines.push('(No files changed this turn.)');
-  return `${summary || 'Done.'}\n\n${lines.join('\n')}`;
+  return `${said.at(-1) || 'Done.'}\n\n${lines.join('\n')}`;
 }
 async function runTestCommand(dir, cmd, turnId = '') {
   const [shell, args] = IS_WIN ? [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', cmd]] : ['/bin/sh', ['-c', cmd]];
@@ -1238,9 +1248,11 @@ async function listModels() {
   if (modelCache.data && Date.now() - modelCache.at < 10 * 60000) return modelCache.data;
   const out = {};
   const installed = (id) => modeOf(id) === 'account';
-  out.claude = { models: [{ id: 'opus', name: 'Opus (most capable)' }, { id: 'sonnet', name: 'Sonnet (balanced)' }, { id: 'haiku', name: 'Haiku (fastest)' }, { id: 'fable', name: 'Fable' }],
-    efforts: CLAUDE_EFFORTS, source: 'aliases' };
-  out.chatgpt = { models: [], efforts: ['low', 'medium', 'high'], source: 'none' };
+  // Claude Code's names always mean its newest model of each kind (Anthropic docs, 2026-12: Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2).
+  out.claude = { models: CLAUDE_KNOWN.map(([id, name]) => ({ id, name })), efforts: CLAUDE_EFFORTS, source: 'aliases', checked: KNOWN_CHECKED };
+  // What ChatGPT sign-in offers in Codex (OpenAI docs, 2026-12). Shown only when the Codex app can't list them itself.
+  const chatgptKnown = CHATGPT_KNOWN.map(([id, name]) => ({ id, name }));
+  out.chatgpt = { models: chatgptKnown, efforts: ['low', 'medium', 'high', 'xhigh'], source: 'known', checked: KNOWN_CHECKED };
   if (installed('chatgpt')) {
     const r = await check(CLI.chatgpt(), ['debug', 'models']);
     try {
@@ -1280,6 +1292,16 @@ async function listModels() {
   modelCache = { at: Date.now(), data: out };
   return out;
 }
+const KNOWN_CHECKED = '2027-01-01';
+const CLAUDE_KNOWN = [
+  ['opus', 'Opus 5.6 · most capable (default on paid plans)'], ['sonnet', 'Sonnet 5.6 · balanced, uses less of your limit'],
+  ['haiku', 'Haiku 5.5 · fastest, uses the least'], ['opusplan', 'Opus plans, Sonnet builds · saves usage'],
+  ['fable', 'Fable 5.2 · on Pro it uses paid usage credits'],
+];
+const CHATGPT_KNOWN = [
+  ['gpt-6.3-astra', 'GPT-6.3 Astra · most capable (Plus and up)'], ['gpt-6.2-sol', 'GPT-6.2 Sol · everyday coding (Plus and up)'],
+  ['gpt-6.1-terra', 'GPT-6.1 Terra · fast (Plus and up)'], ['gpt-6-luna', 'GPT-6 Luna · lightest, uses the least (also Free and Go)'],
+];
 // Model ids from Google's Antigravity docs (2026-12); `agy models` on the person's computer wins when it works.
 const AGY_KNOWN = [
   ['gemini-4-neon-xhigh', 'Gemini Neon (extra high thinking)'], ['gemini-4-neon-high', 'Gemini Neon (high thinking)'],
@@ -1777,6 +1799,9 @@ function taskContext(t, st) {
     `Changed files: ${st.files.length ? st.files.map((f) => f.file).join(', ') : 'none yet'}${st.stat ? ` (${st.stat})` : ''}.\n${proj.testSummary(t)}\n` +
     `Only the user can push or open pull requests (with omniAI's Push / Open PR button). Never run git push, gh, or change git history yourself.`;
 }
+// Turns the person stopped: loops (like fix rounds) check this and stop starting new AI calls.
+const stoppedTurns = new Set();
+const turnStopped = (id) => !!id && stoppedTurns.has(id);
 async function taskTurn({ taskId, provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', model = '', effort = '', turnId = '', files = [], brief = '', userName = '' }) {
   const t = proj.getTask(taskId);
   const who = participant(provider);
@@ -1802,10 +1827,34 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   }
   const msg = `${taskContext(t, st)}\n\n${message}${extra}`;
   const messages = buildMessages(provider, history, msg, sameRoundReplies, userName);
-  text = await callProvider(provider, systemPrompt(provider, present, instructions, { brief, turn: 'task' }), messages, workdir, access, { model, effort, turnId, env, testCmd: t.testCmd || '' }, {}, files);
+  const sys = systemPrompt(provider, present, instructions, { brief, turn: 'task' });
+  // In a task, omniAI itself runs the tests after the implementer's turn (the same for every AI), so Ollama does not test on its own.
+  const choice = { model, effort, turnId, env, testCmd: '' };
+  text = await callProvider(provider, sys, messages, workdir, access, choice, {}, files);
   const out = { text, perm };
   if (perm === 'write' && c.implement === 'native') {
     out.checkpoint = await proj.checkpoint(taskId, `${who.label}: ${String(message).split('\n')[0].slice(0, 100)}`, authorOf(provider));
+    // One contract for every implementer: omniAI runs the task's tests on the saved checkpoint and, if they fail,
+    // sends the end of the output back to the same AI, a few times at most (the task's "Fix rounds").
+    if (t.testCmd) {
+      const parts = [text];
+      const max = proj.repairRoundsOf(t);
+      let convo = messages;
+      for (let round = 0; ; round++) {
+        const tt = (await proj.runTests(taskId, { turnId })).tests;
+        out.tests = tt;
+        if (tt.passed) { parts.push(`✓ omniAI ran the tests (\`${tt.cmd}\`) on this work: passed${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}.`); break; }
+        if (round >= max || turnStopped(turnId)) { parts.push(`✗ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code})${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}. ${max ? '' : 'Fix rounds are off for this task. '}See ▶ the test log; the task stays in Implement until you decide.`); break; }
+        parts.push(`🔁 Tests failed (exit ${tt.code}): omniAI sent the output back to ${who.label} (fix round ${round + 1} of ${max}).`);
+        convo = convo.concat({ role: 'assistant', content: text }, { role: 'user', content: `omniAI ran the task's tests (\`${tt.cmd}\`) on your work and they FAILED (exit code ${tt.code}). End of the output:\n\`\`\`\n${tt.tail}\n\`\`\`\nFix the cause in the code (change a test only if the test itself is wrong). Do not commit or push. End with a short list of changed files.` });
+        text = await callProvider(provider, sys, convo, workdir, access, choice, {}, []);
+        parts.push(`**Fix round ${round + 1}:**\n${text}`);
+        const cp = await proj.checkpoint(taskId, `${who.label}: fix round ${round + 1}`, authorOf(provider));
+        if (cp) out.checkpoint = cp;
+        else if (round + 1 >= max) { /* nothing changed: the next test run will report the same result */ }
+      }
+      out.text = parts.join('\n\n');
+    }
   } else if (perm === 'write') {
     out.task = await proj.proposePatch(taskId, provider, text);
   } else if (perm === 'read') {
@@ -2071,6 +2120,7 @@ const server = http
       // Stop Turn: ends the AI app and everything it started, right away.
       if (req.method === 'POST' && req.url === '/api/turn/stop') {
         const { turnId } = await readBody(req);
+        if (typeof turnId === 'string' && turnId) { stoppedTurns.add(turnId); setTimeout(() => stoppedTurns.delete(turnId), 3600000).unref?.(); }
         const net = typeof turnId === 'string' && netTurns.get(turnId);
         if (net) net.abort();
         return send(res, 200, { stopped: (typeof turnId === 'string' && stopTurn(turnId)) || !!net });
@@ -2114,6 +2164,7 @@ const server = http
               if ('implementer' in b) { if (b.implementer && !participant(b.implementer)) throw new BadRequest('unknown provider'); proj.setImplementer(b.id, b.implementer); }
               if ('reviewers' in b) proj.setReviewers(b.id, b.reviewers.filter((r) => participant(r)));
               if ('testCmd' in b) proj.setTestCmd(b.id, b.testCmd);
+              if ('repairRounds' in b) proj.setRepairRounds(b.id, b.repairRounds);
               if ('phase' in b) await proj.setPhase(b.id, b.phase, authorOf(proj.getTask(b.id).implementer));
               return send(res, 200, await proj.status(b.id));
             }

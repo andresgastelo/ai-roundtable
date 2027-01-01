@@ -2,6 +2,17 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.22 — 2027-01-01
+**Every builder follows the same rules, ✍ your own prompt, and current model lists.**
+- **One build contract for every implementer** (Codex, Claude Code, Antigravity, Ollama): after each turn, omniAI saves a checkpoint and runs the task's tests itself on exactly that commit. If they fail, it sends the end of the output back to the same AI to fix, at most a set number of times. Choose the number with **Fix rounds** in the task bar (default 2; 0 turns it off). ■ Stop also stops the fix rounds.
+- **Ollama edits like a pro:** besides whole files, it can now make small anchored edits. The text it replaces must appear exactly once in the file, or nothing is changed and it's shown the file to try again. It can also ask to see a file, or some of its lines, with line numbers first.
+- **✍ Prompt** (next to 📌 Brief): write your own prompt once, and omniAI puts it in front of every message you type. Save it for one chat, or in a task chat for every task chat in that 📁 project. ⚡ Parallel tasks use the project's prompt too. The chat shows your message with the prompt folded under "✍ with your prompt". Untick "On" to pause it.
+- **Model lists are current:**
+  - ChatGPT/Codex, Gemini and Antigravity list what your own plan can use, read from each app on your computer (↻ Refresh list to update).
+  - Claude shows the current versions: Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2, and "Opus plans, Sonnet builds".
+  - Each model says whether it uses more or less of your limit.
+  - If the Codex app can't list its models, omniAI shows OpenAI's current list (GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna).
+
 ## 0.8.21 — 2027-01-01
 **⚡ Parallel tasks: four AIs build at the same time.**
 - In 📁 Projects, each project has **⚡ Parallel tasks**. Give up to four tasks a short description each and pick who builds each one. The defaults are Codex, Antigravity, Claude Code and Ollama.

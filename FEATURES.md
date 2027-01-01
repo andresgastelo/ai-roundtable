@@ -32,6 +32,9 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 2.15 Saved chats in the sidebar; ⬇️ Export chat as Markdown; Combine answers.
 - 2.16 Per-AI model and thinking level (model button under each AI), e.g. Gemini Neon in both Gemini and Antigravity.
 
+- 2.x ✍ Prompt: your own prompt put before every typed message, per chat or per 📁 project; folded in the chat.
+- 2.y Model lists per AI: read from each app (your plan), with current fallbacks and notes about which use less of your limit.
+
 ## 3. Files
 - 3.1 📎 Attach, paste or drop files (up to 8, 20 MB each). Big pictures are shrunk.
 - 3.2 Word, Excel, PowerPoint and OpenDocument text is read by omniAI so every AI can read it.
@@ -58,6 +61,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 5.7 Checkpoints before/after each implementer turn; ⏪ Restore; squash into one commit for review.
 - 5.8 ▶ Run tests: omniAI runs them; full log kept; AIs get the tail.
 - 5.9 AIs without file tools send a diff; omniAI checks it; you click Apply.
+- 5.12 Fix rounds: after every implementer turn omniAI runs the tests on that checkpoint and sends failures back (0–5 rounds, default 2). Ollama can make anchored edits and ask to read numbered lines.
 - 5.11 ⚡ Parallel tasks: up to four tasks at once, each with its own builder (default Codex, Antigravity, Claude Code, Ollama), branch and copy; then blind reviews (default ChatGPT and Gemini) of each candidate. You open, test and push each one yourself.
 - 5.10 🚀 Push / Open PR: shows repo, base, branch and commit; you approve that exact commit; secret scan; exact push (never forced); one pull request (reused on retry). The AIs can never push.
 

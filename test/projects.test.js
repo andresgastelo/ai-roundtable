@@ -11,6 +11,7 @@ const skip = process.platform === 'win32' ? 'stand-in apps are shell scripts' : 
 const PORT = 4300 + Math.floor(Math.random() * 90);
 const base = `http://localhost:${PORT}`;
 let server, home, bare, checkout, checkout2, ollama, ollamaReply = '';
+const ollamaSeen = [];
 const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' }).trim();
 const post = async (url, body) => { const r = await fetch(base + url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
 const ok = async (url, body) => { const r = await post(url, body); assert.strictEqual(r.status, 200, `${url}: ${JSON.stringify(r.body)}`); return r.body; };
@@ -30,7 +31,7 @@ test.before(async () => {
   // A stand-in for Ollama (no file tools: it can only answer with a diff).
   ollama = require('node:http').createServer((req, res) => {
     let b = ''; req.on('data', (c) => (b += c));
-    req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: 'gemma3:4b' }] } : req.url === '/api/ps' ? { models: [] } : { message: { content: Array.isArray(ollamaReply) ? ollamaReply.shift() : ollamaReply } })); });
+    req.on('end', () => { if (req.url === '/api/chat') { try { ollamaSeen.push(JSON.parse(b).messages.at(-1).content); } catch {} } res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: 'gemma3:4b' }] } : req.url === '/api/ps' ? { models: [] } : { message: { content: Array.isArray(ollamaReply) ? ollamaReply.shift() : ollamaReply } })); });
   });
   await new Promise((r) => ollama.listen(0, '127.0.0.1', r));
   const env = { OLLAMA_HOST: `127.0.0.1:${ollama.address().port}`, ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects') };
@@ -165,6 +166,42 @@ test('Push / Open PR: approval binds to repo, base, branch and SHA; a later chan
   assert.match(prompt, /Only the user can push or open pull requests/);
 });
 
+test('Ollama asks to read a file (line numbers), makes an anchored edit; an ambiguous anchor is refused and shown again', { skip }, async () => {
+  const t3 = await ok('/api/task/create', { projectId: p1.id, title: 'Anchored edit' });
+  await ok('/api/task/set', { id: t3.id, implementer: 'ollama' });
+  await ok('/api/task/set', { id: t3.id, testCmd: '' });
+  fs.writeFileSync(path.join(t3.worktree, 'list.txt'), 'a\nsame\nb\nsame\nc\n');
+  ollamaReply = [
+    'Let me look first.\n<<<READ list.txt 2-4>>>',
+    // "same" appears twice: refused, and the file is shown again.
+    '<<<EDIT list.txt\n<<<<<<< SEARCH\nsame\n=======\nSAME\n>>>>>>> REPLACE\n>>>',
+    '<<<EDIT list.txt\n<<<<<<< SEARCH\nb\nsame\n=======\nb\nchanged\n>>>>>>> REPLACE\n>>>\nChanged the second one.',
+  ];
+  ollamaSeen.length = 0;
+  await ok('/api/task/set', { id: t3.id, phase: 'implement' });
+  const r = await ok('/api/task/turn', { taskId: t3.id, provider: 'ollama', message: 'Change the second "same" in list.txt to "changed"' });
+  assert.strictEqual(fs.readFileSync(path.join(t3.worktree, 'list.txt'), 'utf8'), 'a\nsame\nb\nchanged\nc\n');
+  assert.match(ollamaSeen[1], /list\.txt \(lines 2-4 of 5\):\n2\| same\n3\| b\n4\| same/);
+  assert.match(ollamaSeen[2], /appear 2 times; add more surrounding lines/);
+  assert.match(r.text, /Changed the second one\./);
+  assert.match(r.text, /omniAI saved 1 file for Ollama: list\.txt/);
+  assert.match(r.text, /Showed Ollama the files it asked for \(1 time\)/);
+  assert.doesNotMatch(r.text, /omniAI ran the tests/, 'no test command: nothing to run');
+});
+
+test('Any implementer: omniAI runs the tests after its turn and sends failures back, at most the task\'s fix rounds', { skip }, async () => {
+  const t4 = await ok('/api/task/create', { projectId: p1.id, title: 'Fix rounds' });
+  await ok('/api/task/set', { id: t4.id, implementer: 'chatgpt', testCmd: 'exit 4', repairRounds: 1 });
+  await ok('/api/task/set', { id: t4.id, phase: 'implement' });
+  const r = await ok('/api/task/turn', { taskId: t4.id, provider: 'chatgpt', message: 'EDIT:f.txt:one' });
+  assert.match(r.text, /fix round 1 of 1/);
+  assert.match(r.text, /\*\*Fix round 1:\*\*/);
+  assert.match(r.text, /✗ omniAI ran the tests \(`exit 4`\): they fail \(exit 4\) after 1 fix round\./);
+  const st = await ok('/api/task/set', { id: t4.id });
+  assert.strictEqual(st.task.testRuns, 2, 'tests ran twice: after the turn and after the one fix round');
+  await assert.rejects(ok('/api/task/set', { id: t4.id, repairRounds: 9 }));
+});
+
 test('Ollama implements for real: omniAI saves the files it writes (only inside the task copy), runs the tests, and sends failures back', { skip }, async () => {
   const t2 = await ok('/api/task/create', { projectId: p1.id, title: 'Fix readme' });
   await ok('/api/task/set', { id: t2.id, implementer: 'ollama' });
@@ -184,7 +221,11 @@ test('Ollama implements for real: omniAI saves the files it writes (only inside 
   assert.match(r.text, /Fixed the title\./);
   assert.match(r.text, /omniAI saved 2 files for Ollama: README\.md, docs\/notes\.md/);
   assert.match(r.text, /Not saved: \.\.\/escape\.txt \(not allowed\); \.git\/config \(not allowed\); \.env \(not allowed\)/);
-  assert.match(r.text, /✓ Tests passed/);
+  // The same contract as every implementer: omniAI runs the tests on the checkpoint and sends failures back.
+  assert.match(r.text, /🔁 Tests failed \(exit 3\): omniAI sent the output back to Ollama \(fix round 1 of 2\)/);
+  assert.match(r.text, /✓ omniAI ran the tests .* passed after 1 fix round\./);
+  assert.strictEqual(r.tests.passed, true);
+  assert.strictEqual(r.tests.sha, g(t2.worktree, 'rev-parse', 'HEAD'), 'the result is bound to the saved commit');
   assert.ok(r.checkpoint, 'its work is saved as a checkpoint, like any implementer');
   assert.strictEqual(g(t2.worktree, 'log', '-1', '--format=%an'), 'Ollama (omniAI)');
   assert.strictEqual(g(checkout, 'status', '--porcelain'), '', 'your own checkout was never changed');

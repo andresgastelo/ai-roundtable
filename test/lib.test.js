@@ -115,3 +115,12 @@ test('a team plan shows as a readable task list, not raw JSON (Muse, v0.8.18)', 
   assert.match(planForDisplay('x {"tasks":[{"who":"a","task":"t"}]}'), /1\. \*\*a\*\*: t/);
   assert.strictEqual(planForDisplay('```json\n{"tasks": broken}\n```'), '```json\n{"tasks": broken}\n```');
 });
+
+test('✍ project prompt goes before the typed text and can be folded away again', () => {
+  const omni = require('../public/lib.js');
+  const m = omni.withPrompt('  Use TypeScript.\nKeep it short. ', 'Add a login page');
+  assert.strictEqual(m, '[Project prompt]\nUse TypeScript.\nKeep it short.\n[/Project prompt]\n\nAdd a login page');
+  assert.deepStrictEqual(omni.splitPrompt(m), { prompt: 'Use TypeScript.\nKeep it short.', typed: 'Add a login page' });
+  assert.strictEqual(omni.withPrompt('', 'hi'), 'hi');
+  assert.deepStrictEqual(omni.splitPrompt('[Project prompt] typed by hand'), { prompt: '', typed: '[Project prompt] typed by hand' });
+});

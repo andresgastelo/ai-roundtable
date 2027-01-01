@@ -176,7 +176,21 @@
     return { text: 'Installed (sign-in not checked yet)', cls: 'warn' };
   }
 
-  const api = { aiStatus, isPass, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
+  // ✍ Project prompt: text the person saved once and omniAI puts before each message they type.
+  // The AIs see it in the message itself; the chat shows the typed text with the prompt folded away.
+  const PP_OPEN = '[Project prompt]\n', PP_CLOSE = '\n[/Project prompt]\n\n';
+  function withPrompt(prompt, typed) {
+    prompt = String(prompt || '').trim();
+    return prompt ? `${PP_OPEN}${prompt}${PP_CLOSE}${typed}` : String(typed);
+  }
+  function splitPrompt(text) {
+    const s = String(text || '');
+    const end = s.indexOf(PP_CLOSE);
+    if (!s.startsWith(PP_OPEN) || end < 0) return { prompt: '', typed: s };
+    return { prompt: s.slice(PP_OPEN.length, end), typed: s.slice(end + PP_CLOSE.length) };
+  }
+
+  const api = { withPrompt, splitPrompt, aiStatus, isPass, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

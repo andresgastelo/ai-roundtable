@@ -226,3 +226,20 @@ test('⚡ Parallel tasks: Codex, Antigravity, Claude and Ollama build at the sam
   assert.match(log, /omniAI saved 1 file for Ollama: ollama\.txt/);
   assert.match(log, /🔒 Blind reviews/);
 });
+
+test('✍ Prompt for the whole project: saved once, used in every task chat of that project', { skip }, async () => {
+  // The Ollama task chat from the previous test is open.
+  await page.click('#ppBtn');
+  await page.waitForSelector('#ppDlg[open]');
+  assert.ok(await page.isVisible('#ppProjRow'), 'a task chat offers "every task chat in this project"');
+  assert.match(await page.locator('#ppProjName').innerText(), /my-project/);
+  await page.fill('#ppText', 'Keep every change small.');
+  await page.check('#ppProj');
+  await page.click('#ppSave');
+  assert.match(await page.locator('#ppBtn').innerText(), /Prompt ✓/);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('omniai-project-prompts')));
+  const pid = await page.evaluate(() => taskState.task.projectId);
+  assert.deepStrictEqual(saved[pid], { text: 'Keep every change small.', on: true });
+  assert.strictEqual(await page.evaluate(() => activePrompt()), 'Keep every change small.');
+  assert.strictEqual(await page.evaluate(() => current().prompt), undefined, 'kept on the project, not this one chat');
+});
