@@ -30,7 +30,7 @@ test.before(async () => {
   // A stand-in for Ollama (no file tools: it can only answer with a diff).
   ollama = require('node:http').createServer((req, res) => {
     let b = ''; req.on('data', (c) => (b += c));
-    req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: 'gemma3:4b' }] } : { message: { content: ollamaReply } })); });
+    req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: 'gemma3:4b' }] } : req.url === '/api/ps' ? { models: [] } : { message: { content: Array.isArray(ollamaReply) ? ollamaReply.shift() : ollamaReply } })); });
   });
   await new Promise((r) => ollama.listen(0, '127.0.0.1', r));
   const env = { OLLAMA_HOST: `127.0.0.1:${ollama.address().port}`, ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects') };
@@ -165,20 +165,28 @@ test('Push / Open PR: approval binds to repo, base, branch and SHA; a later chan
   assert.match(prompt, /Only the user can push or open pull requests/);
 });
 
-test('Chat-Diff Fallback: an AI without file tools sends a diff; omniAI checks it, and only your Apply changes files', { skip }, async () => {
+test('Ollama implements for real: omniAI saves the files it writes (only inside the task copy), runs the tests, and sends failures back', { skip }, async () => {
   const t2 = await ok('/api/task/create', { projectId: p1.id, title: 'Fix readme' });
   await ok('/api/task/set', { id: t2.id, implementer: 'ollama' });
+  // The task's test passes only when README.md says "Sandbox project".
+  await ok('/api/task/set', { id: t2.id, testCmd: `node -e "process.exit(require('fs').readFileSync('README.md','utf8').includes('Sandbox project')?0:3)"` });
   await ok('/api/task/set', { id: t2.id, phase: 'implement' });
-  ollamaReply = 'Here is the change:\n```diff\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-# Sandbox\n+# Sandbox project\n```';
-  const r = await ok('/api/task/turn', { taskId: t2.id, provider: 'ollama', message: 'Rename the title in README.md' });
-  assert.strictEqual(r.task.pendingPatch.ok, true);
-  assert.strictEqual(fs.readFileSync(path.join(t2.worktree, 'README.md'), 'utf8'), '# Sandbox\n', 'nothing changes before you apply');
-  const st = await ok('/api/task/patch/apply', { id: t2.id });
+  ollamaReply = [
+    // Try 1: a wrong title, plus files it must never be able to write.
+    'Renaming.\n<<<FILE README.md\n# Sandbox proj\n>>>\n<<<FILE ../escape.txt\nx\n>>>\n<<<FILE .git/config\nx\n>>>\n<<<FILE .env\nSECRET=1\n>>>\nDone.',
+    // Try 2, after omniAI sends the failing test output: the fix, in a Markdown fence (small models do that).
+    '<<<FILE README.md\n```markdown\n# Sandbox project\n```\n>>>\n<<<FILE docs/notes.md\nhello\n>>>\nFixed the title.',
+  ];
+  const r = await ok('/api/task/turn', { taskId: t2.id, provider: 'ollama', message: 'Rename the title in README.md to "Sandbox project"' });
   assert.strictEqual(fs.readFileSync(path.join(t2.worktree, 'README.md'), 'utf8'), '# Sandbox project\n');
-  assert.strictEqual(st.task.pendingPatch, null);
-  // A diff that does not fit is caught by git apply --check and cannot be applied.
-  ollamaReply = '```diff\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-# Not there\n+# x\n```';
-  const bad = await ok('/api/task/turn', { taskId: t2.id, provider: 'ollama', message: 'again' });
-  assert.strictEqual(bad.task.pendingPatch.ok, false);
-  assert.strictEqual((await post('/api/task/patch/apply', { id: t2.id })).status, 400);
+  assert.strictEqual(fs.readFileSync(path.join(t2.worktree, 'docs', 'notes.md'), 'utf8'), 'hello\n');
+  assert.ok(!fs.existsSync(path.join(t2.worktree, '..', 'escape.txt')) && !fs.existsSync(path.join(t2.worktree, '.env')));
+  assert.match(r.text, /Fixed the title\./);
+  assert.match(r.text, /omniAI saved 2 files for Ollama: README\.md, docs\/notes\.md/);
+  assert.match(r.text, /Not saved: \.\.\/escape\.txt \(not allowed\); \.git\/config \(not allowed\); \.env \(not allowed\)/);
+  assert.match(r.text, /✓ Tests passed/);
+  assert.ok(r.checkpoint, 'its work is saved as a checkpoint, like any implementer');
+  assert.strictEqual(g(t2.worktree, 'log', '-1', '--format=%an'), 'Ollama (omniAI)');
+  assert.strictEqual(g(checkout, 'status', '--porcelain'), '', 'your own checkout was never changed');
 });
+

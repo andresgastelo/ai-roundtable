@@ -9,6 +9,8 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 1.3 Each card shows: Not installed / Needs sign-in / ✓ Connected / ✓ Runs through Antigravity (Gemini on personal Google accounts). Buttons: Install, Sign in, Sign out.
 - 1.4 Apps installed while omniAI is open are found without restarting (Windows PATH re-read).
 - 1.5 Several accounts of the same AI (e.g. "Claude (Brother)"), each signed in separately.
+- 1.5a Codex seat (`chatgpt:codex`): ChatGPT's Codex as its own teammate with the same sign-in; own role/model/order; starts Off, last in order.
+- 1.5b Ollama implements: whole-file blocks saved by omniAI inside the folder (worker/localedit.js: no .git, .env, keys, links out, or paths outside), tests run by omniAI with up to 3 fix rounds, checkpoint under its name. Works in tasks, team builds and Work mode.
 - 1.6 Capability badge per AI: 🛠 Native Tools (edits files itself) or 📝 Chat-Diff Fallback (sends a patch). 🧪 Test workspace access proves it.
 - 1.7 Creative tools: Meshy (3D models, with a credit cap), Blender and Unreal Engine (found automatically, including unzipped Blender copies; "📁 I have it: choose where" if not; Blender installs with one click on Windows). Settings greys out tools that aren't set up.
 

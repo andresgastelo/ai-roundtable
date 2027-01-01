@@ -380,6 +380,7 @@ async function fileContext(id, request, budget = 60000) {
 }
 
 module.exports = {
+  detectTestCmd,
   init, TaskError, PHASES, githubStatus, createGithubProject, listProjects, getProject, addLocalProject, cloneProject, removeProject,
   createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,
   checkpoint, restore, squashForReview, addReview, status, diff, runTests, readLog, testSummary,

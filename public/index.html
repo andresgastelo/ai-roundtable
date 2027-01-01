@@ -638,7 +638,8 @@ let roles = load('omniai-roles', null) || (() => { // migrate v0.2 checkbox choi
   const on = load('omniai-enabled', null);
   return on ? Object.fromEntries(BASE_ORDER.map((id) => [id, on.includes(id) ? 'reply' : 'off'])) : {};
 })();
-const roleOf = (id) => roles[id] || 'reply';
+// Built-in extra seats (Codex) start ✕ Off, so turning them on is your choice.
+const roleOf = (id) => roles[id] || (String(id) === 'chatgpt:codex' ? 'off' : 'reply');
 const signInSkip = new Set(); // AIs that failed to sign in during the current turn
 let pendingBrief = ''; // a brief written before the chat's first message
 const settings = Object.assign({ instructions: '', combiner: '', workdir: '', access: 'edit', tools: { meshy: true, blender: true, unreal: true, meshyCredits: 30 } }, load('omniai-settings', {}));
@@ -657,7 +658,8 @@ function modelText(id) {
 const roomOrder = () => current()?.order || settings.order || DEFAULT_SPEAKING;
 function applyOrder() {
   const pref = roomOrder();
-  const rank = (id) => { const i = pref.indexOf(id); if (i >= 0) return i; const b = pref.indexOf(baseOf(id)); return b >= 0 ? b + 0.5 : 999; };
+  // Built-in seats (Codex) go last until you move them: they start Off and mostly implement.
+  const rank = (id) => { const i = pref.indexOf(id); if (i >= 0) return i; if (providers[id]?.seat) return 900; const b = pref.indexOf(baseOf(id)); return b >= 0 ? b + 0.5 : 999; };
   ORDER = BASE_ORDER.flatMap((b) => Object.keys(providers).filter((id) => baseOf(id) === b)).sort((a, b) => rank(a) - rank(b));
 }
 // Saved for this chat, and as the starting order of new chats. A round that already started keeps its own copy.
@@ -702,10 +704,11 @@ const ICONS = {
   claude: '<path d="M12 3.2 17.2 9 12 20.8 6.8 9z"/><path d="M12 9.2v4"/><circle cx="12" cy="14.6" r="1.2" fill="currentColor" stroke="none"/>',
   muse: '<path d="M12.4 12.3a1.4 1.4 0 1 1-1.6-1.6 3 3 0 0 1 3.4 3.2 4.6 4.6 0 0 1-4.9 4.2A6 6 0 0 1 3.8 12 7.2 7.2 0 0 1 11.4 4.6"/><path d="M17.6 4.4l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z" fill="currentColor" stroke="none"/>',
   ollama: '<rect x="4.5" y="5.5" width="15" height="10" rx="1.8"/><path d="M2.8 18.6h18.4"/><circle cx="12" cy="10.5" r="1.7" fill="currentColor" stroke="none"/>',
+  codex: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.6"/><path d="m7.5 10 3 2.5-3 2.5"/><path d="M12.5 15.5h4"/>', // Codex = a command line
 };
 const iconSvg = (base) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[base] || '<circle cx="12" cy="12" r="5"/>'}</svg>`;
-const avatarHtml = (base, accName) => `<div class="avatar icon" style="background:var(--g-${base}, var(--${base}))" aria-hidden="true">${iconSvg(base)}${accName ? '<span class="acct">' + escHtml(accName.trim()[0].toUpperCase()) + '</span>' : ''}</div>`;
-const avatar = (id) => avatarHtml(baseOf(id), providers[id]?.account);
+const avatarHtml = (base, accName, icon = base) => `<div class="avatar icon" style="background:var(--g-${base}, var(--${base}))" aria-hidden="true">${iconSvg(icon)}${accName ? '<span class="acct">' + escHtml(accName.trim()[0].toUpperCase()) + '</span>' : ''}</div>`;
+const avatar = (id) => avatarHtml(baseOf(id), providers[id]?.account, providers[id]?.seat || baseOf(id));
 
 // ---------- team bar ----------
 function renderTeam() {
@@ -1404,8 +1407,8 @@ $('modelSave').onclick = () => {
 };
 
 // ---------- 🚀 Team project ----------
-const BUILDERS = ['claude', 'chatgpt', 'gemini', 'antigravity']; // AI apps that can edit files
-const teamBuilders = () => repliers().filter((id) => BUILDERS.includes(baseOf(id)) && providers[id]?.mode === 'account');
+const BUILDERS = ['claude', 'chatgpt', 'gemini', 'antigravity', 'ollama']; // AIs that can edit files (Ollama: omniAI saves the files it writes)
+const teamBuilders = () => repliers().filter((id) => BUILDERS.includes(baseOf(id)) && ['account', 'local'].includes(providers[id]?.mode));
 const post = async (url, body) => {
   const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify(body) });
   const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); return j;
@@ -2261,10 +2264,10 @@ async function loadSetup() {
       btn(a.signedIn === true ? 'Sign in again' : 'Sign in', 'login', a.signedIn !== true);
       if (a.canSignOut && a.signedIn !== false) btn('Sign out', 'logout');
     }
-    if ((a.signedIn === true || (id === 'antigravity' && a.installed)) && a.caps && id !== 'ollama') {
+    if ((a.signedIn === true || (id === 'antigravity' && a.installed)) && a.caps) {
       const cap = document.createElement('span');
-      cap.className = 'badge capbadge' + (a.caps.badge === 'Native Tools' ? ' ok' : '');
-      cap.textContent = a.caps.badge === 'Native Tools' ? '🛠 Native Tools' : '📝 Chat-Diff Fallback';
+      cap.className = 'badge capbadge' + (a.caps.badge.startsWith('Native Tools') ? ' ok' : '');
+      cap.textContent = a.caps.badge.startsWith('Native Tools') ? '🛠 ' + a.caps.badge : '📝 Chat-Diff Fallback';
       cap.title = a.caps.why + (a.caps.review !== 'native' ? ' Reviews: from the diff.' : ' Reviews: read-only access.');
       card.querySelector('.badge').after(cap);
       const t = document.createElement('button'); t.type = 'button'; t.textContent = '🧪 Test workspace access';
@@ -2285,7 +2288,7 @@ async function loadSetup() {
     else if (id === 'gemini') msg.textContent = 'Personal Google accounts: Google now offers Gemini (including Gemini Neon) through Antigravity, below. Work or school Google Cloud accounts can still use this.';
     else if (a.needsMuseCommand) msg.innerHTML = 'Installed. One more step: add <code>MUSE_CLI_COMMAND=…</code> to omniAI’s settings file (see START-HERE).';
     else if (id === 'ollama' && a.signedIn === true && a.lastRun && a.lastRun.gpu < 0.5) msg.textContent = `⚠ The last reply (${a.lastRun.model}) ran on the processor, not the graphics card, so it was slow. Quit Ollama from the taskbar tray and open it again; if it keeps happening, pick a smaller model or update your graphics driver.`;
-    else if (id === 'ollama') msg.textContent = a.signedIn === true ? 'Free: runs on this computer, no account and no usage limits. Pick the model with the model button under Ollama (a "coder" model is used by default when you have one). The first reply after starting takes 1–2 minutes while the model loads. It can chat and review, but not edit project files.' : 'Free: runs AI models on this computer. No account, no usage limits, no payment. Needs a fairly recent PC (8 GB of memory or more).';
+    else if (id === 'ollama') msg.textContent = a.signedIn === true ? 'Free: runs on this computer, no account and no usage limits. Pick the model with the model button under Ollama (a "coder" model is used by default when you have one). The first reply after starting takes 1–2 minutes while the model loads. It can also build: it writes whole files, omniAI saves them in the project and runs the tests for it.' : 'Free: runs AI models on this computer. No account, no usage limits, no payment. Needs a fairly recent PC (8 GB of memory or more).';
     else if (id === 'claude' && a.signedIn !== true) msg.textContent = 'Claude’s app needs a paid Claude plan (Pro or Max) to sign in. Ollama (below) is free and runs on this computer.';
     else if (id === 'antigravity') msg.textContent = 'Uses your own Google account and its Antigravity plan (sign in once in the Antigravity app), including the Gemini models such as Gemini Neon.' + (a.signedIn == null && a.installed ? ' omniAI can’t check its sign-in yet: if it replies with an error, click Sign in.' : '');
     else if (id === 'muse' && a.installed && a.signedIn == null) msg.textContent = `omniAI can’t check ${a.label}’s sign-in yet. If it replies with an error, click Sign in.`;

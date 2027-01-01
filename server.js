@@ -9,6 +9,7 @@ const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 const { runSafe, resolveCommand, turnInfo, stopTurn, StoppedError } = require('./worker/process.js');
+const localEdit = require('./worker/localedit.js');
 const proj = require('./worker/projects.js');
 const publisher = require('./worker/publish.js');
 
@@ -254,9 +255,13 @@ function saveAccounts(list) {
 }
 const accountDir = (a) => path.join(DATA_DIR(), 'accounts', a.id.replace(':', '-'));
 // A participant is a main AI ("claude") or an extra account ("claude:brother").
+// Built-in extra seats: the same app and sign-in as the main AI, with its own seat, role and model.
+// Codex = ChatGPT's coding agent as its own teammate, so ChatGPT can discuss and review while Codex implements.
+const SEATS = { 'chatgpt:codex': { base: 'chatgpt', label: 'Codex', icon: 'codex' } };
 function participant(pid) {
   if (typeof pid !== 'string') return null;
   if (PROVIDERS[pid]) return { id: pid, base: pid, label: PROVIDERS[pid].label, env: {} };
+  if (SEATS[pid]) return { id: pid, base: SEATS[pid].base, label: SEATS[pid].label, env: {}, seat: true };
   const a = loadAccounts().find((x) => x.id === pid);
   if (!a) return null;
   return { id: pid, base: a.provider, label: `${PROVIDERS[a.provider].label} (${a.name})`, env: { [ACCOUNT_ENV[a.provider]]: accountDir(a) }, account: a };
@@ -269,6 +274,7 @@ function addAccount(provider, name) {
   const base = slug(name);
   const list = loadAccounts();
   let id = `${provider}:${base}`;
+  if (SEATS[id]) id = `${id}-2`; // "Codex" is a built-in seat
   for (let n = 2; list.some((a) => a.id === id); n++) id = `${provider}:${base.slice(0, 36)}-${n}`;
   const a = { id, provider, name };
   fs.mkdirSync(accountDir(a), { recursive: true });
@@ -295,6 +301,8 @@ function withEnv(env, command) {
 // Which way to reach a provider: "api" (key in .env) or "account" (official CLI).
 // Set e.g. CHATGPT_MODE=account to force one. Default: API key if present, else the CLI if installed.
 function modeOf(id) {
+  if (SEATS[id]) return modeOf(SEATS[id].base);
+  if (!PROVIDERS[id]) return null;
   if (id === 'ollama') return ollamaState.up && ollamaState.models.length ? 'local' : null;
   const forced = (process.env[`${id.toUpperCase()}_MODE`] || '').toLowerCase();
   if (forced === 'api' || forced === 'account') return forced;
@@ -686,7 +694,7 @@ async function run(cmd, args, input, cwd, { timeoutMs = 180000, extraEnv = {}, t
 // folder; fallback = reviews the diff, test summary and file excerpts omniAI gives it.
 function caps(id, model = '') {
   const viaAgy = id === 'gemini' && (String(model).startsWith('agy:') || ((geminiRetired || !onPath(CLI.gemini())) && onPath(CLI.antigravity())));
-  if (id === 'ollama') return { implement: 'diff', review: 'fallback', badge: 'Chat-Diff Fallback', why: 'Ollama has no file tools.' };
+  if (id === 'ollama') return { implement: 'native', review: 'fallback', badge: 'Native Tools (omniAI saves its files)', why: 'Ollama writes whole files in its reply; omniAI saves them inside the folder and runs the tests for it. As a reviewer it reads the diff omniAI gives it.' };
   if (participant(id) && !participant(id).account && modeOf(id) === 'api') return { implement: 'diff', review: 'fallback', badge: 'Chat-Diff Fallback', why: 'API keys have no file tools in omniAI yet.' };
   if (id === 'antigravity' || viaAgy) return { implement: 'native', review: 'fallback', badge: 'Native Tools', why: 'Antigravity has no read-only mode, so as a reviewer it reads the diff omniAI gives it.' };
   if (id === 'muse') return { implement: 'native', review: 'fallback', badge: 'Native Tools', why: 'Muse works in the folder with --workspace; its read-only profile is not verified, so as a reviewer it reads the diff.', unverified: true };
@@ -848,8 +856,9 @@ async function ollamaLoaded() {
 }
 // Share of the model in graphics-card memory (0..1); 0 means it runs on the processor only.
 const ollamaGpuShare = (m) => (m && m.size ? Math.min(1, (m.size_vram || 0) / m.size) : 1);
-async function callOllama(system, messages, workdir, choice, files) {
-  if (workdir) throw new Error('Ollama runs free models on this computer and can chat, but cannot edit project files. In Work mode set it to 👂 Listen or 🔍 Review.');
+async function callOllama(system, messages, workdir, choice, files, access = 'edit') {
+  if (workdir && access !== 'read') return ollamaEdit(system, messages, workdir, choice, access);
+  if (workdir) workdir = null; // a reviewer reads the change from the message
   const s = await ollamaStatus(true);
   if (!s.up) throw new Error('Ollama is not running. Open the Ollama app (or run "ollama serve"), then click Retry.');
   // Default: a coding model when one is installed (best for reviews and projects), else the first model.
@@ -869,7 +878,7 @@ async function callOllama(system, messages, workdir, choice, files) {
   try {
     r = await fetch(`${OLLAMA_URL()}/api/chat`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model, messages: msgs, stream: false }),
+      body: JSON.stringify({ model, messages: msgs, stream: false, ...(choice.numCtx ? { options: { num_ctx: choice.numCtx } } : {}) }),
       signal: withStop(10 * 60000, choice.turnId),
     });
     j = await r.json().catch(() => ({}));
@@ -886,6 +895,45 @@ async function callOllama(system, messages, workdir, choice, files) {
       : `Ollama: ${e.slice(0, 300)}`);
   }
   return String(j.message?.content || '').trim() || '(empty reply)';
+}
+
+// Ollama as a real implementer: it writes whole files in its reply (worker/localedit.js); omniAI saves them inside
+// the folder and runs the project's own test command for it, then sends the failures back, up to 3 rounds.
+// The local model never runs commands itself.
+async function ollamaEdit(system, messages, workdir, choice, access) {
+  const rounds = [];
+  const last = messages[messages.length - 1]?.content || '';
+  const testCmd = choice.testCmd !== undefined ? choice.testCmd : access === 'run' ? proj.detectTestCmd(workdir) : '';
+  let convo = messages.slice(0, -1).concat({ role: 'user', content: `${last}\n\n${localEdit.EDIT_RULES}\n\n${localEdit.workspaceContext(workdir, last + '\n' + messages.map((m) => m.content).join('\n').slice(-4000))}` });
+  let reply = '', allWritten = new Set(), allDeleted = new Set(), refused = [], tests = null;
+  for (let i = 0; i < 3; i++) {
+    reply = await callOllama(`${system}\n\nYou are working in the user's project folder through omniAI.`, convo, null, { ...choice, numCtx: 16384 }, []);
+    const blocks = localEdit.parseFileBlocks(reply);
+    if (!blocks.length) break; // it only talked (a question, or nothing to change)
+    const r = localEdit.applyFileBlocks(workdir, blocks);
+    r.written.forEach((f) => allWritten.add(f)); r.deleted.forEach((f) => allDeleted.add(f)); refused.push(...r.refused);
+    rounds.push(`round ${i + 1}: wrote ${r.written.length}, deleted ${r.deleted.length}${r.refused.length ? `, refused ${r.refused.length}` : ''}`);
+    if (!testCmd) break;
+    const t = await runTestCommand(workdir, testCmd, choice.turnId);
+    tests = t;
+    if (t.passed) break;
+    convo = convo.concat({ role: 'assistant', content: reply }, { role: 'user', content: `omniAI saved your files and ran the tests (\`${testCmd}\`): they FAILED (exit code ${t.code}). End of the output:\n\`\`\`\n${t.tail}\n\`\`\`\nFix it: write the complete corrected files in the same <<<FILE …>>> blocks.\n\n${localEdit.workspaceContext(workdir, t.tail + '\n' + [...allWritten].join('\n'), 16000)}` });
+  }
+  const summary = reply.replace(/^<<<FILE[ \t]+[^\n]+\n[\s\S]*?\n>>>[ \t]*$/gm, '').replace(/^<<<DELETE[^\n]*>>>[ \t]*$/gm, '').trim();
+  const lines = [];
+  if (allWritten.size) lines.push(`📝 omniAI saved ${allWritten.size} file${allWritten.size === 1 ? '' : 's'} for Ollama: ${[...allWritten].join(', ')}`);
+  if (allDeleted.size) lines.push(`🗑 Deleted: ${[...allDeleted].join(', ')}`);
+  if (refused.length) lines.push(`⛔ Not saved: ${refused.join('; ')}`);
+  if (tests) lines.push(tests.passed ? `✓ Tests passed (\`${testCmd}\`)` : `✗ Tests still fail after ${rounds.length} tries (\`${testCmd}\`, exit ${tests.code})`);
+  if (!allWritten.size && !allDeleted.size) lines.push('(No files changed this turn.)');
+  return `${summary || 'Done.'}\n\n${lines.join('\n')}`;
+}
+async function runTestCommand(dir, cmd, turnId = '') {
+  const [shell, args] = IS_WIN ? [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', cmd]] : ['/bin/sh', ['-c', cmd]];
+  let r;
+  try { r = await runSafe(shell, args, { cwd: dir, env: { ...process.env, ...proj.aiEnv(), CI: '1' }, timeoutMs: 5 * 60000, turnId, label: 'tests' }); }
+  catch (e) { r = { code: -1, out: '', err: e.message }; }
+  return { code: r.code, passed: r.code === 0, tail: (r.out + '\n' + r.err).trim().split('\n').slice(-40).join('\n').slice(-3000) };
 }
 
 // workdir: the user's project folder in Work mode (AIs may edit files there), otherwise null (chat only).
@@ -1652,7 +1700,7 @@ async function fetchRetry(url, opts, tries = 3) {
 async function callProvider(pid, system, messages, workdir = null, access = 'edit', choice = {}, tools = {}, files = [], agent = null) {
   const who = participant(pid);
   const id = who.base;
-  if (id === 'ollama') return callOllama(system, messages, workdir, choice, files);
+  if (id === 'ollama') return callOllama(system, messages, workdir, choice, files, access);
   if (who.account) {
     if (!onPath(CLI[id]())) throw new Error(`${who.label} needs ${PROVIDERS[id].label}'s app installed. Open Connect AIs.`);
     return callCli(id, system, messages, workdir, access, choice, who.env, tools, files, agent);
@@ -1754,7 +1802,7 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   }
   const msg = `${taskContext(t, st)}\n\n${message}${extra}`;
   const messages = buildMessages(provider, history, msg, sameRoundReplies, userName);
-  text = await callProvider(provider, systemPrompt(provider, present, instructions, { brief, turn: 'task' }), messages, workdir, access, { model, effort, turnId, env }, {}, files);
+  text = await callProvider(provider, systemPrompt(provider, present, instructions, { brief, turn: 'task' }), messages, workdir, access, { model, effort, turnId, env, testCmd: t.testCmd || '' }, {}, files);
   const out = { text, perm };
   if (perm === 'write' && c.implement === 'native') {
     out.checkpoint = await proj.checkpoint(taskId, `${who.label}: ${String(message).split('\n')[0].slice(0, 100)}`, authorOf(provider));
@@ -1862,6 +1910,7 @@ const server = http
         await ollamaStatus();
         return send(res, 200, Object.fromEntries(
           Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, mode: modeOf(id), model: modeOf(id) === 'account' ? 'your account' : p.model(), configured: !!modeOf(id) }])
+            .concat(Object.entries(SEATS).map(([id, s]) => [id, { label: s.label, base: s.base, seat: s.icon, mode: modeOf(s.base) === 'account' ? 'account' : null, model: 'your account', configured: modeOf(s.base) === 'account' }]))
             .concat(loadAccounts().map((a) => {
               const ok = onPath(CLI[a.provider]());
               return [a.id, { label: labelOf(a.id), base: a.provider, account: a.name, mode: ok ? 'account' : null, model: 'their account', configured: ok }];

@@ -331,6 +331,7 @@ test('Ollama: free models on this computer, with pictures, and found by the Conn
       if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'gemma3:4b' }, ...(coder ? [{ name: 'qwen2.5-coder:7b' }] : [])] }));
       if (req.url === '/api/ps') return res.end(JSON.stringify({ models: got ? [{ name: got.model, size: 5e9, size_vram: 0 }] : [] }));
       got = JSON.parse(b);
+      if (/EDITME/.test(JSON.stringify(got.messages))) return res.end(JSON.stringify({ message: { content: '<<<FILE hello.txt\nhi from ollama\n>>>\nMade hello.txt.' } }));
       if (/slow/.test(JSON.stringify(got.messages))) return setTimeout(() => res.end(JSON.stringify({ message: { content: `slow reply from ${got.model}` } })), 2500);
       res.end(JSON.stringify({ message: { role: 'assistant', content: `free reply from ${got.model}` } }));
     });
@@ -355,10 +356,14 @@ test('Ollama: free models on this computer, with pictures, and found by the Conn
     assert.deepStrictEqual(got.messages.at(-1).images, [png]);
     const m = await (await fetch(`${b}/api/models`)).json();
     assert.deepStrictEqual(m.ollama.models.map((x) => x.id), ['gemma3:4b']);
-    // Work mode is refused clearly: Ollama only chats.
-    const w = await fetch(`${b}/api/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-      body: JSON.stringify({ provider: 'ollama', message: 'edit', workdir: home + '/projects' }) });
-    assert.ok(w.status >= 400);
+    // Work mode (v0.8.20): Ollama edits for real; omniAI saves the file it writes in the folder.
+    const proj = path.join(home, 'ollama-work'); fs.mkdirSync(proj, { recursive: true });
+    const w = await (await fetch(`${b}/api/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' },
+      body: JSON.stringify({ provider: 'ollama', message: 'EDITME make hello.txt', workdir: proj }) })).json();
+    assert.strictEqual(fs.readFileSync(path.join(proj, 'hello.txt'), 'utf8'), 'hi from ollama\n');
+    assert.match(w.text, /Made hello\.txt\.[\s\S]*omniAI saved 1 file for Ollama: hello\.txt/);
+    assert.match(got.messages.at(-1).content, /HOW YOU EDIT FILES HERE/);
+    assert.deepStrictEqual(got.options, { num_ctx: 16384 }, 'a bigger context window for project work');
     // v0.8.15: a coder model is the default when installed; the page sees a live "loading" line and timer;
     // a reply that ran on the processor (no graphics-card memory) is reported on the Connect card.
     coder = true; got = null;
@@ -495,4 +500,18 @@ test('▶ Play serves the project folder read-only on its own port: models load,
   // The same project keeps the same link (Reload works); omniAI's own API is not reachable through it.
   assert.strictEqual((await (await post('/api/play', { workdir: dir })).json()).url, url);
   assert.strictEqual((await fetch(`${u.origin}/api/version`)).status, 404);
+});
+
+test('Codex has its own seat (same ChatGPT sign-in): ChatGPT can review while Codex implements', { skip }, async () => {
+  const p = await (await fetch(`${base}/api/providers`)).json();
+  assert.deepStrictEqual([p['chatgpt:codex'].label, p['chatgpt:codex'].base, p['chatgpt:codex'].seat], ['Codex', 'chatgpt', 'codex']);
+  assert.strictEqual(p['chatgpt:codex'].configured, p.chatgpt.configured);
+  const r = await post('/api/reply', { provider: 'chatgpt:codex', message: 'who are you' });
+  assert.strictEqual(r.status, 200);
+  const prompt = fs.readFileSync(path.join(home, 'codex.prompt'), 'utf8');
+  assert.match(prompt, /You are Codex/);
+  // An extra account someone names "Codex" doesn't take the built-in seat.
+  const a = await (await post('/api/accounts/add', { provider: 'chatgpt', name: 'Codex' })).json();
+  assert.strictEqual(a.id, 'chatgpt:codex-2');
+  await post('/api/accounts/remove', { id: a.id });
 });

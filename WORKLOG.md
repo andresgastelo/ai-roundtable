@@ -306,3 +306,9 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Fixed all of the above (see CHANGELOG). The failed runs on the Actions page are old (976a69a, 26a04ec, 460a20f), each followed by a green run; nothing is failing now.
 - Owner: SignPath declined (visibility). Docs updated; switch stays off.
 - Tests: lib (planForDisplay), projects-e2e (blind banner survives re-render, reviewer count label, Suggest body + template exists), context (desktop.ini skipped). npm test 119/119, e2e + projects-e2e 34/34.
+
+## 2027-01-01 — v0.8.20: Codex seat, Ollama implements (Claude, cloud session)
+- Owner: add Codex as its own implementer seat; four real implementers (Codex, Antigravity, Claude Code, Ollama); ChatGPT and Gemini review; Ollama must edit files too.
+- Codex seat = built-in participant `chatgpt:codex` sharing the ChatGPT (Codex CLI) sign-in; "Codex" extra-account names get -2. modeOf handles seats.
+- Ollama: no tool calling needed (works with any model): whole-file blocks, omniAI writes with path checks (worker/localedit.js), runs the user's test command (never an AI command), feeds failures back (max 3), summary lines appended to its reply. Reviewer path unchanged (reads the diff).
+- Tests: localedit unit (blocks, fences, deletes; refuses ../, absolute, C:, .git, .env, keys, link out; context budget skips node_modules); projects (Ollama implementer: fails, gets test output, fixes, tests pass, refusals reported, checkpoint author "Ollama (omniAI)"; checkout untouched); server (Work-mode Ollama saves a file, num_ctx 16384; Codex seat answers as "Codex", name clash → -2); e2e (Codex seat Off, own icon, last). npm test 124/124, e2e 32/32, projects-e2e 3/3. Not live-tested: real Ollama on bufito (no Ollama in the cloud container) and Codex seat with the real Codex app.

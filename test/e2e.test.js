@@ -465,6 +465,16 @@ test('⚙️ Settings: my own assets folder is checked and remembered; Meshy spe
   await page.click('#closeSettings');
 });
 
+test('Codex has its own seat in Your AI team: a command-line icon, Off until you turn it on (v0.8.20)', { skip }, async () => {
+  const m = page.locator('.member[data-id="chatgpt:codex"]');
+  await m.waitFor();
+  assert.match(await m.innerText(), /Codex/);
+  assert.ok(await m.evaluate((el) => el.classList.contains('off')), 'starts Off');
+  assert.match(await m.locator('.avatar svg').innerHTML(), /M12\.5 15\.5h4/, 'its own icon');
+  const ids = await page.evaluate(() => ORDER);
+  assert.strictEqual(ids.at(-1), 'chatgpt:codex', 'at the end of the speaking order until moved');
+});
+
 test('discussion ends early when every AI passes; your name and the pinned brief go to every AI; live status dots', { skip }, async () => {
   await page.click('#newChat');
   for (const id of ['claude', 'chatgpt', 'gemini']) await role(id, 'reply');

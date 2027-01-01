@@ -2,6 +2,15 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.20 — 2027-01-01
+**Codex gets its own seat, and Ollama builds for real.**
+- **Codex seat.** Codex (ChatGPT's coding agent) now has its own seat in Your AI team, with a command-line icon, using your same ChatGPT sign-in. ChatGPT can discuss and review while Codex implements, or the other way round. Each seat has its own role, model and place in the speaking order. Codex starts ✕ Off and at the end of the order until you turn it on.
+- **Ollama edits files.** Ollama (free, on your computer) can now be the implementer of a project task, a builder in 🚀 Build a game or app, and work in Work mode.
+  - It writes whole files in its reply, and omniAI saves them inside the project: never outside it, never in .git, never .env or key files.
+  - omniAI runs the project's tests for it and sends back failures, up to 3 tries. It then reports which files it saved and whether the tests pass.
+  - Its work becomes a checkpoint under "Ollama (omniAI)" like any other implementer. Ollama itself never runs commands.
+  - A bigger context window (16k) is used for project work. Set "🛠 Native Tools (omniAI saves its files)" on its card.
+
 ## 0.8.19 — 2027-01-01
 **Fixes from Muse's v0.8.18 test.**
 - **Opening links works.** "🌐 Open in browser" (Play) and "Open it on GitHub to send" (Suggest a feature) now open the tab from your own click, which browsers allow, and say honestly if the browser blocked it (with a link). On Windows, omniAI no longer cuts web addresses at "&" when it opens your browser.
