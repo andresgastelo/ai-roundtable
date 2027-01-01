@@ -63,3 +63,19 @@ test('anchored edits change one exact place; missing or repeated anchors leave t
   assert.match(le.readNumbered(dir, { path: '.env' }), /not allowed/);
   assert.strictEqual(le.stripBlocks('Hi\n<<<READ a.js>>>\n<<<EDIT a.js\n<<<<<<< SEARCH\nq\n=======\nr\n>>>>>>> REPLACE\n>>>\nBye'), 'Hi\n\nBye');
 });
+
+test('secret isolation: AI apps and tests never get cloud keys, database URLs or tokens; their own sign-in settings stay', () => {
+  const { scrubEnv } = require('../worker/process.js');
+  const { env, removed } = scrubEnv({
+    PATH: '/bin', HOME: '/h', USERPROFILE: 'C:\\Users\\sam', SESSIONNAME: 'Console',
+    AWS_SECRET_ACCESS_KEY: 'x', AWS_PROFILE: 'p', DATABASE_URL: 'postgres://u:p@h/db', STRIPE_KEY: 'sk', GITHUB_TOKEN: 't', NPM_TOKEN: 'n',
+    MY_APP_PASSWORD: 'pw', SERVICE_API_KEY: 'k', SSH_AUTH_SOCK: '/tmp/s', AZURE_CLIENT_SECRET: 'a', GOOGLE_APPLICATION_CREDENTIALS: '/k.json',
+    CLAUDE_CODE_OAUTH_TOKEN: 'keep', CODEX_HOME: '/c', CLAUDE_CONFIG_DIR: '/cc', GEMINI_CLI_HOME: '/g', OLLAMA_HOST: 'h', GH_CONFIG_DIR: '/gh', GIT_CONFIG_GLOBAL: '/gc',
+    NODE_ENV: 'test', LANG: 'en', OMNI_PASS_ENV: 'MY_APP_PASSWORD',
+  });
+  for (const k of ['AWS_SECRET_ACCESS_KEY', 'AWS_PROFILE', 'DATABASE_URL', 'STRIPE_KEY', 'GITHUB_TOKEN', 'NPM_TOKEN', 'SERVICE_API_KEY', 'SSH_AUTH_SOCK', 'AZURE_CLIENT_SECRET', 'GOOGLE_APPLICATION_CREDENTIALS']) {
+    assert.ok(!(k in env), k); assert.ok(removed.includes(k), k);
+  }
+  for (const k of ['PATH', 'HOME', 'USERPROFILE', 'SESSIONNAME', 'CLAUDE_CODE_OAUTH_TOKEN', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'GEMINI_CLI_HOME', 'OLLAMA_HOST', 'GH_CONFIG_DIR', 'GIT_CONFIG_GLOBAL', 'NODE_ENV', 'LANG']) assert.ok(k in env, k);
+  assert.strictEqual(env.MY_APP_PASSWORD, 'pw', 'OMNI_PASS_ENV lets a named variable through');
+});

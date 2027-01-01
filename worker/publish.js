@@ -59,18 +59,29 @@ async function target(taskId) {
     repo: repoSlug(remote) || remote, remote, base: t.base, branch: t.branch, sha: t.candidateSha, head, dirty,
     reviews: t.reviews.filter((r) => r.sha === t.candidateSha).map((r) => ({ by: r.by, at: r.at })),
     tests: t.tests && t.tests.sha === t.candidateSha ? { passed: t.tests.passed, code: t.tests.code } : null,
+    testCmd: t.testCmd || '', gate: gateOf(t),
     secrets, approval: t.approval, pr: t.pr,
     ready: !!t.candidateSha && head === t.candidateSha && !dirty,
   };
 }
+// The verification gate: with a test command, the tests must have PASSED on exactly the candidate commit
+// (omniAI ran them itself). 'passed' | 'failed' | 'not-run' | 'no-tests' (no test command set).
+function gateOf(t) {
+  if (!t.testCmd) return 'no-tests';
+  if (!t.tests || !t.candidateSha || t.tests.sha !== t.candidateSha) return 'not-run';
+  return t.tests.passed ? 'passed' : 'failed';
+}
+const GATE_WHY = { failed: 'The tests FAILED on this exact commit.', 'not-run': 'The tests have not run on this exact commit yet (▶ Run tests).' };
 const same = (a, b) => a && b && a.repo === b.repo && a.base === b.base && a.branch === b.branch && a.sha === b.sha;
 
 // The person clicked Approve in the dialog: `shown` is exactly what the dialog showed.
-async function approve(taskId, shown) {
+async function approve(taskId, shown, { untested = false } = {}) {
   const now = await target(taskId);
   if (!now.ready) throw new PublishError(now.dirty ? 'The task folder has changes that are not part of the candidate. Hand off to Review again first.' : 'There is no candidate commit to approve (hand off from Implement first).');
   if (!same(now, shown)) throw new PublishError('Something changed since the dialog opened (repository, branch or commit). Look again and approve the new version.');
-  return proj.update(taskId, (t) => { t.approval = { repo: now.repo, base: now.base, branch: now.branch, sha: now.sha, at: Date.now() }; t.phase = 'ship'; });
+  const gate = now.gate;
+  if (GATE_WHY[gate] && !untested) throw new PublishError(`${GATE_WHY[gate]} Run them and get them passing, or tick "Approve without passing tests" if you accept the risk.`);
+  return proj.update(taskId, (t) => { t.approval = { repo: now.repo, base: now.base, branch: now.branch, sha: now.sha, at: Date.now(), gate, ...(GATE_WHY[gate] ? { untested: true } : {}) }; t.phase = 'ship'; });
 }
 
 async function findPr(repo, branch, env) {
@@ -90,6 +101,7 @@ async function publish(taskId, { allowSecrets = false, body = '' } = {}) {
     throw new PublishError('The work changed after you approved it, so the approval no longer applies. Review and approve the new version.');
   }
   if (now.head !== t.approval.sha) throw new PublishError('The task folder is not at the approved commit.');
+  if (GATE_WHY[now.gate] && !t.approval.untested) throw new PublishError(`${GATE_WHY[now.gate]} Approve again (omniAI checks the tests when you approve).`);
   if (now.dirty) throw new PublishError('The task folder has changes that are not committed. Hand off to Review again so they become part of a new candidate.');
   if (now.secrets.length && !allowSecrets) {
     const e = new PublishError(`Possible secrets in the changes: ${now.secrets.map((s) => `${s.kind} in ${s.file}`).join('; ')}. Remove them, or confirm they are not secrets.`);

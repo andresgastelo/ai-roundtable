@@ -227,6 +227,27 @@ test('⚡ Parallel tasks: Codex, Antigravity, Claude and Ollama build at the sam
   assert.match(log, /🔒 Blind reviews/);
 });
 
+test('🚀 Push dialog shows the verification gate: without passing tests on this commit, approving needs your explicit OK', { skip }, async () => {
+  // The Ollama task from the parallel test is open, in Review.
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  await page.evaluate(() => taskAction('/api/task/set', { testCmd: 'exit 1' }));
+  await page.evaluate(() => taskAction('/api/task/test', {}));
+  await page.evaluate(() => openShip());
+  await page.waitForSelector('#shipDlg[open]');
+  assert.match(await page.locator('#shipGrid').innerText(), /✗ failed on this commit \(exit 1\)/);
+  assert.ok(await page.isVisible('#shipGateRow'));
+  assert.match(await page.locator('#shipWarn').innerText(), /Verification gate: the tests failed on this exact commit/);
+  await page.click('#shipApprove');
+  await page.waitForFunction(() => /Approve without passing tests/.test(document.querySelector('#shipMsg').textContent));
+  await page.evaluate(() => taskAction('/api/task/set', { testCmd: 'echo ok' }));
+  await page.click('#shipTest');
+  await page.waitForFunction(() => /Tests passed on this commit/.test(document.querySelector('#shipMsg').textContent));
+  assert.strictEqual(await page.isVisible('#shipGateRow'), false);
+  await page.click('#shipApprove');
+  await page.waitForFunction(() => /Approved/.test(document.querySelector('#shipMsg').textContent));
+  await page.click('#shipCancel');
+});
+
 test('✍ Prompt for the whole project: saved once, used in every task chat of that project', { skip }, async () => {
   // The Ollama task chat from the previous test is open.
   await page.click('#ppBtn');

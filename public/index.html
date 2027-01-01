@@ -524,6 +524,8 @@
   <div class="shipgrid" id="shipGrid"></div>
   <div class="help" id="shipWarn" style="margin-top:10px"></div>
   <label class="radio" id="shipSecretsRow" style="display:none"><input type="checkbox" id="shipSecretsOk"> I checked: these are not real secrets</label>
+  <div class="row" id="shipGateRow" style="display:none; gap:8px; margin-top:6px"><button type="button" class="small" id="shipTest">▶ Run tests on this commit</button>
+    <label class="radio"><input type="checkbox" id="shipUntested"> Approve without passing tests (I accept the risk)</label></div>
   <div class="help" id="shipMsg" style="margin-top:8px"></div>
   <div class="dlgfoot"><button id="shipCancel" type="button">Close</button><span style="display:flex; gap:8px"><button id="shipApprove" type="button">✓ Approve this version</button><button id="shipPush" class="primary" type="button">⬆ Push & open PR</button></span></div>
 </dialog>
@@ -2048,7 +2050,7 @@ async function openShip() {
   const s = shipShown, g = $('shipGrid');
   const rows = [['Repository', s.repo || '(no GitHub link)'], ['Base branch', s.base], ['Task branch', s.branch], ['Commit', s.sha || '(none: hand off to Review first)'],
     ['Reviews', s.reviews.length ? s.reviews.map((r) => label(r.by)).join(', ') : 'none yet for this commit'],
-    ['Tests', s.tests ? (s.tests.passed ? '✓ passed on this commit' : `✗ failed (exit ${s.tests.code})`) : 'not run on this commit'],
+    ['Tests', s.gate === 'no-tests' ? 'no test command set for this task' : s.gate === 'passed' ? `✓ passed on exactly this commit (${s.testCmd})` : s.gate === 'failed' ? `✗ failed on this commit (exit ${s.tests.code})` : 'not run on this commit yet'],
     ['Approval', s.approval && s.approval.sha === s.sha ? `✓ approved ${new Date(s.approval.at).toLocaleString()}` : 'not yet'],
     ['Pull request', s.pr ? s.pr.url : 'will be opened (or reused if one exists)']];
   g.innerHTML = '';
@@ -2057,6 +2059,10 @@ async function openShip() {
   if (!s.ready) warn.push(s.dirty ? '⚠ The task has unsaved changes that are not part of this commit.' : '⚠ There is no candidate commit yet.');
   if (s.secrets.length) warn.push('⚠ Possible secrets: ' + s.secrets.map((x) => `${x.kind} in ${x.file}${x.line ? ` (${x.line})` : ''}`).join('; '));
   if (!s.reviews.length) warn.push('Nobody has reviewed this commit yet.');
+  const gateBad = s.gate === 'failed' || s.gate === 'not-run';
+  if (gateBad && !(s.approval && s.approval.sha === s.sha)) warn.push(`🛑 Verification gate: ${s.gate === 'failed' ? 'the tests failed on this exact commit' : 'the tests have not run on this exact commit'}, so approving needs passing tests (or your explicit OK below).`);
+  if (s.gate === 'no-tests') warn.push('No test command is set, so omniAI cannot check this commit. Set one in the task bar.');
+  $('shipGateRow').style.display = gateBad ? 'flex' : 'none'; $('shipUntested').checked = false;
   $('shipWarn').textContent = warn.join(' ');
   $('shipSecretsRow').style.display = s.secrets.length ? '' : 'none';
   $('shipApprove').disabled = !s.ready;
@@ -2064,8 +2070,14 @@ async function openShip() {
   $('shipDlg').showModal();
 }
 $('shipCancel').onclick = () => $('shipDlg').close();
+$('shipTest').onclick = async () => {
+  $('shipTest').disabled = true; $('shipMsg').textContent = 'Running the tests on this commit…';
+  try { taskState = await post('/api/task/test', { id: taskOf() }); await openShip(); $('shipMsg').textContent = taskState.task.tests?.passed ? '✓ Tests passed on this commit. You can approve it now.' : '✗ Tests failed. See ▶ the test log in the task bar.'; paintTaskBar(); }
+  catch (e) { $('shipMsg').textContent = e.message; }
+  $('shipTest').disabled = false;
+};
 $('shipApprove').onclick = async () => {
-  try { await post('/api/task/ship/approve', { id: taskOf(), shown: shipShown }); await openShip(); $('shipMsg').textContent = '✓ Approved. Now push it.'; refreshTask(); }
+  try { await post('/api/task/ship/approve', { id: taskOf(), shown: shipShown, untested: $('shipUntested').checked }); await openShip(); $('shipMsg').textContent = '✓ Approved. Now push it.'; refreshTask(); }
   catch (e) { $('shipMsg').textContent = e.message; }
 };
 $('shipPush').onclick = async () => {

@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
-const { runSafe, resolveCommand, turnInfo, stopTurn, StoppedError } = require('./worker/process.js');
+const { runSafe, resolveCommand, turnInfo, stopTurn, StoppedError, scrubEnv } = require('./worker/process.js');
 const localEdit = require('./worker/localedit.js');
 const proj = require('./worker/projects.js');
 const publisher = require('./worker/publish.js');
@@ -681,7 +681,7 @@ function explainFailure(cmd, text) {
 
 async function run(cmd, args, input, cwd, { timeoutMs = 180000, extraEnv = {}, turnId = '' } = {}) {
   // Never let an API key in .env override the subscription login inside the CLIs.
-  const env = { ...process.env, ...extraEnv };
+  const env = scrubEnv({ ...process.env, ...extraEnv }).env; // no cloud keys, database URLs or tokens for the AI apps
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'META_API_KEY']) delete env[k];
   const r = await runSafe(cmd, args, { cwd, env, input, timeoutMs, turnId, label: path.basename(String(cmd)).replace(/\.(cmd|bat|exe)$/i, '') });
   if (r.code === 0) return r.out;
@@ -941,7 +941,7 @@ async function ollamaEdit(system, messages, workdir, choice, access) {
 async function runTestCommand(dir, cmd, turnId = '') {
   const [shell, args] = IS_WIN ? [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', cmd]] : ['/bin/sh', ['-c', cmd]];
   let r;
-  try { r = await runSafe(shell, args, { cwd: dir, env: { ...process.env, ...proj.aiEnv(), CI: '1' }, timeoutMs: 5 * 60000, turnId, label: 'tests' }); }
+  try { r = await runSafe(shell, args, { cwd: dir, env: scrubEnv({ ...process.env, ...proj.aiEnv(), CI: '1' }).env, timeoutMs: 5 * 60000, turnId, label: 'tests' }); }
   catch (e) { r = { code: -1, out: '', err: e.message }; }
   return { code: r.code, passed: r.code === 0, tail: (r.out + '\n' + r.err).trim().split('\n').slice(-40).join('\n').slice(-3000) };
 }
@@ -2176,7 +2176,7 @@ const server = http
             case '/api/task/close': proj.closeTask(b.id); return send(res, 200, { closed: b.id });
             // Push / Open PR: what will be pushed, your approval of exactly that, then the push.
             case '/api/task/ship/target': return send(res, 200, await publisher.target(b.id));
-            case '/api/task/ship/approve': return send(res, 200, await publisher.approve(b.id, b.shown || {}));
+            case '/api/task/ship/approve': return send(res, 200, await publisher.approve(b.id, b.shown || {}, { untested: b.untested === true }));
             case '/api/task/ship/publish': return send(res, 200, await publisher.publish(b.id, { allowSecrets: b.allowSecrets === true }));
             default: return send(res, 404, { error: 'not found' });
           }

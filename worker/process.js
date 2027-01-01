@@ -86,6 +86,21 @@ function stopAll() { for (const id of turns.keys()) stopTurn(id); }
 
 class StoppedError extends Error {}
 
+// Secret isolation: the AI apps, and the tests they write code for, never get your other secrets from the environment
+// (cloud keys, database URLs, tokens, passwords). Each AI app's own sign-in settings stay. An IT team can let
+// named variables through with OMNI_PASS_ENV=NAME1,NAME2.
+const SECRET_NAME = /(^|_)(TOKEN|SECRET|PASSWORD|PASSWD|PWD_?KEY|PRIVATE_?KEY|API_?KEY|ACCESS_?KEY|CREDENTIALS?|AUTH|SESSION|COOKIE|CONN(ECTION)?_?STRING|DSN)($|_)|^(AWS|AZURE|ARM|GOOGLE_APPLICATION|GCP|DATABASE_URL|DB_|MONGO|REDIS_URL|POSTGRES|PG(PASSWORD|USER)|MYSQL|STRIPE|TWILIO|SENDGRID|SLACK|DISCORD|NPM_TOKEN|NUGET|PYPI|TWINE|DOCKER_(AUTH|PASS)|HEROKU|VERCEL|NETLIFY|CLOUDFLARE|DIGITALOCEAN|SUPABASE|FIREBASE|OPENROUTER|HF_|HUGGING)/i;
+const KEEP_NAME = /^(CLAUDE_CODE_|CLAUDE_CONFIG|CODEX_|GEMINI_CLI|GEMINI_HOME|ANTIGRAVITY|AGY_|MUSE_|OLLAMA_|OMNI_|GH_CONFIG_DIR$|GIT_(CONFIG|TERMINAL|ASKPASS|SSH)|SSH_ASKPASS$|GCM_INTERACTIVE$|PATH$|HOME$|USERPROFILE$|APPDATA$|LOCALAPPDATA$|SESSIONNAME$|XDG_)/i;
+function scrubEnv(env) {
+  const pass = new Set(String(env.OMNI_PASS_ENV || process.env.OMNI_PASS_ENV || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean));
+  const out = {}, removed = [];
+  for (const [k, v] of Object.entries(env)) {
+    if (SECRET_NAME.test(k) && !KEEP_NAME.test(k) && !pass.has(k.toUpperCase())) { removed.push(k); continue; }
+    out[k] = v;
+  }
+  return { env: out, removed };
+}
+
 // Run a command; resolves { code, out, err }. Never throws for a non-zero exit; throws for "could not start",
 // timeout and stop. opts: { cwd, env, input, timeoutMs, turnId, label }
 function runSafe(cmd, args, opts = {}) {
@@ -117,4 +132,4 @@ function runSafe(cmd, args, opts = {}) {
   });
 }
 
-module.exports = { resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };
+module.exports = { scrubEnv, resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };

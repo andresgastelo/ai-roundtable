@@ -2,6 +2,14 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.23 — 2027-01-01
+**Safer by default: a verification gate, secret isolation and a test-command policy.**
+- **Verification gate on Push:** the 🚀 dialog shows whether the tests passed on *exactly* the commit you are approving (omniAI runs them itself).
+  - If they failed or haven't run, you can press **▶ Run tests on this commit** in the dialog, or tick "Approve without passing tests (I accept the risk)". The approval remembers that choice.
+  - Push checks again before it sends anything.
+- **Secret isolation:** the AI apps, and the tests they write code for, no longer get your other secrets from the computer's environment: cloud keys (AWS, Azure, Google), database URLs, package tokens, GitHub tokens, passwords. Each AI app's own sign-in settings stay, so nothing needs reconnecting. IT teams can let named variables through with `OMNI_PASS_ENV`.
+- **Test-command policy:** the test command runs after every builder's turn, on code the AIs wrote, so omniAI refuses test commands that push or talk to GitHub, publish packages, run scripts from the internet, delete outside the project, or ask for administrator rights.
+
 ## 0.8.22 — 2027-01-01
 **Every builder follows the same rules, ✍ your own prompt, and current model lists.**
 - **One build contract for every implementer** (Codex, Claude Code, Antigravity, Ollama): after each turn, omniAI saves a checkpoint and runs the task's tests itself on exactly that commit. If they fail, it sends the end of the output back to the same AI to fix, at most a set number of times. Choose the number with **Fix rounds** in the task bar (default 2; 0 turns it off). ■ Stop also stops the fix rounds.

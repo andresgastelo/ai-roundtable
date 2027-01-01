@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { runSafe, resolveCommand } = require('./process.js');
+const { runSafe, resolveCommand, scrubEnv } = require('./process.js');
 
 let cfg = { dataDir: () => path.join(os.homedir(), '.omniAI'), projectsDir: () => path.join(os.homedir(), 'omniAI Projects'), log: () => {} };
 function init(options) { cfg = { ...cfg, ...options }; cache = null; }
@@ -214,8 +214,21 @@ function setReviewers(id, list) { return update(id, (t) => { t.reviewers = (Arra
 function setTestCmd(id, cmd) {
   cmd = String(cmd || '').trim();
   if (cmd.length > 300 || /[\r\n]/.test(cmd)) throw new TaskError('Test command must be one line.');
+  const bad = commandPolicy(cmd);
+  if (bad) throw new TaskError(`omniAI won't use that as the test command: ${bad}`);
   return update(id, (t) => { t.testCmd = cmd; });
 }
+// Command policy for the test command (it runs after every implementer turn, on code the AIs wrote):
+// it may build and test, but never publish, push, delete outside the project or run a script from the internet.
+const POLICY = [
+  [/\bgit\s+(push|remote\s+(add|set-url))\b|\bgh\s+(pr|release|repo|api|secret|auth)\b/i, 'it pushes or talks to GitHub. Only you push, from 🚀 Push / Open PR.'],
+  [/\b(npm|pnpm|yarn|cargo|twine|gem|dotnet\s+nuget|poetry)\s+(publish|push|upload)\b|\bvsce\s+publish\b|\bdocker\s+push\b/i, 'it publishes a package or image.'],
+  [/\b(curl|wget|iwr|invoke-webrequest|irm|invoke-restmethod)\b[^|]*\|\s*(ba|z)?sh\b|\|\s*(iex|invoke-expression)\b/i, 'it runs a script downloaded from the internet.'],
+  [/\brm\s+(-\w*\s+)*[\/~](\s|$)|\bformat(\.com)?\s+[a-z]:|\b(rd|rmdir)\s+\/s\s+[a-z]:\\?(\s|$)|\bdel\s+\/[sfq]\b.*[a-z]:\\(\s|$)|\bmkfs\b|\bshutdown\b|\breg\s+delete\b/i, 'it could delete or change things outside the project.'],
+  [/\b(sudo|runas)\b/i, 'it asks for administrator rights.'],
+];
+function commandPolicy(cmd) { for (const [re, why] of POLICY) if (re.test(cmd)) return why; return ''; }
+
 // How many times omniAI sends failing test output back to the implementer after its turn (0 = never).
 function repairRoundsOf(t) { return Number.isInteger(t.repairRounds) ? t.repairRounds : 2; }
 function setRepairRounds(id, n) {
@@ -321,8 +334,8 @@ async function runTests(id, { timeoutMs = 20 * 60000, turnId = '' } = {}) {
   try {
     // The test command is yours (set in the task), not an AI's, so it runs through the shell like in a terminal.
     r = process.platform === 'win32'
-      ? await runSafe(shell, ['/d', '/s', '/c', t.testCmd], { cwd: t.worktree, env: { ...process.env, ...aiEnv(), CI: '1' }, timeoutMs, turnId, label: 'tests' })
-      : await runSafe(shell, [flag, t.testCmd], { cwd: t.worktree, env: { ...process.env, ...aiEnv(), CI: '1' }, timeoutMs, turnId, label: 'tests' });
+      ? await runSafe(shell, ['/d', '/s', '/c', t.testCmd], { cwd: t.worktree, env: scrubEnv({ ...process.env, ...aiEnv(), CI: '1' }).env, timeoutMs, turnId, label: 'tests' })
+      : await runSafe(shell, [flag, t.testCmd], { cwd: t.worktree, env: scrubEnv({ ...process.env, ...aiEnv(), CI: '1' }).env, timeoutMs, turnId, label: 'tests' });
   } catch (e) { r = { code: -1, out: '', err: e.message }; }
   const logDir = path.join(cfg.dataDir(), 'logs');
   fs.mkdirSync(logDir, { recursive: true });
@@ -389,7 +402,7 @@ async function fileContext(id, request, budget = 60000) {
 module.exports = {
   detectTestCmd,
   init, TaskError, PHASES, githubStatus, createGithubProject, listProjects, getProject, addLocalProject, cloneProject, removeProject,
-  repairRoundsOf, setRepairRounds,
+  repairRoundsOf, setRepairRounds, commandPolicy,
   createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,
   checkpoint, restore, squashForReview, addReview, status, diff, runTests, readLog, testSummary,
   extractDiff, proposePatch, applyPatch, fileContext, aiEnv, git, gitOk, head, isDirty, update, invalidate, OMNI, ID,
