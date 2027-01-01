@@ -2,6 +2,16 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.30 — 2027-01-01
+**🎨 Make a 3D model by asking for it in the chat.** Type "make me a 3D model of a llama for 3D printing, 12 cm tall" (or press 🎨).
+- omniAI shows what it costs in your own Meshy credits first. Nothing is made until you click **Make it**.
+- **For a game or Blender** (GLB, FBX, OBJ with colours), **3D printing** (an STL in real millimetres, standing flat, with Meshy's free printability check) or **CAD** (OBJ, STL, FBX). For parts with exact sizes, "📐 Exact part" asks your AIs for an OpenSCAD script instead, because Meshy makes sculpted shapes, not exact drawings.
+- You can start from a picture (📎).
+- **Your AIs grade it:** each one looks at the picture on its own and gives a score out of 10, the problems, and a better description. One click opens the window with that description; it costs nothing until you click Make it again.
+- **Never paid twice:** if the connection drops, Meshy is slow, or you close omniAI, it goes on with the same model. "🔎 Look again" never makes a new one.
+- You can keep chatting while it is being made. In Work mode the files go into your project (assets/models); otherwise into this chat's folder.
+- Tested with Meshy's real program against a stand-in server, not yet with a real Meshy account.
+
 ## 0.8.29 — 2027-01-01
 **Easier to use: phone-size screens, a calmer task bar, and several accounts together.**
 - **Small windows and phone-size screens work:** ☰ Menu opens your chats, Projects, Settings and Connect AIs. ⚙ Chat options and the task bar fold away, so there is room for the messages.

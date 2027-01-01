@@ -376,3 +376,9 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Found while testing: refreshTask redrew the bar while the Tests box had focus, which lost text and clicks. It now waits.
 - Seen once, not explained: one e2e run failed two tests (team project folder, update banner). Eight later runs of the same file passed, six of them three at a time.
 - Tests: ui-safety (+3). Checked with screenshots at 390x844 and 1280x720.
+
+## 2027-01-01 — v0.8.30: make a 3D model from the chat, graded by the AIs (Claude, cloud session)
+- Asked: "I type it in the OmniChat and it makes the asset with Meshy. And then it can ask the AIs to rate the image, to grade it", also for 3D printing and AutoCAD.
+- Did: worker/maker.js, the page parts, 10 unit tests and 5 browser tests. The unit tests also run on Windows in CI.
+- Verified: the real @meshy-ai/cli 1.2.0 against a local stand-in API (price, create, replay of the same id, download, inspect, print check, scaling). NOT tried with a real Meshy account or a real printer. AutoCAD import not tried.
+- Found while testing: the card went blank at each redraw; it now keeps its last state.

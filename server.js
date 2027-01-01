@@ -14,6 +14,7 @@ const { runSafe, runShell, resolveCommand, turnInfo, stopTurn, StoppedError, scr
 const localEdit = require('./worker/localedit.js');
 const proj = require('./worker/projects.js');
 const publisher = require('./worker/publish.js');
+const { createMaker, MakeError } = require('./worker/maker.js');
 
 // --- tiny .env loader (no dependency) ---
 // When packaged as a single executable (build.js), the page is built in and settings live next to the program.
@@ -520,6 +521,17 @@ const TOOLS = {
     find: findUnreal, installUrl: 'https://www.unrealengine.com/download',
   },
 };
+const maker = createMaker({ meshy: () => TOOLS.meshy.find(), file: path.join(DATA_DIR(), 'makes.json'), log, pollMs: Number(process.env.OMNI_MAKE_POLL) || undefined });
+// The picture to work from, if one is attached (Meshy takes JPEG, PNG and WebP).
+function makeImage(files) {
+  const f = readFiles(files)[0];
+  if (!f) return null;
+  const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[f.type];
+  if (!ext) throw new BadRequest('Meshy can start from a PNG, JPEG or WebP picture.');
+  return { ext, buf: f.buf };
+}
+const MEDIA_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+
 async function toolsStatus() {
   const out = {};
   for (const [id, t] of Object.entries(TOOLS)) {
@@ -2234,6 +2246,43 @@ const server = http
         const inv = assetInventory(p, 20);
         return send(res, 200, { dir: p, ...inv });
       }
+      // ----- 🎨 Make: 3D models from the chat -----
+      if (req.method === 'GET' && req.url.startsWith('/api/make/file?')) {
+        const q = new URL(req.url, 'http://x').searchParams, p = maker.filePath(q.get('id') || '', q.get('name') || '');
+        if (!p || !fs.existsSync(p)) return send(res, 404, { error: 'That file is not there any more.' });
+        const type = MEDIA_TYPES[path.extname(p).slice(1).toLowerCase()];
+        res.writeHead(200, { 'content-type': type || 'application/octet-stream', 'content-length': fs.statSync(p).size, 'x-content-type-options': 'nosniff', 'content-disposition': `${type ? 'inline' : 'attachment'}; filename="${path.basename(p).replace(/[^\w.-]/g, '_')}"` });
+        return fs.createReadStream(p).pipe(res);
+      }
+      if (req.method === 'GET' && req.url.startsWith('/api/make?')) {
+        const j = maker.get(new URL(req.url, 'http://x').searchParams.get('id') || '');
+        return j ? send(res, 200, j) : send(res, 404, { error: 'omniAI no longer knows this one. Its files are still in the chat’s folder.' });
+      }
+      if (req.method === 'POST' && /^\/api\/make\/(estimate|start|again|open|view)$/.test(req.url)) {
+        const b = await readBody(req, MAX_REPLY_BYTES), what = req.url.split('/').pop();
+        try {
+          if (what === 'estimate') {
+            const img = makeImage(b.files), tmp = img && fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-make-'));
+            try {
+              if (img) fs.writeFileSync(path.join(tmp, `picture.${img.ext}`), img.buf);
+              return send(res, 200, await maker.estimate({ image: img ? path.join(tmp, `picture.${img.ext}`) : '' }));
+            } finally { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); }
+          }
+          if (what === 'start') {
+            const work = checkWorkdir(b.workdir); // Work mode: into your project; otherwise this chat's own folder
+            const j = await maker.start({ prompt: b.prompt, use: b.use, heightMm: b.heightMm, colour: b.colour, image: makeImage(b.files), maxCredits: b.maxCredits, chatId: String(b.chatId || ''), baseDir: work ? path.join(work, 'assets', 'models') : chatFolder(b.chatId) });
+            return send(res, 200, maker.view(j));
+          }
+          if (what === 'again') return send(res, 200, maker.again(b.id));
+          const dir = maker.dirOf(b.id), j = maker.get(b.id);
+          if (!dir || !fs.existsSync(dir)) return send(res, 404, { error: 'That folder is not there any more.' });
+          if (what === 'open') { if (process.env.OPEN_BROWSER !== '0') openFolder(dir); return send(res, 200, { dir }); }
+          const glb = j.files.find((f) => /\.glb$/i.test(f.name));
+          if (!glb) return send(res, 404, { error: 'There is no GLB model to look at.' });
+          const v = await maker.cli(['view', path.join(dir, glb.name), '--detach', ...(process.env.OPEN_BROWSER === '0' ? ['--no-open'] : [])], 30000);
+          return v.ok ? send(res, 200, { opened: true }) : send(res, 502, { error: v.error?.message || 'The 3D viewer did not open.' });
+        } catch (e) { if (e instanceof MakeError) return send(res, 400, { error: e.message }); throw e; }
+      }
       if (req.method === 'POST' && req.url === '/api/play') {
         const { workdir, external } = await readBody(req);
         const r = await playLink(workdir);
@@ -2487,6 +2536,7 @@ function start(port, triesLeft = 10) {
     // Closing omniAI also ends the AIs and tests it started. (A turn that was running is recovered at the next start.)
     for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { stopAll(); process.exit(0); });
     log('start', `v${VERSION}`, process.platform, `port ${port}`);
+    try { maker.resume(); } catch (e) { log('make-resume-failed', e.message); } // models that were being made go on
     // Durable runs: work left unsaved by a turn that was running when omniAI closed becomes a checkpoint.
     proj.recoverAfterRestart().then((ids) => { if (ids.length) log('recovered', ids.join(',')); }).catch((e) => log('recover-failed', e.message));
     console.log(`\n  omniAI ${VERSION} is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);

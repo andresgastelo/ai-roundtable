@@ -47,6 +47,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 4.2 🛠 Work mode: the AIs edit your project folder, taking turns; each AI commits under its own name (optional push).
 - 4.3 🚀 Build a game or app (as a team): plan → tasks per AI → build → review and fix rounds.
 - 4.3b Command lines found and given to the AIs (Python, PowerShell 7 / Windows PowerShell, cmd, Git Bash / bash / zsh, Node.js), listed in Connect AIs.
+- 4.3d 🎨 Make a 3D model from the chat (v0.8.30): price first, one paid request, game/print/CAD files, AIs grade it. Not yet tried with a real Meshy account.
 - 4.3c Meshy: existing models first (tasks list / download), new ones "as they see fit" (credit cap) or "ask me first"; rig/animate/retexture; --workspace keeps files in the project.
 - 4.3d 📦 My own assets folder: listed for the AIs in Work mode; copied into assets/mine/, originals never changed.
 - 4.3f 💡 Suggest a feature: filled-in GitHub issue form (feature_request.yml) opened in the browser; the user submits with their own account; only version + OS added (optional). 🧬 Improve omniAI lists open enhancement issues (most 👍 first) with "Work on this" → task + suggestion prefilled for discussion.

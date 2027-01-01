@@ -76,6 +76,41 @@
     return out.join('');
   }
 
+  // "Make me a 3D model of a llama for 3D printing, 12 cm tall" -> what to make. null = an ordinary message.
+  // Only a request that starts with making one; questions ("how do I make…?") and apps about 3D go to the AIs.
+  function makeIntent(text) {
+    const t = String(text).replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 900 || /(^|\s)@[a-z]/i.test(t)) return null;
+    const m = t.match(/^(?:(?:hey|hi|ok|okay|now|please|omni ?ai)[,!]? )*(?:(?:can|could|would|will) you (?:please )?|(?:i|we)(?: want| need|(?: would|'d|’d) like)(?: you)? to |let(?:'|’)?s )?(?:please )?(?:make|create|generate|build|design|model|sculpt|(?:i|we) (?:want|need)|give me)\b(.*)$/i);
+    if (!m) return null;
+    const rest = m[1].trim();
+    const noun = /^(?:(?:me|us) )?(?:(?:an?|the|some|one|my|another|new) )*((?:[\w'’-]+ ){0,5}?)(3-?d[- ](?:printable )?(?:model|asset|object|character|print|figure|figurine|prop|mesh|sculpture)|(?:game|blender|unreal|unity|meshy) (?:asset|model|prop)|asset|stl|glb|fbx|(?:printable|low[- ]poly) (?:model|figure|figurine)|3-?d[- ]printed(?= \w))s?\b(?! ?(?:viewer|app|application|web|site|page|player|editor|script|plan|list|guide|tutorial|generator|library|store|shop|pipeline|manager|game|tool|folder|file format))/i;
+    const n = rest.match(noun), meshy = /\b(?:with|using|in|on|from) meshy\b/i.test(t), printed = /\b(?:for|to) (?:my )?3-?d[- ]?print(?:ing|er)?\b/i.test(t);
+    const other = /\b(?:of|for|about|list|plan|web ?site|site|app|application|page|script|guide|tutorial|video|game|store|shop|business|budget|logo|comparison)\b/i;
+    if (n ? other.test(n[1].replace(/\bgame $/i, '')) : !(meshy || printed) || other.test(rest.replace(/\bfor (?:my )?3-?d[- ]?print(?:ing|er)?\b.*$/i, '').split(/\b(?:of|with)\b/i)[0])) return null;
+    const size = t.match(/(\d+(?:[.,]\d+)?) ?(mm|millimet(?:er|re)s?|cm|centimet(?:er|re)s?|in|inch|inches)\b/i);
+    const mm = size ? Math.round(parseFloat(size[1].replace(',', '.')) * (/^m/i.test(size[2]) ? 1 : /^c/i.test(size[2]) ? 10 : 25.4)) : 0;
+    const use = /\bprint(?:able|ing|er|ed)?\b|\bstl\b/i.test(t) ? 'print' : /\b(?:auto ?cad|cad|fusion(?: 360)?|solidworks|sketchup|revit)\b/i.test(t) ? 'cad' : 'game';
+    let p = n ? `${n[1]}${rest.slice(n[0].length)}` : rest.replace(/^(?:(?:me|us) )?(?:(?:an?|the|some|one) )*/i, '');
+    p = p.replace(/\b(?:with|using|in|on|from) meshy\b/gi, '').replace(/\b(?:for|to) (?:my )?(?:3-?d[- ]?print(?:ing|er)?|print(?:ing)?|blender|unreal(?: engine)?|unity|auto ?cad|cad|fusion(?: 360)?|solidworks|sketchup|revit)\b/gi, '')
+      .replace(/\s+/g, ' ').replace(/^[ ,.:-]+|[ ,]+$/g, '').replace(/^(?:of|for|that is|which is|showing|like) /i, '').replace(/ ([,.])/g, '$1').trim();
+    return { kind: '3d', prompt: /^(?:or something(?: like that)?)?[.!?]*$/i.test(p) ? '' : p, use, heightMm: use === 'print' ? mm : 0 };
+  }
+
+  // What each AI answered when it graded something: its score out of 10 and its better prompt.
+  function readGrades(replies) {
+    const out = [];
+    for (const [id, text] of Object.entries(replies || {})) {
+      if (!text) continue;
+      const s = String(text).replace(/\*\*|__/g, '').match(/^\W*score\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:\/|out of)\s*10\b/im);
+      const score = s ? parseFloat(s[1].replace(',', '.')) : null;
+      const b = String(text).replace(/\*\*|__/g, '').match(/^\W*better prompt\s*:?\s*([^\n]*(?:\n(?!\s*\n)[^\n]+)*)/im);
+      out.push({ id, score: score !== null && score <= 10 ? score : null, better: b ? b[1].replace(/\s+/g, ' ').replace(/^["“`\s]+|["”`\s]+$/g, '').slice(0, 800) : '' });
+    }
+    const scored = out.filter((g) => g.score !== null);
+    return { list: out, average: scored.length ? Math.round(scored.reduce((a, g) => a + g.score, 0) / scored.length * 10) / 10 : null };
+  }
+
   function chatTitle(text) {
     const t = String(text).replace(/\s+/g, ' ').trim();
     return t.length > 40 ? t.slice(0, 40) + '…' : t || 'New chat';
@@ -90,12 +125,14 @@
       else if (round.kind === 'consolidate') lines.push('---', '', '_Sum-up by the last AI_', '');
       else if (/review/.test(round.kind || '')) lines.push('---', '', '_Review_', '');
       else if (round.team) lines.push('---', '', `_${round.team.label || 'Team project'}_`, '');
+      else if (round.kind === 'grade') lines.push('---', '', '_The AIs grade it_', '');
       else if (round.kind === 'brief') lines.push('---', '', '_Implementation brief_', '');
       else lines.push('---', '', '**You:**', '', splitPrompt(round.user).typed, '');
       for (const id of round.order || Object.keys(round.replies)) {
         const text = round.replies[id];
         if (text) lines.push(`**${labels[id] || id}:**`, '', text, '');
       }
+      if (round.make) for (const n of round.notes || []) lines.push(`_${n}_`, '');
     }
     return lines.join('\n');
   }
@@ -205,7 +242,7 @@
     return { prompt: s.slice(PP_OPEN.length, end), typed: s.slice(end + PP_CLOSE.length) };
   }
 
-  const api = { withPrompt, splitPrompt, aiStatus, isPass, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
+  const api = { withPrompt, splitPrompt, aiStatus, isPass, makeIntent, readGrades, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

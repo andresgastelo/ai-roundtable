@@ -190,7 +190,11 @@
   .dots i:nth-child(2) { animation-delay:.2s; } .dots i:nth-child(3) { animation-delay:.4s; }
   @keyframes blink { 0%,80%,100% { opacity:.25; } 40% { opacity:1; } }
   .divider { align-self:center; font-size:12px; color:var(--muted); background:var(--panel); border:1px solid var(--line); padding:3px 12px; border-radius:99px; }
-  .roundtools { display:flex; justify-content:center; }
+  .makecard { display:flex; gap:14px; flex-wrap:wrap; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px; margin:0 0 0 46px; }
+  .makecard .pic { width:220px; max-width:100%; aspect-ratio:1; object-fit:contain; border-radius:12px; background:var(--bg2); } .makecard .info { flex:1; min-width:220px; display:flex; flex-direction:column; gap:8px; font-size:13.5px; }
+  .makecard .bar { height:8px; border-radius:9px; background:var(--panel2); overflow:hidden; } .makecard .bar i { display:block; height:100%; background:var(--grad); transition:width .5s; }
+  .makecard .acts { display:flex; gap:6px; flex-wrap:wrap; } .makecard a { color:var(--accent2); } .makecard .bad { color:var(--err, #ff8a8a); }
+  .roundtools { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; }
   .roundtools button { border-color:rgba(242,176,30,.45); color:#f7dea2; background:rgba(242,176,30,.08); border-radius:99px; padding:6px 16px; }
 
   /* ---------- welcome ---------- */
@@ -212,7 +216,7 @@
   form { max-width:920px; margin:0 auto; background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:10px 10px 10px 16px; display:flex; gap:10px; align-items:flex-end; box-shadow:0 10px 30px rgba(0,0,0,.25); transition:border-color .2s; }
   form:focus-within { border-color:#3a4260; }
   textarea#input { flex:1; resize:none; min-height:26px; max-height:200px; background:none; border:none; outline:none; padding:6px 0; line-height:1.5; }
-  #attach { width:42px; height:42px; padding:0; border-radius:12px; font-size:18px; }
+  #attach, #makeBtn { width:42px; height:42px; padding:0; border-radius:12px; font-size:18px; }
   form.dropping { border-color:var(--accent2); }
   .attachments { max-width:920px; margin:0 auto 8px; display:flex; gap:8px; flex-wrap:wrap; }
   .attachments:empty { display:none; }
@@ -376,6 +380,7 @@
     <form id="f">
       <input type="file" id="fileInput" multiple hidden>
       <button id="attach" type="button" title="Attach files or pictures (you can also paste or drop them here)" aria-label="Attach files">📎</button>
+      <button id="makeBtn" type="button" title="Make a 3D model (for a game, Blender, 3D printing or CAD) with your Meshy account. You can also just type: make me a 3D model of…" aria-label="Make a 3D model">🎨</button>
       <textarea id="input" rows="1" aria-label="Message to the AIs" placeholder="Ask your AI team anything…"></textarea>
       <button id="teamBtn" type="button" title="Give the whole AI team one goal (a game, an app…) and let them plan, build, review and fix it together">🚀 Build a game or app</button>
       <button id="stop" type="button" title="Stop">■ Stop</button>
@@ -527,6 +532,21 @@
   <div class="field"><label>💡 Suggestions from users <a href="#" class="small" id="impAll" target="_blank">all on GitHub</a></label><div class="help">Most 👍 first. "Work on this" starts a task and puts the suggestion in the chat for your AIs to discuss first.</div>
     <div id="impList" class="muted small">Loading…</div></div>
   <div class="dlgfoot"><span></span><button type="button" id="impClose">Close</button></div>
+</dialog>
+<dialog id="makeDlg" aria-label="Make a 3D model">
+  <h2>🎨 Make a 3D model</h2>
+  <p class="sub">omniAI makes it with your own Meshy account and puts it in this chat. Then your AIs can grade it.</p>
+  <div class="field"><label for="mkPrompt">What should it look like?</label>
+    <textarea id="mkPrompt" maxlength="800" placeholder="One object, described clearly. For example: a friendly cartoon llama with a striped blanket, standing, smooth shapes"></textarea>
+    <div class="help" id="mkPic"></div></div>
+  <div class="field"><label for="mkUse">What is it for?</label>
+    <select id="mkUse"><option value="game">A game or Blender (GLB, FBX, OBJ, with colours)</option><option value="print">3D printing (STL in real millimetres)</option><option value="cad">CAD: AutoCAD, Fusion, SketchUp (OBJ, STL, FBX)</option></select></div>
+  <div class="field" id="mkPrintRow"><label>Height <input id="mkHeight" type="number" min="5" max="2000" value="100" style="width:90px; display:inline-block"> mm</label>
+    <label class="radio"><input type="checkbox" id="mkColour"> Also make colours (a one-colour printer doesn't need them)</label></div>
+  <div class="help" id="mkCad">Meshy makes sculpted shapes, not exact drawings. For a part with exact sizes (a bracket, a box, a floor plan) let your AIs write it instead. <button type="button" class="small" id="mkExact">📐 Exact part: ask my AIs</button></div>
+  <label class="radio"><input type="checkbox" id="mkGrade" checked> When it's ready, my AIs grade the picture of it and suggest a better description</label>
+  <div class="help" id="mkCost" role="status"></div>
+  <div class="dlgfoot"><span><button type="button" id="mkCancel">Cancel</button> <button type="button" id="mkAsk">💬 Ask my AIs instead</button></span><button type="button" class="primary" id="mkGo" disabled>🎨 Make it</button></div>
 </dialog>
 <dialog id="playDlg" class="playdlg" aria-label="Play">
   <div class="playbar"><b>▶ Play</b><span class="muted small" id="playWhere"></span>
@@ -691,7 +711,7 @@ const ROLES = [
   { v: 'review', icon: '🔍', t: 'Reviews', tip: 'Reviews: after the others answer or change files, gives feedback on their work' },
   { v: 'off', icon: '✕', t: 'Off', tip: 'Off: not in this conversation' },
 ];
-const EXAMPLES = ['Compare your answers: best way to learn Spanish fast?', 'Plan a 3-day trip to Cusco', 'Review this idea for an app and find the weak spots', '@claude @gemini explain quantum computing simply'];
+const EXAMPLES = ['Compare your answers: best way to learn Spanish fast?', 'Make a 3D model of a llama with a striped blanket', 'Plan a 3-day trip to Cusco', 'Review this idea for an app and find the weak spots', '@claude @gemini explain quantum computing simply'];
 const TEAM_EXAMPLES = ['Make a browser game where a llama dodges falling rocks', 'Build a to-do app with categories and dark mode'];
 const $ = (id) => document.getElementById(id);
 let providers = {};
@@ -920,6 +940,7 @@ function header(r, round) {
   if (round.kind === 'discuss' || round.user === DISCUSS) return divider(r, '↻ The AIs reply to each other');
   if (round.kind === 'review') return divider(r, '🔍 Reviewers give feedback');
   if (round.kind === 'combine') return divider(r, '★ Combining the answers');
+  if (round.kind === 'grade') return divider(r, '⭐ Your AIs grade it (each on its own)');
   if (round.kind === 'brief') return divider(r, '📝 Implementation brief from the discussion');
   if (round.kind === 'consolidate') return divider(r, '★ The last speaker sums up');
   if (round.team) {
@@ -959,6 +980,7 @@ function header(r, round) {
 function roundTools(r, roundIndex) {
   const round = current().history[roundIndex];
   const answered = Object.values(round.replies).filter(Boolean).length;
+  if (round.kind === 'grade') return gradeTools(r, round);
   if (round.kind === 'brief') {
     const text = Object.values(round.replies).find(Boolean);
     if (!text) return;
@@ -1037,6 +1059,7 @@ function renderChat() {
       const text = round.replies[id];
       if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], combined: round.kind === 'consolidate' ? 'sum' : round.kind === 'combine' || round.kind === 'brief', error: round.errors?.[id], onRetry: text == null && i === chat.history.length - 1 && round.kind === 'user' && !busy ? () => retryLater(round, id) : undefined });
     }
+    if (round.make) r.appendChild(makeCard(round));
     for (const n of round.notes || []) divider(r, n); // notes (blind reviews, usage limits, pushes…) survive a re-render
     if (i === chat.history.length - 1) roundTools(r, i);
   });
@@ -1257,19 +1280,23 @@ async function paintHistory(g) {
 }
 
 // One round: `ids` reply (in order, or all at once); everyone present sees it later.
-async function playRound(message, ids, kind, extra = {}) {
+function ensureChat(message) {
   let chat = current();
   if (!chat) {
     chat = { id: 'c' + Date.now(), title: omni.chatTitle(omni.splitPrompt(message).typed), created: Date.now(), history: [], order: roomOrder().slice(), rounds: Number($('rounds').value), consolidate: $('consolidate').checked, agentic: $('agentic').value, ...(pendingBrief ? { brief: pendingBrief } : {}), ...(pendingPrompt?.text ? { prompt: pendingPrompt } : {}) }; pendingBrief = ''; pendingPrompt = null;
     chats.push(chat); currentId = chat.id; saveChats(); renderChats(); paintAgentic();
   }
+  return chat;
+}
+async function playRound(message, ids, kind, extra = {}) {
+  const chat = ensureChat(message);
   if (!chat.history.length) $('log').innerHTML = '';
   const prior = chat.history.slice();
   const wd = chat.taskId ? '' : extra.workdir !== undefined ? extra.workdir : workdir(); // a project task has its own copy; Work mode's folder is not part of it
   const access = extra.access || settings.access || 'edit';
   // Work mode: the AIs edit the same folder, so they always take turns (never two at once).
   // Blind reviews (task Review step): every reviewer works alone at the same time, so nobody copies the first review.
-  const mode = extra.blind ? 'parallel' : kind === 'combine' || kind === 'brief' || wd ? 'roundrobin' : $('mode').value;
+  const mode = extra.blind || kind === 'grade' ? 'parallel' : kind === 'combine' || kind === 'brief' || wd ? 'roundrobin' : $('mode').value;
   const { workdir: _w, access: _a, files = [], ...rest } = extra;
   const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids.slice(), ...(wd ? { workdir: wd, access } : {}), ...rest };
   if (chat.pendingNote) { (round.notes ||= []).push(chat.pendingNote); delete chat.pendingNote; } // e.g. "🔁 Replay of …"
@@ -1772,6 +1799,9 @@ $('f').addEventListener('submit', (e) => {
   if (!msg) msg = pendingFiles.length === 1 ? 'Take a look at the file I attached.' : 'Take a look at the files I attached.';
   const files = pendingFiles; pendingFiles = []; paintAttachments();
   $('input').value = ''; autosize();
+  // "Make me a 3D model of…": show what it costs first. Cancel gives the message back; or the AIs answer it as usual.
+  const want = !taskOf() && files.every((f) => MAKE_PIC.test(f.type)) && omni.makeIntent(msg);
+  if (want) return openMake(want, msg, files);
   msg = omni.withPrompt(activePrompt(), msg);
   runTurn(() => sendMessage(msg, files));
 });
@@ -1823,6 +1853,163 @@ $('input').addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.f
 $('f').addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); $('f').classList.add('dropping'); } });
 $('f').addEventListener('dragleave', () => $('f').classList.remove('dropping'));
 $('f').addEventListener('drop', (e) => { e.preventDefault(); $('f').classList.remove('dropping'); addFiles([...e.dataTransfer.files]); });
+
+// ---------- 🎨 Make: 3D models with your own Meshy account, graded by your AIs ----------
+const MAKE_PIC = /^image\/(png|jpe?g|webp)$/;
+const MAKE_USES = { game: 'a game or Blender', print: '3D printing', cad: 'CAD' };
+let making = null; // what the window is about: { msg, files, credits }
+function openMake(want = {}, msg = '', files = []) {
+  if (!$('makeDlg').open) making = { msg, files: files.slice(0, 1), all: files, credits: 0 };
+  $('mkPrompt').value = want.prompt || ''; $('mkUse').value = want.use || 'game';
+  $('mkHeight').value = want.heightMm || 100; $('mkColour').checked = !!want.colour;
+  $('mkPic').textContent = making.files.length ? `It starts from your picture (${making.files[0].name}).` : 'Tip: attach a picture with 📎 first to make a model of what is in it.';
+  $('mkAsk').style.display = msg ? '' : 'none';
+  paintMake(); $('makeDlg').showModal(); priceMake();
+}
+function paintMake() {
+  const u = $('mkUse').value;
+  $('mkPrintRow').style.display = u === 'print' ? '' : 'none'; $('mkCad').style.display = u === 'cad' ? '' : 'none';
+}
+async function priceMake() {
+  const m = making, cost = $('mkCost'), go = $('mkGo');
+  go.disabled = true; go.textContent = '🎨 Make it'; cost.textContent = 'Asking Meshy for the price (this is free)…';
+  const connect = (t, label) => { cost.textContent = t + ' '; const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = label; b.onclick = () => { closeMake(true); $('connect').click(); }; cost.appendChild(b); };
+  await loadTools();
+  if (m !== making) return;
+  if (!toolsAvail.meshy?.installed) return connect('3D models are made by Meshy, which is not set up yet. Meshy’s own plan decides what it costs you; omniAI adds nothing.', '🔌 Set up Meshy');
+  if (toolsAvail.meshy.signedIn === false) return connect('Sign in to your Meshy account first.', '🔌 Sign in');
+  try {
+    const e = await post('/api/make/estimate', { files: sendable(m.files) });
+    if (m !== making) return;
+    m.credits = e.credits;
+    const cap = settings.tools.meshyCredits || 30, short = e.balance !== null && e.balance < e.credits;
+    cost.textContent = `Uses up to ${e.credits} of your Meshy credits${e.balance !== null ? ` (you have ${e.balance})` : ''}. Takes a few minutes; you can keep chatting.` + (short ? ' You don’t have enough credits for this.' : e.credits > cap ? ` That is more than the ${cap} per model you allow in ⚙️ Settings.` : '');
+    go.textContent = `🎨 Make it · ${e.credits} credits`; go.disabled = short || e.credits > cap;
+  } catch (e) { if (m === making) cost.textContent = e.message; }
+}
+const sendable = (files) => files.map(({ name, type, data }) => ({ name, type, data }));
+function closeMake(back) { const m = making; making = null; $('makeDlg').close(); if (back && m) giveBack(m.msg, m.all); return m; }
+$('makeBtn').onclick = () => {
+  if (taskOf()) return alert('In a project task the AIs make models themselves when you ask them to. To make one here, open a normal chat.');
+  const files = pendingFiles.filter((f) => MAKE_PIC.test(f.type)), typed = $('input').value.trim(), want = omni.makeIntent(typed) || { prompt: typed };
+  openMake(want, '', files);
+};
+$('mkUse').onchange = paintMake;
+$('mkCancel').onclick = () => closeMake(true);
+$('makeDlg').addEventListener('cancel', (e) => { e.preventDefault(); closeMake(true); });
+$('mkAsk').onclick = () => { const m = closeMake(false); if (busy) return giveBack(m.msg, m.all); const msg = omni.withPrompt(activePrompt(), m.msg); runTurn(() => sendMessage(msg, m.all)); };
+$('mkExact').onclick = () => {
+  const what = $('mkPrompt').value.trim(); closeMake(false);
+  $('input').value = `Write an OpenSCAD script for this part, with every size in millimetres as a named value at the top: ${what || '(describe the part and its sizes)'}\nAsk me for any size you need. Then tell me how to export it as STL, or as DXF for a flat drawing.`;
+  autosize(); $('input').focus();
+};
+$('mkGo').onclick = async () => {
+  const m = making; if (!m) return;
+  if (!m.credits) return priceMake();
+  const prompt = $('mkPrompt').value.trim(), use = $('mkUse').value;
+  if (!prompt && !m.files.length) { $('mkCost').textContent = 'Say what to make first.'; return $('mkPrompt').focus(); }
+  if (taskOf()) return;
+  $('mkGo').disabled = true; $('mkGo').textContent = 'Starting…';
+  const what = `🎨 Make a 3D model for ${MAKE_USES[use]}: ${prompt || 'from my picture'}`;
+  const chat = ensureChat(what);
+  try {
+    const j = await post('/api/make/start', { prompt, use, heightMm: Number($('mkHeight').value), colour: $('mkColour').checked, files: sendable(m.files), maxCredits: m.credits, chatId: chat.id, workdir: workdir() });
+    const grade = $('mkGrade').checked;
+    if (making === m) closeMake(false);
+    if (m.files.length) { pendingFiles = pendingFiles.filter((f) => !m.files.includes(f)); paintAttachments(); }
+    if (!m.msg && $('input').value.trim()) { $('input').value = ''; autosize(); } // it is in the card now
+    chat.history.push({ user: what, kind: 'make', make: { id: j.id, prompt, use, grade, heightMm: j.heightMm }, replies: {}, ms: {}, errors: {}, order: [], ...(settings.userName ? { by: settings.userName } : {}), ...(m.files.length ? { files: m.files.map((f) => f.name), thumbs: m.files.map((f) => f.thumb || '') } : {}) });
+    saveChats(); addMakeRound(chat);
+  } catch (e) { if (making === m) { $('mkCost').textContent = e.message; m.credits = 0; $('mkGo').textContent = '↻ Check the price again'; $('mkGo').disabled = false; } else alert(e.message); }
+};
+// While an AI is answering, its bubble must stay, so the new card is added below instead of redrawing the chat.
+function addMakeRound(chat) {
+  if (current() !== chat) return;
+  if (!busy) return renderChat(), void ($('log').scrollTop = $('log').scrollHeight);
+  const r = document.createElement('div'), round = chat.history.at(-1); r.className = 'round'; $('log').appendChild(r); header(r, round); r.appendChild(makeCard(round)); $('log').scrollTop = $('log').scrollHeight;
+}
+const makeSeen = {}; // the last state of each job, so redrawing the chat doesn't blank its card
+function makeCard(round) {
+  const c = document.createElement('div'); c.className = 'makecard'; c.dataset.make = round.make.id; c._round = round; c.dataset.live = '1';
+  c.innerHTML = '<div class="info"><span class="muted">Looking…</span></div>';
+  const j = makeSeen[round.make.id]; if (j) { c.dataset.key = makeKey(j); paintMakeCard(c, j); }
+  updateMake(c);
+  return c;
+}
+const makeKey = (j) => JSON.stringify([j.status, j.progress, j.error]);
+const makeFile = (j, name) => `/api/make/file?id=${j.id}&name=${encodeURIComponent(name)}`;
+async function updateMake(c) {
+  const round = c._round; let j;
+  try { const r = await fetch('/api/make?id=' + round.make.id); j = await r.json(); if (!r.ok) { c.dataset.live = ''; c.querySelector('.info').textContent = j.error; return; } } catch { return; } // omniAI is restarting: ask again
+  const done = j.status === 'done', over = done || ['failed', 'unsure'].includes(j.status);
+  c.dataset.live = over && !(done && round.make.grade) ? '' : '1';
+  if (done && !round.make.told) {
+    round.make.told = true;
+    (round.notes ||= []).push(`omniAI made this with the user's Meshy account${j.credits !== null ? ` (${j.credits} credits)` : ''}: ${j.files.map((f) => f.name).join(', ')}, in ${j.dir}`.slice(0, 300)); saveChats();
+  }
+  makeSeen[j.id] = j; const key = makeKey(j);
+  if (c.dataset.key !== key) { c.dataset.key = key; paintMakeCard(c, j); }
+  const time = c.querySelector('.time'); if (time) time.textContent = `${Math.floor(j.seconds / 60)} min ${j.seconds % 60} s`;
+  // The AIs grade it by themselves once: when this chat is open and nobody is answering.
+  if (done && round.make.grade && !busy && !tabCovered && !document.querySelector('dialog[open]') && current()?.history.includes(round)) { round.make.grade = false; c.dataset.live = ''; saveChats(); gradeMake(round, j); }
+}
+setInterval(() => { for (const c of document.querySelectorAll('.makecard[data-live="1"]')) updateMake(c); }, 2500);
+function paintMakeCard(c, j) {
+  c.innerHTML = ''; const info = document.createElement('div'); info.className = 'info';
+  const line = (t, cls = '') => { const d = document.createElement('div'); d.className = cls; d.textContent = t; info.appendChild(d); return d; };
+  const acts = document.createElement('div'); acts.className = 'acts';
+  const act = (t, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'small'; b.textContent = t; b.title = title; b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { alert(e.message); } b.disabled = false; }; acts.appendChild(b); };
+  if (j.status === 'done') {
+    if (j.preview) { const i = document.createElement('img'); i.className = 'pic'; i.alt = 'Picture of the model: ' + j.prompt; i.onload = () => { const l = $('log'); if (l.scrollHeight - l.scrollTop - l.clientHeight < 300) l.scrollTop = l.scrollHeight; }; i.src = makeFile(j, j.preview); c.appendChild(i); }
+    line(`✓ Ready${j.credits !== null ? ` · ${j.credits} Meshy credits` : ''}`).style.fontWeight = '600';
+    const s = j.facts.size; line([j.facts.triangles ? `${j.facts.triangles.toLocaleString()} triangles` : '', s && j.use !== 'print' ? `${[s.x, s.y, s.z].map((n) => Number(n).toFixed(2)).join(' × ')} m` : '', j.heightMm ? `${j.heightMm} mm tall` : ''].filter(Boolean).join(' · '), 'muted small');
+    const files = line('Files: ', 'small'); j.files.filter((f) => f.name !== j.preview && !/^reference/.test(f.name)).forEach((f) => { const a = document.createElement('a'); a.href = makeFile(j, f.name); a.download = f.name; a.textContent = f.name; files.append(a, `${/^print-/.test(f.name) ? ' ← print this one' : ''}  `); });
+    for (const n of j.notes) line('ℹ ' + n, 'muted small');
+    if (j.facts.printability) { const d = document.createElement('details'); d.className = 'small'; d.innerHTML = '<summary>Meshy’s printability check</summary><code></code>'; d.querySelector('code').textContent = j.facts.printability; info.appendChild(d); }
+    act('🧊 Turn it around', 'Opens the model in a 3D viewer in your browser', () => post('/api/make/view', { id: j.id }));
+    act('📂 Open folder', j.dir, () => post('/api/make/open', { id: j.id }));
+    act('⭐ Grade it', 'Your AIs look at the picture and give it a score out of 10', async () => { c._round.make.grade = false; await gradeMake(c._round, j); });
+    act('🔁 Make another', 'Opens the window with this description, so you can change it. Costs credits only when you click Make it there', async () => remake(c._round, j.prompt));
+  } else if (['failed', 'unsure'].includes(j.status)) {
+    line(j.status === 'failed' ? '✕ Not made' : '⚠ Needs a look', 'bad'); line(j.error, 'small');
+    if (j.status === 'unsure') act('🔎 Look again', 'Checks the same one on Meshy. Never makes or pays for a new one', async () => { await post('/api/make/again', { id: j.id }); c.dataset.live = '1'; await updateMake(c); });
+    else act('🔁 Try again', 'Opens the window again', async () => remake(c._round, j.prompt));
+  } else {
+    line({ sending: 'Sending it to Meshy…', making: `Meshy is making it… ${j.progress || 0}%`, saving: 'Saving and checking the files…' }[j.status] || 'Working…');
+    const b = document.createElement('div'); b.className = 'bar'; b.innerHTML = '<i></i>'; b.firstChild.style.width = Math.max(3, j.progress || 0) + '%'; info.appendChild(b);
+    line('', 'muted small time'); line('You can keep chatting, or close omniAI: it goes on from here next time.', 'muted small');
+  }
+  info.appendChild(acts); c.appendChild(info);
+}
+function remake(round, prompt) { openMake({ prompt, use: round.make.use, heightMm: round.make.heightMm }, '', []); }
+async function gradeMake(round, j) {
+  if (busy || blockedByTurn()) return;
+  const sees = (id) => omni.canRead(baseOf(id), providers[id]?.mode, 'image');
+  const ids = (repliers().filter(sees).length ? repliers() : present()).filter(sees);
+  const say = (t) => { (round.notes ||= []).push(t); saveChats(); renderChat(); };
+  if (!j.preview) return say('⭐ Not graded: Meshy sent no picture of it.');
+  if (!ids.length) return say('⭐ Not graded: none of your connected AIs can look at pictures.');
+  const pics = [];
+  for (const name of [j.preview, ...j.files.map((f) => f.name).filter((n) => /^reference\./.test(n))]) {
+    const blob = await (await fetch(makeFile(j, name))).blob();
+    pics.push({ name: name === j.preview ? 'result.jpg' : 'what-the-user-wanted.jpg', type: 'image/jpeg', data: await shrinkImage(blob, 1200), thumb: '' });
+  }
+  const f = j.facts, facts = [f.triangles ? `${f.triangles} triangles` : '', j.heightMm ? `will be printed ${j.heightMm} mm tall` : '', f.printability ? `Meshy's printability check: ${f.printability}` : '', `files: ${j.files.map((x) => x.name).join(', ')}`].filter(Boolean).join('; ');
+  const message = `(omniAI: grade the 3D model that was just made for the user. The picture "result.jpg" shows it from one side${pics.length > 1 ? '; "what-the-user-wanted.jpg" is the picture it was made from' : ''}.\nThe user asked for: "${j.prompt || 'a model of the picture'}". It is for ${MAKE_USES[j.use]}.\nMeasured: ${facts}.\nBe an honest, strict judge: 5 is usable with work, 8 is good, 10 is as good as a professional would make. Judge only what you can see or what was measured; say what you can't tell from one picture. If you can't open the picture, say so and give no score.\nAnswer in exactly this form:\n**Score:** N/10\n**Good:** what works\n**Problems:** what doesn't, most important first, including anything that matters for ${MAKE_USES[j.use]}\n**Better prompt:** one complete description (under 700 characters) that would give a better model. Describe one object: shape, pose, style, materials.)`;
+  await runTurn(async () => {
+    const g = await playRound(message, ordered(ids), 'grade', { files: pics, workdir: '', gradeOf: round.make.id });
+    g.thumbs = []; const r = omni.readGrades(g.replies), scored = r.list.filter((x) => x.score !== null);
+    if (scored.length) (g.notes ||= []).push(`⭐ ${scored.length > 1 ? `Average ${r.average}/10` : `${r.average}/10`} · ${scored.map((x) => `${label(x.id)} ${x.score}`).join(' · ')}`);
+    saveChats(); renderChat(); $('log').scrollTop = $('log').scrollHeight;
+  });
+}
+function gradeTools(r, round) {
+  const made = current().history.find((h) => h.make?.id === round.gradeOf), better = omni.readGrades(round.replies).list.filter((g) => g.better);
+  if (!made || !better.length) return;
+  const t = document.createElement('div'); t.className = 'roundtools';
+  for (const g of better) { const b = document.createElement('button'); b.type = 'button'; b.textContent = `🔁 Make it again with ${label(g.id)}’s description`; b.title = g.better; b.onclick = () => remake(made, g.better); t.appendChild(b); }
+  r.appendChild(t);
+}
 
 // ---------- 📁 Projects mode: tasks with Plan → Implement → Review → Ship ----------
 let taskState = null;
