@@ -101,31 +101,41 @@ function stopAll() { for (const id of turns.keys()) turns.get(id).stopped = true
 let listFile = '';
 const entries = (file) => readJson(file, [], { ok: Array.isArray });
 function note(change) { if (!listFile) return; try { writeJson(listFile, change(entries(listFile))); } catch {} }
+// Windows: every process as pid -> { parent, at }. It remembers the parent's number even after the parent ended.
+async function windowsProcesses() {
+  const r = await runSafe('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Where-Object { $_.CreationDate } | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds())" }'], { timeoutMs: 60000 });
+  return new Map(r.out.split(/\r?\n/).map((l) => l.trim().split(' ').map(Number)).filter((x) => x.length === 3 && x.every(Number.isFinite)).map(([pid, parent, at]) => [pid, { parent, at }]));
+}
 // When a process started (ms), or 0 when it is gone or can't be read.
-async function startedAt(pid) {
+async function startedAt(pid, procs = null) {
   if (!Number.isInteger(pid) || pid < 2) return 0;
-  if (IS_WIN) {
-    const r = await runSafe('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { ([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() }`], { timeoutMs: 20000 }).catch(() => null);
-    return Number(r?.out.trim()) || 0;
-  }
+  if (IS_WIN) return (procs || await windowsProcesses().catch(() => new Map())).get(pid)?.at || 0;
   const r = await runSafe('ps', ['-o', 'etime=', '-p', String(pid)], { timeoutMs: 5000 }).catch(() => null);
   const m = r?.out.trim().match(/^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/); // [[days-]hours:]minutes:seconds
   return m ? Date.now() - (((Number(m[1] || 0) * 24 + Number(m[2] || 0)) * 60 + Number(m[3])) * 60 + Number(m[4])) * 1000 : 0;
 }
 const sameStart = (a, b) => a > 0 && Math.abs(a - b) < 5000;
+// Windows ends our direct child together with omniAI, but not what that child started (npm apps: cmd.exe -> node.exe,
+// the real AI). Those still name the ended program as their parent. They must have started while omniAI was alive
+// (lastSeen), so the children of a later program that got the same number are never taken for ours.
+function orphansOf(e, procs, lastSeen) {
+  return [...procs].filter(([, p]) => p.parent === e.pid && p.at >= e.at - 5000 && p.at <= lastSeen + BEAT + 5000).map(([pid]) => pid);
+}
+const BEAT = 10000; // while an AI works, the list's file time is renewed this often: "omniAI was alive then"
 // Ends what an omniAI that is gone left running. Returns how many. From then on this omniAI keeps the list in `file`.
 async function endLeftovers(file) {
-  let ended = 0; const keep = [];
-  for (const e of entries(file)) {
-    if (!e || !Number.isInteger(e.pid) || !Number.isInteger(e.owner)) continue;
-    if (e.owner === process.pid && sameStart(e.ownerAt, MY_START)) { keep.push(e); continue; }
-    if (sameStart(await startedAt(e.owner), e.ownerAt)) { keep.push(e); continue; } // another omniAI is still using it
-    if (!sameStart(await startedAt(e.pid), e.at)) continue;
-    killTree({ pid: e.pid, exitCode: null, signalCode: null, kill: (s) => process.kill(e.pid, s) }); ended++;
+  let ended = 0; const keep = [], list = entries(file).filter((e) => e && Number.isInteger(e.pid) && Number.isInteger(e.owner) && Number.isFinite(e.at));
+  const lastSeen = list.length ? fs.statSync(file).mtimeMs : 0, procs = IS_WIN && list.length ? await windowsProcesses() : null;
+  const end = (pid) => { killTree({ pid, exitCode: null, signalCode: null, kill: (s) => process.kill(pid, s) }); ended++; };
+  for (const e of list) {
+    if (sameStart(await startedAt(e.owner, procs), e.ownerAt)) { keep.push(e); continue; } // its omniAI is still using it
+    if (sameStart(await startedAt(e.pid, procs), e.at)) end(e.pid);
+    else if (procs) for (const pid of orphansOf(e, procs, lastSeen)) end(pid);
   }
   // Give them a moment to end, so nothing writes while the unsaved work is saved.
   if (ended && !IS_WIN) await new Promise((r) => setTimeout(r, 3200));
   listFile = file; note(() => [...keep, ...[...running].filter((c) => c.omniTurn).map(entryOf)]);
+  setInterval(() => { if ([...running].some((c) => c.omniTurn)) try { fs.utimesSync(listFile, new Date(), new Date()); } catch {} }, BEAT).unref();
   return ended;
 }
 const MY_START = Math.round(Date.now() - process.uptime() * 1000);
@@ -197,4 +207,4 @@ function shellPlan(line, env = process.env, win = IS_WIN) {
 }
 function runShell(line, opts = {}) { return runSafe('shell', [], { ...opts, raw: shellPlan(String(line), opts.env) }); }
 
-module.exports = { endLeftovers, startedAt, NO_TOKEN, runShell, shellPlan, scrubEnv, resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };
+module.exports = { orphansOf, endLeftovers, startedAt, NO_TOKEN, runShell, shellPlan, scrubEnv, resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };

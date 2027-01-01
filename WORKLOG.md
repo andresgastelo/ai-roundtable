@@ -407,5 +407,6 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Both were open items from the v0.8.28 review.
 - Hooks: -c core.hooksPath=/dev/null and core.fsmonitor=false on every git call. Side effect, on purpose: a person's own hooks don't run from omniAI either. LFS uploads are done explicitly, tested with real git-lfs.
 - Leftovers: running.json keeps pid + start time + the owning omniAI. Checked live: kill -9 during a turn, the AI and its child lived on, and the restart ended both.
+- The first v0.8.34 build failed on Windows, rightly: there the direct child ends with omniAI, but an npm app's real program (node.exe under cmd.exe) lives on, and the first version missed it. Fixed by looking for children of the ended program. Nothing was published from the failed build.
 - Not closed: other settings in .git/config that can start programs (credential helper, sshCommand, filters). An AI without a sandbox runs as the user anyway, so this can only be reduced, not removed.
-- Tests: gitsafe (3, new), process (+1), projects (+1). All 209 pass. gitsafe, process and selfcheck also run on Windows in CI.
+- Tests: gitsafe (3, new), process (+2), projects (+1). All 210 pass. gitsafe, process and selfcheck also run on Windows in CI.

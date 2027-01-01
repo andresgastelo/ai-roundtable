@@ -68,11 +68,13 @@ test('after a crash: what the dead omniAI left running is ended; programs that o
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-crash-')), file = path.join(dir, 'running.json'), pidFile = path.join(dir, 'pid');
   const read = () => JSON.parse(fs.readFileSync(file, 'utf8')), until = async (f) => { for (let i = 0; i < 300; i++) { try { if (f()) return true; } catch {} await new Promise((r) => setTimeout(r, 50)); } return false; };
   const ai = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`;
-  const app = spawn(process.execPath, ['-e', `const p = require(${JSON.stringify(path.join(__dirname, '..', 'worker', 'process.js'))}); p.endLeftovers(${JSON.stringify(file)}).then(() => p.runSafe(process.execPath, ['-e', ${JSON.stringify(ai)}], { turnId: 'turn-crash1' }))`], { stdio: 'ignore' });
+  // On Windows the way npm's apps start: a .cmd file that starts node. The .cmd ends with omniAI, node does not.
+  const win = process.platform === 'win32', js = path.join(dir, 'ai.js'), bat = path.join(dir, 'ai.cmd'); fs.writeFileSync(js, ai); fs.writeFileSync(bat, `@"${process.execPath}" "${js}" %*\r\n`);
+  const app = spawn(process.execPath, ['-e', `const p = require(${JSON.stringify(path.join(__dirname, '..', 'worker', 'process.js'))}); p.endLeftovers(${JSON.stringify(file)}).then(() => p.runSafe(${JSON.stringify(win ? bat : process.execPath)}, [${JSON.stringify(js)}], { turnId: 'turn-crash1' }))`], { stdio: 'ignore' });
   const bystander = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   try {
     assert.ok(await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8') && read().length === 1)); const pid = Number(fs.readFileSync(pidFile, 'utf8'));
-    assert.strictEqual(read()[0].pid, pid); assert.ok(Math.abs(await startedAt(pid) - read()[0].at) < 5000, 'the start time can be read back');
+    if (!win) assert.strictEqual(read()[0].pid, pid); assert.ok(Math.abs(await startedAt(read()[0].pid) - read()[0].at) < 5000, 'the start time can be read back');
     const other = path.join(dir, 'copy.json'); fs.copyFileSync(file, other);
     assert.strictEqual(await endLeftovers(other), 0, 'its omniAI still runs'); assert.ok(alive(pid));
     app.kill('SIGKILL'); await new Promise((r) => app.once('exit', r)); await new Promise((r) => setTimeout(r, 300)); assert.ok(alive(pid), 'the AI outlives the crash');
@@ -80,4 +82,10 @@ test('after a crash: what the dead omniAI left running is ended; programs that o
     assert.strictEqual(await endLeftovers(file), 1); assert.ok(await until(() => !alive(pid)), 'ended'); assert.ok(alive(bystander.pid), 'not ours: left alone'); assert.deepStrictEqual(read(), []);
     await runSafe(process.execPath, ['-e', '0'], { turnId: 'turn-crash2' }); assert.deepStrictEqual(read(), [], 'crossed off when it ends by itself');
   } finally { bystander.kill(); app.kill(); }
+});
+
+test('Windows leftovers: only what the ended program started while omniAI was alive', () => {
+  const { orphansOf } = require('../worker/process.js'), e = { pid: 50, at: 100000 };
+  const procs = new Map([[51, { parent: 50, at: 100300 }], [52, { parent: 50, at: 400000 }], [53, { parent: 50, at: 20000 }], [54, { parent: 9, at: 100300 }], [55, { parent: 50, at: 205000 }]]);
+  assert.deepStrictEqual(orphansOf(e, procs, 200000), [51, 55], 'not 52: started long after the crash (the number was used again); not 53: older; not 54: another parent');
 });
