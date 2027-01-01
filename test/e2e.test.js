@@ -233,6 +233,20 @@ test('✍ Prompt: saved for the chat, put before every typed message; the chat s
   assert.strictEqual(calls.find((x) => x.provider === 'claude').message, '@claude and now?');
 });
 
+test('📝 Make a brief: one AI turns the discussion into an implementation brief you can pin', { skip }, async () => {
+  await page.click('#ppBtn'); await page.fill('#ppText', ''); await page.click('#ppSave');
+  await say('@claude @chatgpt how should we build the login?');
+  calls.length = 0;
+  await page.locator('.roundtools button', { hasText: '📝 Make a brief' }).last().click();
+  await page.waitForTimeout(100); await idle();
+  assert.strictEqual(calls.length, 1, 'one AI writes the brief');
+  assert.match(calls[0].message, /^\(Implementation brief, requested by the user:.*\*\*Goal\*\*.*\*\*Still open\*\*.*\*\*Done when\*\*/s);
+  assert.match(await page.locator('#log').innerText(), /📝 Implementation brief from the discussion/);
+  await page.locator('.roundtools button', { hasText: '📌 Pin as the chat brief' }).click();
+  assert.match(await page.locator('#briefBtn').innerText(), /Brief ✓/);
+  assert.ok((await page.evaluate(() => current().brief)).length > 0);
+});
+
 test('more accounts: add "Claude (Brother)", it joins the team and answers @brother', { skip }, async () => {
   await page.click('#connect');
   await page.waitForSelector('#acctAdd');

@@ -138,6 +138,7 @@ async function publish(taskId, { allowSecrets = false, body = '' } = {}) {
   if (!pr && repo && !resolveCommand('gh')) result.compareUrl = `https://github.com/${repo}/compare/${encodeURIComponent(t.base)}...${encodeURIComponent(t.branch)}?expand=1`;
   if (pr) result.pr = pr;
   proj.update(taskId, (x) => { x.pr = pr || x.pr; x.pushed = { sha: t.approval.sha, at: Date.now() }; x.lastPublishError = result.prError || ''; });
+  proj.recordOutcome({ type: 'push', taskId, projectId: t.projectId, by: t.implementer, sha: t.approval.sha, replayOf: t.replayOf || '' });
   return result;
 }
 

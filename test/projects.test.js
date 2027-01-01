@@ -315,6 +315,50 @@ test('🔁 Handoff: a new implementer is told what the last one left; ⟳ Update
   assert.deepStrictEqual(files, ['half.txt', 'rest.txt']);
 });
 
+test('📊 Outcomes, 🔁 replay from the same start, 🔒 local-only tasks and ⏱ budget settings', { skip }, async () => {
+  const o = await ok('/api/projects/outcomes', { projectId: p1.id });
+  const codex = o.ais.find((a) => a.id === 'chatgpt');
+  assert.ok(codex.turns >= 5 && codex.tested >= 3, JSON.stringify(codex));
+  assert.ok(codex.fixRounds >= 1, 'the fix-round test is counted');
+  assert.ok(o.ais.find((a) => a.id === 'claude').reviews >= 1);
+  assert.ok(o.ais.some((a) => a.pushed >= 1), 'the push earlier counts for its implementer');
+  assert.ok(Array.isArray(o.hints));
+  // The tips, from sample outcomes: best first-time pass rate, who needs fix rounds, who is fastest.
+  const P = require('../worker/projects.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-out-'));
+  P.init({ dataDir: () => dir, projectsDir: () => dir, log: () => {} });
+  for (let i = 0; i < 4; i++) {
+    P.recordOutcome({ type: 'implement', projectId: 'p', by: 'chatgpt:codex', ms: 20000, tests: true, fixRounds: 0 });
+    P.recordOutcome({ type: 'implement', projectId: 'p', by: 'ollama', ms: 90000, tests: i > 1, fixRounds: i ? 1 : 2 });
+  }
+  P.recordOutcome({ type: 'review', projectId: 'p', by: 'gemini', ready: true });
+  P.recordOutcome({ type: 'implement', projectId: 'other', by: 'claude', ms: 1, tests: true, fixRounds: 0 });
+  const st = P.outcomeStats({ projectId: 'p' });
+  assert.deepStrictEqual(st.ais.map((a) => [a.id, a.turns, a.firstTryRate, a.fixRounds]), [['chatgpt:codex', 4, 100, 0], ['ollama', 4, 0, 5], ['gemini', 0, null, 0]]);
+  assert.deepStrictEqual(st.hints.map((h) => [h.kind, h.id]), [['best', 'chatgpt:codex'], ['fix', 'ollama'], ['fast', 'chatgpt:codex']]);
+  // Replay: a new task from exactly the same starting commit (even though main moved on since).
+  const orig = (await (await fetch(`${base}/api/task?id=${task.id}`)).json()).task;
+  const rp = await ok('/api/task/create', { projectId: p1.id, title: 'Replay', baseSha: orig.baseSha, replayOf: orig.id });
+  assert.strictEqual(rp.baseSha, orig.baseSha); assert.strictEqual(rp.replayOf, orig.id);
+  assert.notStrictEqual(rp.baseSha, g(bare, 'rev-parse', 'main'));
+  assert.strictEqual(g(rp.worktree, 'rev-parse', 'HEAD'), orig.baseSha);
+  assert.strictEqual((await post('/api/task/create', { projectId: p1.id, title: 'Bad', baseSha: 'f'.repeat(40) })).status, 400);
+  // Local only: online AIs cannot implement, review or even see the code.
+  await ok('/api/task/set', { id: rp.id, implementer: 'chatgpt', reviewers: ['claude', 'ollama'] });
+  const priv = await ok('/api/task/set', { id: rp.id, private: true });
+  assert.deepStrictEqual([priv.task.private, priv.task.implementer, priv.task.reviewers], [true, '', ['ollama']]);
+  const refused = await post('/api/task/set', { id: rp.id, implementer: 'claude' });
+  assert.strictEqual(refused.status, 400); assert.match(refused.body.error, /local only/);
+  await ok('/api/task/set', { id: rp.id, phase: 'plan' });
+  const seen = await post('/api/task/turn', { taskId: rp.id, provider: 'gemini', message: 'what do you think?' });
+  assert.strictEqual(seen.status, 400); assert.match(seen.body.error, /local only.*not Gemini/);
+  await ok('/api/task/set', { id: rp.id, implementer: 'ollama' });
+  await ok('/api/task/set', { id: rp.id, private: false });
+  // Time budget: 0–240 minutes.
+  assert.strictEqual((await ok('/api/task/set', { id: rp.id, budgetMin: 20 })).task.budgetMin, 20);
+  assert.strictEqual((await post('/api/task/set', { id: rp.id, budgetMin: 999 })).status, 400);
+});
+
 test('Durable runs: after omniAI restarts, unsaved work in a task becomes a checkpoint and the task says so', { skip }, async () => {
   const t8 = await ok('/api/task/create', { projectId: p1.id, title: 'Crash' });
   fs.writeFileSync(path.join(t8.worktree, 'unsaved.txt'), 'half-written\n');

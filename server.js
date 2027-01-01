@@ -1800,6 +1800,12 @@ function taskContext(t, st) {
     `Only the user can push or open pull requests (with omniAI's Push / Open PR button). Never run git push, gh, or change git history yourself.` +
     `\n\n${proj.memoryContext(t)}`;
 }
+// A review's verdict, read from its words: "ready to ship" / "LGTM" / "approve", unless it says "not ready" etc.
+function reviewSaysReady(text) {
+  const s = String(text || '').toLowerCase();
+  if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon'?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
+  return /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapprove(d)?\b|\bship it\b/.test(s);
+}
 // Turns the person stopped: loops (like fix rounds) check this and stop starting new AI calls.
 const stoppedTurns = new Set();
 const turnStopped = (id) => !!id && stoppedTurns.has(id);
@@ -1807,7 +1813,9 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   const t = proj.getTask(taskId);
   const who = participant(provider);
   if (!who) throw new BadRequest('unknown provider');
+  if (t.private && !proj.isLocalAi(provider)) throw new BadRequest(`🔒 This task is local only: its code may only go to an AI on this computer (Ollama), not ${labelOf(provider)}.`);
   const perm = proj.permissionFor(t, provider);
+  const started = Date.now();
   if (t.phase === 'implement' && perm !== 'write') throw new BadRequest(`Only the implementer (${labelOf(t.implementer)}) works during Implement. Others can discuss in Plan or review in Review.`);
   const st = await proj.status(taskId);
   const c = caps(who.base, model);
@@ -1844,11 +1852,13 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
     if (t.testCmd) {
       const parts = [text];
       const max = proj.repairRoundsOf(t);
+      const budgetMs = (t.budgetMin || 0) * 60000;
       let convo = messages;
       for (let round = 0; ; round++) {
         const tt = (await proj.runTests(taskId, { turnId })).tests;
         out.tests = tt;
         if (tt.passed) { parts.push(`✓ omniAI ran the tests (\`${tt.cmd}\`) on this work: passed${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}.`); break; }
+        if (budgetMs && Date.now() - started > budgetMs && round < max) { parts.push(`⏱ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code}). The task's time budget (${t.budgetMin} min) is used up, so no more fix rounds this turn.`); out.fixRounds = round; break; }
         if (round >= max || turnStopped(turnId)) { parts.push(`✗ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code})${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}. ${max ? '' : 'Fix rounds are off for this task. '}See ▶ the test log; the task stays in Implement until you decide.`); break; }
         parts.push(`🔁 Tests failed (exit ${tt.code}): omniAI sent the output back to ${who.label} (fix round ${round + 1} of ${max}).`);
         convo = convo.concat({ role: 'assistant', content: text }, { role: 'user', content: `omniAI ran the task's tests (\`${tt.cmd}\`) on your work and they FAILED (exit code ${tt.code}). End of the output:\n\`\`\`\n${tt.tail}\n\`\`\`\nFix the cause in the code (change a test only if the test itself is wrong). Do not commit or push. End with a short list of changed files.` });
@@ -1858,6 +1868,7 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
         if (cp) out.checkpoint = cp;
         else if (round + 1 >= max) { /* nothing changed: the next test run will report the same result */ }
       }
+      out.fixRounds = out.fixRounds ?? Math.max(0, parts.filter((x) => x.startsWith('**Fix round')).length);
       out.text = parts.join('\n\n');
     }
   } else if (perm === 'write') {
@@ -1866,6 +1877,9 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
     proj.addReview(taskId, provider, t.candidateSha, text);
   }
   noteUsage(provider, { reply: text });
+  // 📊 Outcomes: kept on this computer, for the Outcomes table and its hints.
+  if (perm === 'write') proj.recordOutcome({ type: 'implement', taskId, projectId: t.projectId, by: provider, ms: Date.now() - started, tests: out.tests ? !!out.tests.passed : null, fixRounds: out.fixRounds || 0, replayOf: t.replayOf || '' });
+  else if (perm === 'read') proj.recordOutcome({ type: 'review', taskId, projectId: t.projectId, by: provider, ready: reviewSaysReady(text) });
   // Facts the AI proposed for the project memory wait for the user to confirm them.
   const mem = proj.proposeMemory(t, provider, out.text);
   if (mem.length) { out.memory = mem; out.text += `\n\n🧠 Proposed for the project memory (you confirm it in 🧠 Memory): ${mem.join(' · ')}`; }
@@ -2175,10 +2189,13 @@ const server = http
               if ('reviewers' in b) proj.setReviewers(b.id, b.reviewers.filter((r) => participant(r)));
               if ('testCmd' in b) proj.setTestCmd(b.id, b.testCmd);
               if ('repairRounds' in b) proj.setRepairRounds(b.id, b.repairRounds);
+              if ('budgetMin' in b) proj.setBudget(b.id, b.budgetMin);
+              if ('private' in b) proj.setPrivate(b.id, b.private === true);
               if ('phase' in b) await proj.setPhase(b.id, b.phase, authorOf(proj.getTask(b.id).implementer));
               return send(res, 200, await proj.status(b.id));
             }
             case '/api/task/sync': { const r = await proj.syncFromBase(b.id); return send(res, 200, { ...(await proj.status(b.id)), synced: r.changed, latest: r.latest }); }
+            case '/api/projects/outcomes': return send(res, 200, proj.outcomeStats({ projectId: b.projectId || '' }));
             case '/api/project/memory': { const p = proj.getProject(b.projectId); return send(res, 200, { facts: proj.autoFacts(p.path), memory: proj.memoryList(p.id) }); }
             case '/api/project/memory/add': proj.addMemory(b.projectId, b.text, { by: 'you' }); return send(res, 200, { memory: proj.memoryList(b.projectId) });
             case '/api/project/memory/set': proj.setMemory(b.projectId, b.id, { verified: b.verified, text: b.text, remove: b.remove === true }); return send(res, 200, { memory: proj.memoryList(b.projectId) });

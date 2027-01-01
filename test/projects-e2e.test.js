@@ -281,3 +281,31 @@ test('🧠 Memory dialog: omniAI facts, add a fact, stop using it, remove it', {
   await page.waitForFunction(() => !/50 MB/.test(document.querySelector('#memList').textContent));
   await page.click('#memClose');
 });
+
+test('🔁 Replay with another AI from the same start, then 📊 Outcomes shows both builders', { skip }, async () => {
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  const orig = await page.evaluate(() => taskState.task);
+  await page.click('#tbReplay');
+  await page.waitForSelector('#replayDlg[open]');
+  assert.notStrictEqual(await page.inputValue('#replayWho'), orig.implementer, 'another AI is picked by default');
+  await page.selectOption('#replayWho', 'claude');
+  await page.fill('#replayMsg', 'Same job EDIT:replay.txt:by claude');
+  await page.click('#replayGo');
+  await page.waitForFunction(() => /replay: Claude/.test(taskState?.task?.title || ''), null, { timeout: 30000 });
+  await page.waitForFunction(() => /🔁 Replay of/.test(document.querySelector('#log').textContent), null, { timeout: 30000 });
+  const rt = await page.evaluate(() => taskState.task);
+  assert.strictEqual(rt.baseSha, orig.baseSha, 'same starting commit');
+  assert.strictEqual(rt.replayOf, orig.id);
+  assert.strictEqual(rt.implementer, 'claude');
+  assert.ok(fs.existsSync(path.join(rt.worktree, 'replay.txt')));
+  assert.ok(!fs.existsSync(path.join(orig.worktree, 'replay.txt')), 'the original task is untouched');
+  // 📊 Outcomes for the project.
+  await page.click('#projectsBtn');
+  await page.waitForSelector('.projlist .proj');
+  await page.locator('.projlist .proj', { hasText: 'my-project' }).locator('button.outc').click();
+  await page.waitForSelector('#outDlg[open]');
+  const table = await page.locator('#outTable').innerText();
+  assert.match(table, /Builder turns/);
+  for (const who of ['Codex', 'Antigravity', 'Claude', 'Ollama']) assert.match(table, new RegExp(who));
+  await page.click('#outClose');
+});

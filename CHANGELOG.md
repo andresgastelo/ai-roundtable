@@ -2,6 +2,14 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.25 — 2027-01-01
+**Smarter team: briefs from discussions, outcomes, replays, time budgets and local-only tasks.**
+- **📝 Make a brief** (under any answer with 2+ AIs): one AI turns the discussion into an implementation brief with these headings: Goal, Agreed (and who proposed it), Still open (who thinks what, plus a recommendation), Tasks, Done when, Risks. It uses only what was said. Then 📌 pin it as the chat brief, or ✍ put it in the message box.
+- **📊 Outcomes** (📁 Projects, per project): how each AI's work turned out on this project. It shows builder turns, tests passed first time, fix rounds, average time, reviews (and how many said ready) and pushes, plus tips such as who passes tests first time most often or who needs fix rounds. It is counted on your computer only.
+- **🔁 Replay** (task bar): run the same task again from exactly the same starting commit with another AI and the same first request. Both keep their own branch, so you can compare them.
+- **⏱ Time budget** (task bar): the most time one builder turn may take, fix rounds included. When it runs out, omniAI stops starting new fix rounds.
+- **🔒 Local only** (task bar): that task's code only goes to AIs on your computer (Ollama), never to an online service. Online AIs can't be its implementer or reviewers, or even join its discussion.
+
 ## 0.8.24 — 2027-01-01
 **The team remembers, hands over cleanly, stays up to date and survives a crash.**
 - **🧠 Project memory** (task bar): facts every AI gets with each task in the project, so you stop repeating yourself. Only verified facts are used:

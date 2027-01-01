@@ -162,7 +162,7 @@ function listTasks(projectId) { return load().tasks.filter((t) => !projectId || 
 const worktreeOf = (p, id) => path.join(cfg.dataDir(), 'worktrees', p.id, id);
 
 // Fetch the base branch, then make a new branch + worktree for the task from it.
-async function createTask(projectId, { title, base } = {}) {
+async function createTask(projectId, { title, base, baseSha: fromSha, replayOf } = {}) {
   const p = getProject(projectId);
   title = String(title || '').trim().slice(0, 120);
   if (!title) throw new TaskError('Give the task a short title.');
@@ -174,14 +174,17 @@ async function createTask(projectId, { title, base } = {}) {
     if (f.code === 0) ref = `origin/${base}`;
     else if ((await git(p.path, ['rev-parse', '--verify', '--quiet', base])).code !== 0) throw new TaskError(`Could not get the base branch "${base}" from GitHub: ${(f.err || f.out).trim().split('\n').pop()}`);
   }
-  const baseSha = await gitOk(p.path, ['rev-parse', `${ref}^{commit}`]);
+  // 🔁 Replay: start from exactly the commit another task started from, so two AIs can be compared fairly.
+  if (fromSha && (!/^[0-9a-f]{40}$/.test(String(fromSha)) || (await git(p.path, ['cat-file', '-e', `${fromSha}^{commit}`])).code !== 0)) throw new TaskError('That starting commit is not in this project.');
+  const baseSha = fromSha || await gitOk(p.path, ['rev-parse', `${ref}^{commit}`]);
   const id = newId('t');
   const branch = `omniai/${slug(title)}-${id.slice(2, 6)}`;
   const worktree = worktreeOf(p, id);
   fs.mkdirSync(path.dirname(worktree), { recursive: true });
   await gitOk(p.path, ['worktree', 'add', '-b', branch, worktree, baseSha]);
   const t = { id, projectId: p.id, title, base, baseSha, branch, worktree, phase: 'plan', implementer: '', reviewers: [],
-    checkpoints: [], candidateSha: '', reviews: [], approval: null, tests: null, testCmd: detectTestCmd(worktree), pendingPatch: null, pr: null, created: Date.now() };
+    checkpoints: [], candidateSha: '', reviews: [], approval: null, tests: null, testCmd: detectTestCmd(worktree), pendingPatch: null, pr: null, created: Date.now(),
+    ...(replayOf ? { replayOf: String(replayOf) } : {}) };
   load().tasks.push(t); save();
   cfg.log('task-created', id, p.id);
   return pub(t);
@@ -204,6 +207,7 @@ function invalidate(t, why) {
   t.approval = null;
 }
 function setImplementer(id, pid) {
+  if (pid && getTask(id).private && !isLocalAi(pid)) throw new TaskError('🔒 This task is local only: its code may only go to an AI on this computer (Ollama). Turn off "Local only" first.');
   return update(id, (t) => {
     if (t.implementer && t.implementer !== pid) {
       invalidate(t, 'implementer changed');
@@ -214,7 +218,7 @@ function setImplementer(id, pid) {
     t.reviewers = t.reviewers.filter((r) => r !== t.implementer);
   });
 }
-function setReviewers(id, list) { return update(id, (t) => { t.reviewers = (Array.isArray(list) ? list : []).map(String).filter((r) => r && r !== t.implementer).slice(0, 8); }); }
+function setReviewers(id, list) { return update(id, (t) => { t.reviewers = (Array.isArray(list) ? list : []).map(String).filter((r) => r && r !== t.implementer && (!t.private || isLocalAi(r))).slice(0, 8); }); }
 function setTestCmd(id, cmd) {
   cmd = String(cmd || '').trim();
   if (cmd.length > 300 || /[\r\n]/.test(cmd)) throw new TaskError('Test command must be one line.');
@@ -344,6 +348,56 @@ async function recoverAfterRestart() {
     } catch (e) { cfg.log('recover-failed', t.id, e.message); }
   }
   return out;
+}
+
+// ---------- 📊 Outcomes (kept on this computer only) ----------
+// One line per event: an implementer turn (tests, fix rounds, time), a review (ready or not), a push.
+function outcomesFile() { return path.join(cfg.dataDir(), 'outcomes.jsonl'); }
+function recordOutcome(ev) {
+  try { fs.mkdirSync(cfg.dataDir(), { recursive: true }); fs.appendFileSync(outcomesFile(), JSON.stringify({ at: Date.now(), ...ev }) + '\n'); } catch (e) { cfg.log('outcome-failed', e.message); }
+}
+function readOutcomes() {
+  try { return fs.readFileSync(outcomesFile(), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; }
+}
+// Per AI: how its work turned out, plus plain-English hints drawn from the numbers ("rules").
+function outcomeStats({ projectId = '' } = {}) {
+  const evs = readOutcomes().filter((e) => !projectId || e.projectId === projectId);
+  const by = {};
+  const row = (id) => (by[id] ||= { id, turns: 0, tested: 0, firstTry: 0, passed: 0, fixRounds: 0, ms: 0, reviews: 0, ready: 0, pushed: 0 });
+  for (const e of evs) {
+    if (e.type === 'implement') {
+      const r = row(e.by); r.turns++; r.ms += e.ms || 0;
+      if (e.tests !== null && e.tests !== undefined) { r.tested++; r.fixRounds += e.fixRounds || 0; if (e.tests && !e.fixRounds) r.firstTry++; if (e.tests) r.passed++; }
+    } else if (e.type === 'review') { const r = row(e.by); r.reviews++; if (e.ready) r.ready++; }
+    else if (e.type === 'push' && e.by) row(e.by).pushed++;
+  }
+  const list = Object.values(by).map((r) => ({ ...r, firstTryRate: r.tested ? Math.round((100 * r.firstTry) / r.tested) : null, avgSeconds: r.turns ? Math.round(r.ms / r.turns / 1000) : null }));
+  const hints = [];
+  const rated = list.filter((r) => r.tested >= 3).sort((a, b) => b.firstTryRate - a.firstTryRate);
+  if (rated.length >= 2 && rated[0].firstTryRate > rated.at(-1).firstTryRate) hints.push({ kind: 'best', id: rated[0].id, text: `passes the tests first time most often (${rated[0].firstTryRate}% of ${rated[0].tested} tested turns).` });
+  for (const r of rated) if (r.firstTryRate < 50) hints.push({ kind: 'fix', id: r.id, text: `often fails the tests at first (${r.firstTryRate}% first time): keep Fix rounds at 2 or more for it, or give it smaller tasks.` });
+  const fast = list.filter((r) => r.turns >= 3).sort((a, b) => a.avgSeconds - b.avgSeconds);
+  if (fast.length >= 2) hints.push({ kind: 'fast', id: fast[0].id, text: `is the fastest implementer here (about ${fast[0].avgSeconds} s a turn).` });
+  return { ais: list, hints, events: evs.length };
+}
+
+// ⏱ Time budget per implementer turn (minutes, fix rounds included; 0 = no limit) and 🔒 local-only tasks.
+function setBudget(id, minutes) {
+  const n = Number(minutes);
+  if (!Number.isFinite(n) || n < 0 || n > 240) throw new TaskError('Time budget must be 0 to 240 minutes.');
+  return update(id, (t) => { t.budgetMin = Math.round(n); });
+}
+// Private task: its code may only go to AIs that run on this computer (Ollama), never to an online service.
+const LOCAL_AIS = /^ollama(:|$)/;
+function isLocalAi(pid) { return LOCAL_AIS.test(String(pid || '')); }
+function setPrivate(id, on) {
+  return update(id, (t) => {
+    t.private = !!on;
+    if (t.private) {
+      if (t.implementer && !isLocalAi(t.implementer)) { invalidate(t, 'made private'); t.implementer = ''; }
+      t.reviewers = t.reviewers.filter(isLocalAi);
+    }
+  });
 }
 
 // How many times omniAI sends failing test output back to the implementer after its turn (0 = never).
@@ -519,6 +573,7 @@ async function fileContext(id, request, budget = 60000) {
 module.exports = {
   detectTestCmd,
   init, TaskError, PHASES, githubStatus, createGithubProject, listProjects, getProject, addLocalProject, cloneProject, removeProject,
+  recordOutcome, readOutcomes, outcomeStats, setBudget, setPrivate, isLocalAi,
   repairRoundsOf, setRepairRounds, commandPolicy, addMemory, setMemory, memoryList, autoFacts, memoryContext, proposeMemory, handoffNote, clearHandoff, syncFromBase, markRunning, clearRunning, recoverAfterRestart,
   createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,
   checkpoint, restore, squashForReview, addReview, status, diff, runTests, readLog, testSummary,

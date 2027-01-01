@@ -76,6 +76,7 @@
     for (const round of chat.history) {
       if (round.user === specials.DISCUSS) lines.push('---', '', '_The AIs reply to each other_', '');
       else if (specials.COMBINE_PREFIX && round.user.startsWith(specials.COMBINE_PREFIX)) lines.push('---', '', '_Combined answer_', '');
+      else if (round.kind === 'brief') lines.push('---', '', '_Implementation brief_', '');
       else lines.push('---', '', '**You:**', '', round.user, '');
       for (const id of round.order || Object.keys(round.replies)) {
         const text = round.replies[id];

@@ -287,6 +287,7 @@
   .row2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
   @media (max-width: 820px) { aside { display:none; } .steps { grid-template-columns:1fr; } .member .st { display:none; } }
   details.pp { margin-top: 6px; } details.pp summary { cursor: pointer; } details.pp div { white-space: pre-wrap; margin-top: 4px; }
+  .outtable { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 13px; } .outtable th, .outtable td { border-bottom: 1px solid var(--line, #ddd); padding: 4px 6px; text-align: left; }
 </style>
 </head>
 <body>
@@ -537,6 +538,22 @@
   <div class="dlgfoot"><button id="gitClose" class="primary" type="button">Close</button></div>
 </dialog>
 
+<dialog id="outDlg">
+  <h2>📊 Outcomes · <span id="outProj"></span></h2>
+  <p class="sub">How each AI's work turned out in this project, counted on this computer only (nothing is sent anywhere). "First time" means the tests passed right after its turn, with no fix rounds.</p>
+  <div id="outHints" class="help"></div>
+  <table class="outtable" id="outTable"></table>
+  <div class="dlgfoot"><span class="small muted" id="outCount"></span><button id="outClose" type="button">Close</button></div>
+</dialog>
+
+<dialog id="replayDlg">
+  <h2>🔁 Replay this task</h2>
+  <p class="sub">omniAI makes a new task from exactly the same starting commit, gives it to the AI you pick, and sends it the same first request. Both tasks keep their own branch; compare them in 📊 Outcomes and with ▶ Run tests.</p>
+  <div class="field"><label for="replayWho">Build it with</label><select id="replayWho"></select></div>
+  <div class="field"><label for="replayMsg">First request</label><textarea id="replayMsg" maxlength="8000" style="width:100%; min-height:90px"></textarea></div>
+  <div class="dlgfoot"><span class="small muted" id="replayNote"></span><span><button id="replayCancel" type="button">Cancel</button> <button id="replayGo" class="primary" type="button">🔁 Replay</button></span></div>
+</dialog>
+
 <dialog id="memDlg">
   <h2>🧠 Project memory · <span id="memProj"></span></h2>
   <p class="sub">Every AI gets these facts with each task in this project, so you don't repeat yourself. Only facts omniAI checked itself, or that you confirmed, are used. AIs can propose facts (they start a line with "MEMORY:"); confirm the ones that are right.</p>
@@ -642,6 +659,7 @@ let ORDER = BASE_ORDER.slice(); // main AIs, each followed by its extra accounts
 const SHORT = { claude: 'Cl', chatgpt: 'GPT', gemini: 'Ge', antigravity: 'AG', muse: 'Mu', ollama: 'Ol' };
 const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, reply with just the word PASS.)";
 const CONSOLIDATE = "(Final step of the discussion, requested by the user: you speak last, so sum up. Write the single best answer to the user's latest question using everything said above: keep what is right, fix what is wrong, and end with one short line on any remaining disagreement.)";
+const BRIEF_STEP = "(Implementation brief, requested by the user: turn the discussion above into ONE brief the team can build from. Use exactly these headings: **Goal** (one or two sentences). **Agreed** (decisions everyone supports, with who proposed them). **Still open** (each disagreement: who thinks what, and your recommendation). **Tasks** (a numbered list of small tasks, each with a suggested implementer if the discussion named one). **Done when** (checks or tests that prove it works). **Risks**. Use only what was said; if something important was never discussed, list it under Still open instead of inventing it.)";
 const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong, and finish with a short note on any points where the assistants disagreed and which view you think is right.)";
 const ROLES = [
   { v: 'reply', icon: '💬', t: 'Replies', tip: 'Replies to your messages' },
@@ -871,6 +889,7 @@ function header(r, round) {
   if (round.kind === 'discuss' || round.user === DISCUSS) return divider(r, '↻ The AIs reply to each other');
   if (round.kind === 'review') return divider(r, '🔍 Reviewers give feedback');
   if (round.kind === 'combine') return divider(r, '★ Combining the answers');
+  if (round.kind === 'brief') return divider(r, '📝 Implementation brief from the discussion');
   if (round.kind === 'consolidate') return divider(r, '★ The last speaker sums up');
   if (round.team) {
     if (round.team.goal) {
@@ -909,9 +928,26 @@ function header(r, round) {
 function roundTools(r, roundIndex) {
   const round = current().history[roundIndex];
   const answered = Object.values(round.replies).filter(Boolean).length;
+  if (round.kind === 'brief') {
+    const text = Object.values(round.replies).find(Boolean);
+    if (!text) return;
+    const t = document.createElement('div'); t.className = 'roundtools';
+    const pin = document.createElement('button'); pin.type = 'button'; pin.textContent = '📌 Pin as the chat brief';
+    pin.title = 'Every AI then sees this brief on every turn';
+    pin.onclick = () => { current().brief = text.slice(0, 4000); saveChats(); paintBrief(); pin.textContent = '✓ Pinned'; };
+    const use = document.createElement('button'); use.type = 'button'; use.textContent = '✍ Put in the message box';
+    use.onclick = () => { $('input').value = text; autosize(); $('input').focus(); };
+    t.append(pin, use); r.appendChild(t);
+    return;
+  }
   if (round.kind === 'combine' || round.team || answered < 2) return;
   const t = document.createElement('div');
   t.className = 'roundtools';
+  const bb = document.createElement('button');
+  bb.type = 'button'; bb.textContent = '📝 Make a brief';
+  bb.title = 'One AI turns the discussion into an implementation brief: goal, what was agreed, what is still open, tasks, and how to check it works';
+  bb.onclick = () => runTurn(() => makeBrief());
+  t.appendChild(bb);
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = '★ Combine answers';
   b.title = 'One AI merges everyone’s answers into a single final answer';
@@ -965,7 +1001,7 @@ function renderChat() {
     header(r, round);
     for (const id of round.order || Object.keys(round.replies)) {
       const text = round.replies[id];
-      if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], combined: round.kind === 'consolidate' ? 'sum' : round.kind === 'combine', error: round.errors?.[id] });
+      if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], combined: round.kind === 'consolidate' ? 'sum' : round.kind === 'combine' || round.kind === 'brief', error: round.errors?.[id] });
     }
     for (const n of round.notes || []) divider(r, n); // notes (blind reviews, usage limits, pushes…) survive a re-render
     if (i === chat.history.length - 1) roundTools(r, i);
@@ -1198,7 +1234,7 @@ async function playRound(message, ids, kind, extra = {}) {
   const access = extra.access || settings.access || 'edit';
   // Work mode: the AIs edit the same folder, so they always take turns (never two at once).
   // Blind reviews (task Review step): every reviewer works alone at the same time, so nobody copies the first review.
-  const mode = extra.blind ? 'parallel' : kind === 'combine' || wd ? 'roundrobin' : $('mode').value;
+  const mode = extra.blind ? 'parallel' : kind === 'combine' || kind === 'brief' || wd ? 'roundrobin' : $('mode').value;
   const { workdir: _w, access: _a, files = [], ...rest } = extra;
   const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids.slice(), ...(wd ? { workdir: wd, access } : {}), ...rest };
   if (kind === 'user' && settings.userName) round.by = settings.userName;
@@ -1243,7 +1279,7 @@ async function playRound(message, ids, kind, extra = {}) {
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
       if (stopRequested) break;
-      const b = bubble(r, id, null, { combined: kind === 'consolidate' ? 'sum' : kind === 'combine' });
+      const b = bubble(r, id, null, { combined: kind === 'consolidate' ? 'sum' : kind === 'combine' || kind === 'brief' });
       for (;;) {
         await run(id, b);
         if (!round.errors[id] || !interactive || stopRequested) break;
@@ -1277,6 +1313,12 @@ function retryOrContinue(b, id, error, next) {
   });
 }
 
+async function makeBrief() {
+  const pick = settings.combiner && connected().includes(settings.combiner) && roleOf(settings.combiner) !== 'off'
+    ? settings.combiner : (repliers()[0] || present()[0]);
+  if (!pick) return alert('Connect at least one AI first.');
+  await playRound(BRIEF_STEP, [pick], 'brief');
+}
 async function combine() {
   const pick = settings.combiner && connected().includes(settings.combiner) && roleOf(settings.combiner) !== 'off'
     ? settings.combiner : (repliers()[0] || present()[0]);
@@ -1741,6 +1783,9 @@ function paintTaskBar() {
     <div class="row"><div class="phases" id="tbPhases" role="group" aria-label="Phase"></div>
       <label class="small">Implementer <select id="tbImpl"></select></label>
       <label class="small">Tests <input id="tbCmd" style="width:150px" placeholder="e.g. npm test"></label>
+      <label class="small" title="Most time one implementer turn may take, fix rounds included. When it is used up, omniAI stops starting fix rounds.">⏱ <select id="tbBudget"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
+      <label class="small" title="This task's code only goes to AIs on this computer (Ollama), never to an online service."><input type="checkbox" id="tbPrivate"> 🔒 Local only</label>
+      <button type="button" class="ghost small" id="tbReplay" title="Run this task again from the same starting point with another AI, to compare how they do">🔁 Replay</button>
       <label class="small" title="After each implementer turn omniAI runs the tests itself. If they fail, it sends the end of the output back to the implementer to fix, at most this many times.">Fix rounds <select id="tbFix"><option value="0">0 (off)</option><option>1</option><option>2</option><option>3</option><option>5</option></select></label>
       <select id="tbRestore" class="small" title="Go back to a checkpoint"><option value="">⏪ Restore…</option></select>
       <button type="button" class="ghost small" id="tbSave">💾 Checkpoint</button>
@@ -1802,6 +1847,15 @@ function paintTaskBar() {
     divider($('log').lastElementChild || $('log'), '🔁 ' + n);
   };
   $('tbCmd').value = t.testCmd || '';
+  $('tbBudget').value = String(t.budgetMin || 0);
+  $('tbBudget').onchange = () => taskAction('/api/task/set', { budgetMin: Number($('tbBudget').value) });
+  $('tbPrivate').checked = !!t.private;
+  $('tbPrivate').onchange = async () => {
+    const on = $('tbPrivate').checked;
+    if (on && t.implementer && !/^ollama/.test(t.implementer) && !confirm(`🔒 Local only: ${label(t.implementer)} is an online AI, so it stops being the implementer, and only AIs on this computer (Ollama) may see this task's code. Continue?`)) { $('tbPrivate').checked = false; return; }
+    await taskAction('/api/task/set', { private: on });
+  };
+  $('tbReplay').onclick = () => openReplay(t);
   $('tbFix').value = String(Number.isInteger(t.repairRounds) ? t.repairRounds : 2);
   $('tbFix').onchange = () => taskAction('/api/task/set', { repairRounds: Number($('tbFix').value) });
   $('tbCmd').onchange = () => { $('tbCmd').classList.remove('needs'); taskAction('/api/task/set', { testCmd: $('tbCmd').value }); };
@@ -1906,7 +1960,7 @@ async function paintProjects() {
   if (!projects.length) box.innerHTML = '<p class="sub">No projects yet. Add a folder or get one from GitHub above. For a first try, use your private test project <code>andresgastelo/omniai-sandbox</code> (sign in to GitHub first).</p>';
   for (const p of projects) {
     const d = document.createElement('div'); d.className = 'proj';
-    d.innerHTML = `<div class="row" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap"><b></b><span class="small muted"></span><span style="flex:1"></span><input placeholder="New task, e.g. Add a dark mode" style="min-width:220px; flex:1"><button type="button" class="primary small">＋ New task</button><button type="button" class="small par" title="Several AIs build at the same time, each on its own task">⚡ Parallel tasks</button></div><div class="tasks"></div>`;
+    d.innerHTML = `<div class="row" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap"><b></b><span class="small muted"></span><span style="flex:1"></span><input placeholder="New task, e.g. Add a dark mode" style="min-width:220px; flex:1"><button type="button" class="primary small">＋ New task</button><button type="button" class="small par" title="Several AIs build at the same time, each on its own task">⚡ Parallel tasks</button><button type="button" class="small ghost outc" title="How each AI's work turned out in this project: tests passed first time, fix rounds, time, reviews, pushes">📊 Outcomes</button></div><div class="tasks"></div>`;
     d.querySelector('b').textContent = p.name;
     d.querySelector('.muted').textContent = (p.remote || p.path) + ` · base ${p.base}`;
     const input = d.querySelector('input'), add = d.querySelector('button');
@@ -1919,6 +1973,7 @@ async function paintProjects() {
     };
     input.onkeydown = (e) => { if (e.key === 'Enter') add.click(); };
     d.querySelector('button.par').onclick = () => openParallel(p);
+    d.querySelector('button.outc').onclick = () => openOutcomes(p);
     for (const t of tasks.filter((x) => x.projectId === p.id && !x.closed).reverse()) {
       const row = document.createElement('div'); row.className = 'task';
       row.innerHTML = '<span class="pill"></span><span></span><span style="flex:1"></span><button type="button">Open</button><button type="button" class="ghost">Close task</button>';
@@ -2151,6 +2206,58 @@ document.addEventListener('mouseover', (e) => {
 });
 document.addEventListener('mouseout', (e) => { const el = e.target.closest?.('.member[data-id], .card[data-id]'); if (el && !el.contains(e.relatedTarget)) hideUsage(); });
 $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); } });
+// 📊 Outcomes
+async function openOutcomes(p) {
+  $('outProj').textContent = p.name;
+  let r; try { r = await post('/api/projects/outcomes', { projectId: p.id }); } catch (e) { return alert(e.message); }
+  $('outHints').innerHTML = '';
+  for (const h of r.hints) { const d = document.createElement('div'); d.textContent = `💡 ${label(h.id)} ${h.text}`; $('outHints').appendChild(d); }
+  if (!r.hints.length) $('outHints').textContent = r.ais.length ? 'Tips appear after a few tested turns per AI.' : 'Nothing yet: outcomes are counted as the AIs build, get reviewed and you push.';
+  const head = ['AI', 'Builder turns', 'Tests passed first time', 'Fix rounds', 'Avg. time', 'Reviews (said ready)', 'Pushed'];
+  $('outTable').innerHTML = '';
+  const tr = (cells, th) => { const row = document.createElement('tr'); for (const c of cells) { const x = document.createElement(th ? 'th' : 'td'); x.textContent = c; row.appendChild(x); } $('outTable').appendChild(row); };
+  tr(head, true);
+  for (const a of r.ais.sort((x, y) => y.turns - x.turns || y.reviews - x.reviews)) tr([label(a.id), a.turns, a.tested ? `${a.firstTryRate}% (${a.firstTry} of ${a.tested})` : '–', a.tested ? a.fixRounds : '–', a.avgSeconds !== null ? `${a.avgSeconds} s` : '–', a.reviews ? `${a.reviews} (${a.ready})` : '–', a.pushed || '–']);
+  $('outCount').textContent = `${r.events} events`;
+  $('outDlg').showModal();
+}
+$('outClose').onclick = () => $('outDlg').close();
+
+// 🔁 Replay: same start, another AI, same first request.
+let replayFrom = null;
+function openReplay(t) {
+  replayFrom = t;
+  const chat = chats.find((c) => c.taskId === t.id);
+  const first = chat?.history.find((h) => h.user && !h.kind?.match?.(/discuss|review|combine|brief|consolidate/) && h.user !== DISCUSS);
+  $('replayMsg').value = first ? omni.splitPrompt(first.user).typed : t.title;
+  const builders = connected().filter((id) => BUILDERS.includes(baseOf(id)) && ['account', 'local'].includes(providers[id]?.mode) && (!t.private || /^ollama/.test(id)));
+  $('replayWho').innerHTML = '';
+  for (const id of builders) { const o = document.createElement('option'); o.value = id; o.textContent = label(id) + (id === t.implementer ? ' (built the original)' : ''); $('replayWho').appendChild(o); }
+  $('replayWho').value = builders.find((id) => id !== t.implementer) || builders[0] || '';
+  $('replayNote').textContent = builders.length ? '' : 'Connect an AI that can build first.';
+  $('replayDlg').showModal();
+}
+$('replayCancel').onclick = () => $('replayDlg').close();
+$('replayGo').onclick = async () => {
+  const t = replayFrom, pid = $('replayWho').value, msg = $('replayMsg').value.trim();
+  if (!pid || !msg) return;
+  $('replayGo').disabled = true;
+  try {
+    const nt = await post('/api/task/create', { projectId: t.projectId, title: `${t.title} (replay: ${label(pid)})`.slice(0, 120), base: t.base, baseSha: t.baseSha, replayOf: t.id });
+    await post('/api/task/set', { id: nt.id, implementer: pid, testCmd: t.testCmd || '', reviewers: (t.reviewers || []).filter((r) => r !== pid), ...(t.private ? { private: true } : {}) });
+    const st = await post('/api/task/set', { id: nt.id, phase: 'implement' });
+    const chat = taskChat(st.task);
+    chat.title = '🔁 ' + nt.title; saveChats(); renderChats();
+    $('replayDlg').close();
+    openTask(st.task);
+    const message = omni.withPrompt(activePrompt(), msg);
+    const r = await parTurn(st.task, chat, pid, message, [pid]);
+    parRecord(chat, { user: message, kind: 'user', replies: { [pid]: r.text ?? null }, ms: { [pid]: r.ms }, errors: r.error ? { [pid]: r.error } : {}, order: [pid], notes: [`🔁 Replay of "${t.title}" (built by ${label(t.implementer)}), from the same starting commit ${short(t.baseSha)}.`] });
+    if (taskOf() === nt.id) refreshTask();
+  } catch (e) { alert(e.message); }
+  $('replayGo').disabled = false;
+};
+
 // 🧠 Project memory
 let memProject = '';
 async function openMemory(projectId, name) {
