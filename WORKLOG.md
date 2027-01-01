@@ -402,3 +402,10 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Found while testing: (1) video grading could send the same frame twice ('seeked' comes before the frame is drawn): now waits for the frame; (2) the server tests used random ports that fetch refuses (4045) and that overlapped ui-safety and make-ui running at the same time. That may also be the cause of the unexplained one-off failures noted in v0.8.29, but this is not proven.
 - NOT verified: a hands-off run with real AIs (no sign-ins here), so how good the fixes are and how much of a plan one run uses is unknown.
 - Tests: selfcheck (2, new), projects-e2e (+3). All 204 pass, twice (34 + 20 + 9 + 141).
+
+## 2027-01-01 — v0.8.34: git hooks and AIs left over after a crash (Claude, cloud session)
+- Both were open items from the v0.8.28 review.
+- Hooks: -c core.hooksPath=/dev/null and core.fsmonitor=false on every git call. Side effect, on purpose: a person's own hooks don't run from omniAI either. LFS uploads are done explicitly, tested with real git-lfs.
+- Leftovers: running.json keeps pid + start time + the owning omniAI. Checked live: kill -9 during a turn, the AI and its child lived on, and the restart ended both.
+- Not closed: other settings in .git/config that can start programs (credential helper, sshCommand, filters). An AI without a sandbox runs as the user anyway, so this can only be reduced, not removed.
+- Tests: gitsafe (3, new), process (+1), projects (+1). All 209 pass. gitsafe, process and selfcheck also run on Windows in CI.

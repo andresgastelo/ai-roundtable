@@ -28,6 +28,7 @@ test.before(async () => {
   fs.writeFileSync(path.join(seed, 'package.json'), JSON.stringify({ name: 'x', scripts: { test: 'echo testing && exit 0' } }));
   g(seed, 'add', '-A'); g(seed, 'commit', '-qm', 'start'); g(seed, 'push', '-q', 'origin', 'HEAD:main');
   checkout = path.join(home, 'my-project'); g(home, 'clone', '-q', bare, checkout);
+  for (const h of ['pre-commit', 'post-commit', 'pre-push', 'post-checkout', 'post-rewrite', 'reference-transaction']) fs.writeFileSync(path.join(checkout, '.git', 'hooks', h), `#!/bin/sh\necho ${h} >> "${home}/hook-ran"\n`, { mode: 0o755 });
   checkout2 = path.join(home, 'other-project'); g(home, 'clone', '-q', bare, checkout2);
   // A stand-in for Ollama (no file tools: it can only answer with a diff).
   ollama = require('node:http').createServer((req, res) => {
@@ -420,3 +421,5 @@ test('one thing at a time per task: nothing moves the files while the tests run'
   await run;
   await ok('/api/task/restore', { id: t.id, sha: t.baseSha });
 });
+
+test('in all of the above, no program from the project’s .git/hooks ran', { skip }, () => { assert.ok(!fs.existsSync(path.join(home, 'hook-ran')), fs.existsSync(path.join(home, 'hook-ran')) && fs.readFileSync(path.join(home, 'hook-ran'), 'utf8')); });

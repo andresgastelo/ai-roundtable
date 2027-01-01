@@ -61,3 +61,23 @@ test('the progress line never shows omniAI\'s own prompt that an app prints back
   assert.strictEqual(turnInfo('turn-echo01').last, 'reading files');
   await p;
 });
+
+// Also runs on Windows in CI, where starting and ending programs works differently.
+test('after a crash: what the dead omniAI left running is ended; programs that only share a number, or belong to an omniAI that still runs, are not', { timeout: 90000 }, async () => {
+  const { endLeftovers, startedAt } = require('../worker/process.js'), { spawn } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-crash-')), file = path.join(dir, 'running.json'), pidFile = path.join(dir, 'pid');
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8')), until = async (f) => { for (let i = 0; i < 300; i++) { try { if (f()) return true; } catch {} await new Promise((r) => setTimeout(r, 50)); } return false; };
+  const ai = `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`;
+  const app = spawn(process.execPath, ['-e', `const p = require(${JSON.stringify(path.join(__dirname, '..', 'worker', 'process.js'))}); p.endLeftovers(${JSON.stringify(file)}).then(() => p.runSafe(process.execPath, ['-e', ${JSON.stringify(ai)}], { turnId: 'turn-crash1' }))`], { stdio: 'ignore' });
+  const bystander = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  try {
+    assert.ok(await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8') && read().length === 1)); const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert.strictEqual(read()[0].pid, pid); assert.ok(Math.abs(await startedAt(pid) - read()[0].at) < 5000, 'the start time can be read back');
+    const other = path.join(dir, 'copy.json'); fs.copyFileSync(file, other);
+    assert.strictEqual(await endLeftovers(other), 0, 'its omniAI still runs'); assert.ok(alive(pid));
+    app.kill('SIGKILL'); await new Promise((r) => app.once('exit', r)); await new Promise((r) => setTimeout(r, 300)); assert.ok(alive(pid), 'the AI outlives the crash');
+    fs.writeFileSync(file, JSON.stringify([...read(), { ...read()[0], pid: bystander.pid, at: Date.now() - 3600000 }, null, { pid: 'x' }]));
+    assert.strictEqual(await endLeftovers(file), 1); assert.ok(await until(() => !alive(pid)), 'ended'); assert.ok(alive(bystander.pid), 'not ours: left alone'); assert.deepStrictEqual(read(), []);
+    await runSafe(process.execPath, ['-e', '0'], { turnId: 'turn-crash2' }); assert.deepStrictEqual(read(), [], 'crossed off when it ends by itself');
+  } finally { bystander.kill(); app.kill(); }
+});

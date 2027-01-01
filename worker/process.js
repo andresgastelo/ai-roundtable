@@ -7,6 +7,7 @@
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { readJson, writeJson } = require('./store.js');
 
 const IS_WIN = process.platform === 'win32';
 
@@ -93,6 +94,43 @@ function stopTurn(id) {
 const running = new Set();
 function stopAll() { for (const id of turns.keys()) turns.get(id).stopped = true; for (const c of running) killTree(c, 'SIGKILL'); }
 
+// --- After a crash ---
+// Each AI program that starts is written down with its process number and start time, and crossed off when it ends.
+// If omniAI itself was killed, the next start finds what is still on the list and ends it. The start time must match:
+// the system gives old numbers to new programs, and those are not ours to end.
+let listFile = '';
+const entries = (file) => readJson(file, [], { ok: Array.isArray });
+function note(change) { if (!listFile) return; try { writeJson(listFile, change(entries(listFile))); } catch {} }
+// When a process started (ms), or 0 when it is gone or can't be read.
+async function startedAt(pid) {
+  if (!Number.isInteger(pid) || pid < 2) return 0;
+  if (IS_WIN) {
+    const r = await runSafe('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { ([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() }`], { timeoutMs: 20000 }).catch(() => null);
+    return Number(r?.out.trim()) || 0;
+  }
+  const r = await runSafe('ps', ['-o', 'etime=', '-p', String(pid)], { timeoutMs: 5000 }).catch(() => null);
+  const m = r?.out.trim().match(/^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/); // [[days-]hours:]minutes:seconds
+  return m ? Date.now() - (((Number(m[1] || 0) * 24 + Number(m[2] || 0)) * 60 + Number(m[3])) * 60 + Number(m[4])) * 1000 : 0;
+}
+const sameStart = (a, b) => a > 0 && Math.abs(a - b) < 5000;
+// Ends what an omniAI that is gone left running. Returns how many. From then on this omniAI keeps the list in `file`.
+async function endLeftovers(file) {
+  let ended = 0; const keep = [];
+  for (const e of entries(file)) {
+    if (!e || !Number.isInteger(e.pid) || !Number.isInteger(e.owner)) continue;
+    if (e.owner === process.pid && sameStart(e.ownerAt, MY_START)) { keep.push(e); continue; }
+    if (sameStart(await startedAt(e.owner), e.ownerAt)) { keep.push(e); continue; } // another omniAI is still using it
+    if (!sameStart(await startedAt(e.pid), e.at)) continue;
+    killTree({ pid: e.pid, exitCode: null, signalCode: null, kill: (s) => process.kill(e.pid, s) }); ended++;
+  }
+  // Give them a moment to end, so nothing writes while the unsaved work is saved.
+  if (ended && !IS_WIN) await new Promise((r) => setTimeout(r, 3200));
+  listFile = file; note(() => [...keep, ...[...running].filter((c) => c.omniTurn).map(entryOf)]);
+  return ended;
+}
+const MY_START = Math.round(Date.now() - process.uptime() * 1000);
+const entryOf = (c) => ({ pid: c.pid, at: c.omniAt, owner: process.pid, ownerAt: MY_START });
+
 const NO_TOKEN = 'omniai-gives-ais-no-github-access'; // stands in for the person's GitHub token in the AI apps
 class StoppedError extends Error {}
 
@@ -122,7 +160,8 @@ function runSafe(cmd, args, opts = {}) {
     try {
       child = spawn(file, argv, { cwd, env, windowsHide: true, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'], ...extra });
     } catch (e) { return reject(new Error(`Could not start ${label}: ${e.message}`)); }
-    running.add(child);
+    running.add(child); child.omniAt = Date.now(); child.omniTurn = !!turnId && !!child.pid;
+    if (child.omniTurn) note((list) => [...list, entryOf(child)]);
     let t = null;
     if (turnId && TURN_ID.test(turnId)) {
       t = turns.get(turnId) || { label, started: Date.now(), tail: '', sent: '', children: new Set(), stopped: false };
@@ -131,13 +170,13 @@ function runSafe(cmd, args, opts = {}) {
       if (t.stopped) killTree(child);
     }
     let out = '', err = '', done = false;
-    const note = (d) => { if (t) t.tail = (t.tail + String(d)).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').slice(-400); };
-    const finish = (fn) => { if (done) return; done = true; child.omniDone = true; running.delete(child); clearTimeout(timer); clearTimeout(grace); if (t) { t.children.delete(child); if (!t.children.size && !t.keep) turns.delete(turnId); } fn(); };
+    const heard = (d) => { if (t) t.tail = (t.tail + String(d)).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').slice(-400); };
+    const finish = (fn) => { if (done) return; done = true; child.omniDone = true; running.delete(child); if (child.omniTurn) note((list) => list.filter((e) => e.pid !== child.pid)); clearTimeout(timer); clearTimeout(grace); if (t) { t.children.delete(child); if (!t.children.size && !t.keep) turns.delete(turnId); } fn(); };
     const timer = setTimeout(() => { killTree(child); finish(() => reject(new Error(`${label} timed out after ${Math.round(timeoutMs / 60000) || 1} minutes and was stopped.`))); }, timeoutMs);
     let grace;
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8'); // letters like ñ can be split between two chunks
-    child.stdout.on('data', (d) => { out += d; note(d); });
-    child.stderr.on('data', (d) => { err += d; note(d); });
+    child.stdout.on('data', (d) => { out += d; heard(d); });
+    child.stderr.on('data', (d) => { err += d; heard(d); });
     child.on('error', (e) => finish(() => reject(new Error(`Could not start ${label}: ${e.message}`))));
     const ended = (code) => finish(() => (t?.stopped ? reject(new StoppedError(`Stopped. ${label} was ended.`)) : resolve({ code, out, err })));
     child.on('close', ended);
@@ -158,4 +197,4 @@ function shellPlan(line, env = process.env, win = IS_WIN) {
 }
 function runShell(line, opts = {}) { return runSafe('shell', [], { ...opts, raw: shellPlan(String(line), opts.env) }); }
 
-module.exports = { NO_TOKEN, runShell, shellPlan, scrubEnv, resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };
+module.exports = { endLeftovers, startedAt, NO_TOKEN, runShell, shellPlan, scrubEnv, resolveCommand, escapeArgument, escapeCommand, plan, killTree, runSafe, turns, turnInfo, stopTurn, stopAll, StoppedError, TURN_ID };

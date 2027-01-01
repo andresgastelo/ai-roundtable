@@ -3,6 +3,7 @@
 const http = require('http');
 const { aiStatus, reviewSaysReady } = require('./public/lib.js');
 const { readProblems } = require('./worker/selfcheck.js');
+const { SAFE_GIT, pushBigFiles } = require('./worker/gitsafe.js');
 // Windows' own tar.exe reads zip files; a GNU tar earlier on PATH (Git Bash) does not.
 const WIN_TAR = (process.platform === 'win32' ? require('node:path').join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar');
 const fs = require('fs');
@@ -10,7 +11,7 @@ const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
 const { readJson, writeJson } = require('./worker/store.js');
-const { stopAll } = require('./worker/process.js');
+const { stopAll, endLeftovers } = require('./worker/process.js');
 const { runSafe, runShell, resolveCommand, turnInfo, stopTurn, StoppedError, scrubEnv } = require('./worker/process.js');
 const localEdit = require('./worker/localedit.js');
 const proj = require('./worker/projects.js');
@@ -1118,7 +1119,7 @@ function git(dir, args, who = { name: 'omniAI', email: 'omniai@localhost' }, tim
     let child;
     // Never stop to ask for a password: pushing uses the person's own saved git sign-in, or fails cleanly.
     const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
-    try { child = spawn('git', ['-c', `user.name=${who.name}`, '-c', `user.email=${who.email}`, ...args], { cwd: dir, windowsHide: true, env }); }
+    try { child = spawn('git', [...SAFE_GIT, '-c', `user.name=${who.name}`, '-c', `user.email=${who.email}`, ...args], { cwd: dir, windowsHide: true, env }); }
     catch { return resolve({ code: -1, out }); }
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     child.stdout.on('data', (d) => (out += d));
@@ -1170,6 +1171,8 @@ async function pushRepo(dir) {
   if (out.code !== 0) return { pushed: false, pushError: 'omniAI could not check the commits for secrets, so it did not push.' };
   const found = publisher.scanSecrets(out.out);
   if (found.length) return { pushed: false, pushError: `Not pushed: possible secrets in ${[...new Set(found.map((s) => `${s.file} (${s.kind})`))].slice(0, 5).join(', ')}. Remove them from the commits, or push yourself if they are not secrets.` };
+  const big = await pushBigFiles((a) => git(dir, a, undefined, 1800000), 'HEAD');
+  if (big) return { pushed: false, pushError: big };
   const r = await git(dir, ['push', '-u', 'origin', 'HEAD'], undefined, 120000);
   if (r.code === 0) return { pushed: true };
   log('git-push-failed', JSON.stringify(r.out.slice(-200)));
@@ -1677,7 +1680,7 @@ async function installUpdate() {
     if (!sourceCanUpdate()) throw new BadRequest('You are running omniAI from its source code: update with "git pull" in its folder.');
     updating = true;
     const before = (await git(APP_DIR, ['rev-parse', 'HEAD'])).out.trim();
-    const r = await runSafe('git', ['pull', '--ff-only'], { cwd: APP_DIR, timeoutMs: 5 * 60000, label: 'git' }).catch((e) => ({ code: -1, err: e.message, out: '' }));
+    const r = await runSafe('git', [...SAFE_GIT, 'pull', '--ff-only'], { cwd: APP_DIR, timeoutMs: 5 * 60000, label: 'git' }).catch((e) => ({ code: -1, err: e.message, out: '' }));
     if (r.code !== 0) { updating = false; throw new Error(`git pull failed: ${(r.err || r.out).trim().split('\n').pop().slice(0, 200)}`); }
     // What was pulled can be newer than the release. Try it first; if it can't start, go back to the commit you had.
     let got = info.latest; try { got = JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).version; } catch {}
@@ -2581,8 +2584,9 @@ function start(port, triesLeft = 10) {
     for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { stopAll(); process.exit(0); });
     log('start', `v${VERSION}`, process.platform, `port ${port}`);
     try { maker.resume(); } catch (e) { log('make-resume-failed', e.message); } // models that were being made go on
-    // Durable runs: work left unsaved by a turn that was running when omniAI closed becomes a checkpoint.
-    proj.recoverAfterRestart().then((ids) => { if (ids.length) log('recovered', ids.join(',')); }).catch((e) => log('recover-failed', e.message));
+    // Durable runs: first end AIs that outlived a crash (or they would keep editing), then work left unsaved by a turn
+    // that was running when omniAI closed becomes a checkpoint.
+    endLeftovers(path.join(DATA_DIR(), 'running.json')).then((n) => { if (n) log('leftovers-ended', n); }).catch((e) => log('leftovers-failed', e.message)).then(() => proj.recoverAfterRestart()).then((ids) => { if (ids.length) log('recovered', ids.join(',')); }).catch((e) => log('recover-failed', e.message));
     console.log(`\n  omniAI ${VERSION} is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);
     // Same words as Connect AIs (it asks each app whether you are signed in, which takes a few seconds).
     setupStatus().then((st) => {

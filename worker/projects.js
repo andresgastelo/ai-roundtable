@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { readJson, writeJson } = require('./store.js');
 const { runSafe, runShell, resolveCommand, scrubEnv, NO_TOKEN } = require('./process.js');
+const { SAFE_GIT } = require('./gitsafe.js');
 
 let cfg = { dataDir: () => path.join(os.homedir(), '.omniAI'), projectsDir: () => path.join(os.homedir(), 'omniAI Projects'), log: () => {} };
 function init(options) { cfg = { ...cfg, ...options }; cache = null; }
@@ -67,7 +68,7 @@ async function git(dir, args, { who, timeoutMs = 120000, input = '' } = {}) {
   const id = who ? ['-c', `user.name=${who.name}`, '-c', `user.email=${who.email}`] : [];
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
   try {
-    const r = await runSafe('git', [...id, ...args], { cwd: dir, env, timeoutMs, input, label: 'git' });
+    const r = await runSafe('git', [...SAFE_GIT, ...id, ...args], { cwd: dir, env, timeoutMs, input, label: 'git' });
     return { code: r.code, out: r.out, err: r.err };
   } catch (e) { return { code: -1, out: '', err: e.message }; }
 }

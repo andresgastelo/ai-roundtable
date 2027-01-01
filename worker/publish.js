@@ -5,6 +5,7 @@
 // - Only `<sha>:refs/heads/<task branch>` is pushed (never force), with the person's normal git sign-in.
 // - The pull request is created only if the branch has none yet, so retrying never makes a duplicate.
 const { runSafe, resolveCommand } = require('./process.js');
+const { SAFE_GIT, pushBigFiles } = require('./gitsafe.js');
 const proj = require('./projects.js');
 
 class PublishError extends Error {}
@@ -119,7 +120,9 @@ async function publish(taskId, { allowSecrets = false, body = '' } = {}) {
   }
   // Your normal git sign-in (not the AIs' credential-free settings). Never force.
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
-  const push = await runSafe('git', ['push', 'origin', `${t.approval.sha}:refs/heads/${t.branch}`], { cwd: p.path, env, timeoutMs: 300000, label: 'git push' }).catch((e) => ({ code: -1, out: '', err: e.message }));
+  const big = await pushBigFiles((a) => proj.git(p.path, a, { timeoutMs: 1800000 }), t.approval.sha);
+  if (big) { proj.update(taskId, (x) => { x.lastPublishError = big; }); throw new PublishError(big); }
+  const push = await runSafe('git', [...SAFE_GIT, 'push', 'origin', `${t.approval.sha}:refs/heads/${t.branch}`], { cwd: p.path, env, timeoutMs: 300000, label: 'git push' }).catch((e) => ({ code: -1, out: '', err: e.message }));
   const pushOut = (push.err + push.out).trim();
   if (push.code !== 0) {
     const why = /non-fast-forward|fetch first|rejected/i.test(pushOut) ? 'GitHub already has different commits on this branch. omniAI does not overwrite them.'

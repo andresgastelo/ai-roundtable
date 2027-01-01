@@ -2,6 +2,12 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.34 — 2027-01-01
+**Safety: two gaps from the full review are closed.**
+- **Hidden programs in a project can't use your GitHub sign-in through omniAI.** Git can start small programs ("hooks") from a project's folder, and an AI could have written one. omniAI now runs git without them, for saving, pushing and updating. They still run when you use git yourself. If you relied on a hook to check your code, put that command in the task's **Tests** box.
+- **After a crash, no AI keeps working unseen.** If omniAI is killed or the computer closes it, the next start ends the AIs it left running, then saves their unfinished work. It only ends programs it started itself.
+- Projects with big files (Git LFS) upload them before the push, and omniAI says so clearly if that fails.
+
 ## 0.8.33 — 2027-01-01
 **🧬 omniAI can find and fix its own problems, with your AIs.**
 - **🔎 Problems omniAI noticed:** 🧬 Improve omniAI now lists what went wrong on your computer, from omniAI's own log: repeated problems together, with how often. Sign-ins, plan limits and internet trouble are left out. It stays on your computer until you click **Fix this**.
