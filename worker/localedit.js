@@ -32,7 +32,8 @@ const EDIT_RULES =
   'To delete a file: <<<DELETE path/of/the/file.ext>>>\n' +
   'To SEE a file (or some of its lines) before changing it, write only: <<<READ path/of/the/file.ext>>> or <<<READ path/of/the/file.ext 40-120>>> and omniAI shows it with line numbers.\n' +
   'omniAI saves the blocks into the project and runs the project\'s tests for you. Use paths relative to the project folder. ' +
-  'Never write inside .git, never write .env files or secrets. Change only what the task needs. After the blocks, write a short summary of what you changed.';
+  'Never write inside .git, never write .env files or secrets. Change only what the task needs. After the blocks, write a short summary of what you changed. ' +
+  'If the message asks a question, or for your opinion, a grade or a review, just answer it in words: then no blocks are needed.';
 
 function listFiles(dir, max = 400) {
   const out = [];

@@ -72,6 +72,10 @@ test('Work mode stays out of project tasks', { skip }, async () => {
   await page.fill('#input', 'plan it'); await page.press('#input', 'Enter'); await page.waitForTimeout(100); await idle();
   assert.ok(calls.length && calls.every((c) => c.url === '/api/task/turn' && !c.workdir)); assert.strictEqual(commits.length, 0);
   assert.doesNotMatch(await page.textContent('#log'), /Work mode: may edit/);
+  // v0.8.37: the banner names the task's own copy, not Work mode's folder; its buttons (Play, History, Turn off) belong to that folder.
+  await page.evaluate(() => paintWork()); const banner = await page.textContent('#workText'), copy = await page.evaluate(() => taskState.task.worktree);
+  assert.ok(copy && banner.includes(copy) && !banner.includes('/tmp/other'), banner); assert.strictEqual(await page.locator('#workBanner button:visible').count(), 0);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'task-banner.png') });
   await page.evaluate(() => { document.querySelector('#work').checked = false; });
 });
 
@@ -164,9 +168,19 @@ test('🧰 a shared tool: paste it, omniAI checks it, and the AIs that can use i
   assert.match(fs.readFileSync(log, 'utf8'), /^start s3cret/); if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'shared-tools.png') });
   const ask = (provider) => api('/api/reply', { provider, message: 'what is the word?' }), read = (f) => fs.readFileSync(path.join(homeDir, f), 'utf8');
   await ask('claude'); assert.match(read('claude.args'), /--mcp-config \S+ --allowedTools mcp__words/); assert.match(read('claude.prompt'), /shared tools \(MCP\): words\./); assert.ok(!/Do not use tools/.test(read('claude.prompt')));
+  assert.doesNotMatch(read('claude.prompt'), /no files, tools or commands/, 'not told two different things');
+  const dir = await api('/api/reply', { provider: 'chatgpt', message: 'SAYDIR' }); assert.match(JSON.stringify(dir), /The file is note\.txt/, 'no temporary folder in the reply');
   await ask('chatgpt'); assert.match(read('codex.args'), /mcp_servers\.words\.command=/); assert.ok(!(read('codex.args') + read('claude.args') + read('codex.prompt')).includes('s3cret'));
   await page.locator('#mcpList').getByRole('checkbox', { name: 'On', exact: true }).uncheck(); await page.waitForFunction(() => !$('mcpList').querySelector('input').checked);
   await ask('claude'); assert.ok(!/mcp-config \S*json/.test(read('claude.args'))); assert.match(read('claude.prompt'), /Do not use tools/);
   await page.locator('#mcpList').getByText('Remove').click(); await page.waitForFunction(() => !$('mcpList').children.length); assert.strictEqual(alerts.length, before + 1, 'it asks first');
   assert.strictEqual((await fetch(`${base}/api/mcp/add`, { method: 'POST', body: '{"text":"x"}' })).status, 403, 'other websites can not add a program'); await page.click('#mcpClose');
+});
+
+test('what an AI really used is shown under its reply; reviewers are not called listeners; the Make shape is not carried over', { skip }, async () => {
+  const t = await page.evaluate(() => usedText([{ tool: 'playwright', name: 'browser_navigate', problem: '' }, { tool: 'playwright', name: 'browser_navigate', problem: '' }, { tool: 'playwright', name: 'browser_snapshot', problem: 'Error: no browser' }]));
+  assert.strictEqual(t, '🧰 Used playwright: browser navigate ×2, browser snapshot ✗ (Error: no browser)');
+  const said = await page.evaluate(() => { const d = document.createElement('div'); header(d, { user: 'hi', kind: 'user', listening: ['gemini'], reviewing: ['chatgpt'] }); const b = bubble(d, 'claude', 'The heading is X.', { used: [{ tool: 'web', name: 'open', problem: '' }] }); return [d.textContent, b?.querySelector('.used')?.textContent]; });
+  assert.match(said[0], /👂 Listening: Gemini · 🔍 Reviewing: ChatGPT/); assert.match(said[0], /🧰 Used web: open/);
+  const shapes = await page.evaluate(() => { openMake({ kind: 'video' }); const a = $('mkShape').value; setMakeKind('picture'); const b = $('mkShape').value; $('makeDlg').close(); return [a, b]; }); assert.deepStrictEqual(shapes, ['wide', 'square']);
 });

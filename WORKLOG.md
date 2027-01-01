@@ -424,3 +424,10 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Tried v0.8.35 with real third-party tools on Linux (filesystem, memory, everything, Playwright): all four start and list their tools. Through the gatekeeper as a builder: read and write work, the browser opens a page. As a reviewer: reading a file works, writing a file and steering the browser are refused.
 - Found: two AIs using Playwright at once fail unless it runs with --isolated. The button adds it.
 - NOT verified: the browser tool on Windows with Edge, and with real signed-in AIs.
+
+## 2027-01-01 — v0.8.37: fixes from the Windows QA of v0.8.36 (Claude, cloud session)
+- The report: 28 steps on a real Windows PC with ChatGPT, Codex, Gemini, Antigravity and Ollama. A team build, a project task with tests and blind reviews, and the Push window worked. 16 findings.
+- Fixed: see CHANGELOG. Cause of the wrong "example.com" heading: NOT proven. Two real faults in that path were found and fixed (contradicting instructions; the page's text was only a link to a file). ChatGPT also used another browser tool of its own there; it is now told to use the shared one first.
+- Not faults in omniAI: signed-out AIs in the implementer list are already disabled "(not connected)"; "QA-PROMPT" and "MEMORY-OK" are not in omniAI's code (most likely the sandbox project's own saved prompt and memory); Gemini "Runs through Antigravity" appears once Google refuses its own app.
+- Tried here with the real Playwright tool: a missing Edge is reported, a browser given by its path (with a space) works, and opening a page returns its text. NOT verified: Brave on Windows, and the heading question with real accounts.
+- Tests: mcp (+2), ui-safety (+1), selfcheck (+1), more checks in server, process and ui-safety.

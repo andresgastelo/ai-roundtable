@@ -12,6 +12,8 @@ const KINDS = {
   'make-error': (r) => ['🎨 Make had an error', r.replace(/^\S+ /, '')],
   'update-failed': (r) => ['An update did not install', r],
   'update-rolled-back': (r) => ['An update was undone', r],
+  'tool-error': (r, label) => { const m = r.match(/^(\S+) (\S+) (.*)$/s); return m && [`${label(m[1])} had trouble with the shared tool ${m[2]}`, m[3]]; },
+  'no-change': (r, label) => [`${label(r.trim())} got a build step and changed no files`, 'The step ended without any changed file.'],
   'recover-failed': (r) => ['Recovery after a restart failed', r],
   'file-damaged': (r) => ['A saved file was damaged (omniAI used its backup if there was one)', r],
 };

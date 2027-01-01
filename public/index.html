@@ -356,7 +356,7 @@
       <button type="button" id="briefBtn" class="ghost small" title="Key facts every AI sees on every turn, even in very long chats (goals, repo links, decisions)">📌 Brief</button>
       <button type="button" id="ppBtn" class="ghost small" title="Your own prompt, put in front of every message you type here (for this chat or the whole project)">✍ Prompt</button>
       <button type="button" id="chatFiles" class="ghost small" style="display:none" title="Open the folder with the files the AIs made in this chat">📂 Chat files</button>
-      <label title="On the last round, the last AI in the speaking order sums up the discussion into one answer">
+      <label title="At the end, the last AI in the speaking order sums up all the replies into one answer. This also happens without discussion rounds. Untick it for no sum-up.">
         <input type="checkbox" id="consolidate"> ★ Last one sums up
       </label>
       <label title="Let the AIs read and edit files in your project folder (set it in Settings)">
@@ -785,7 +785,7 @@ let modelLists = {};
 const EFFORT_NAMES = { low: 'Low (fastest)', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max (deepest)' };
 function modelText(id) {
   const c = modelChoice[id] || {};
-  const m = c.model ? ((modelLists[baseOf(id)]?.models || []).find((x) => x.id === c.model)?.name || c.model).replace(/ · .*$/, '').replace(/ \(.*\)$/, '') : 'Default model';
+  const m = c.model ? ((modelLists[baseOf(id)]?.models || []).find((x) => x.id === c.model)?.name || c.name || c.model).replace(/ · .*$/, '').replace(/ \(.*\)$/, '') : 'Default model';
   return m + (c.effort ? ` · ${c.effort}` : '');
 }
 
@@ -947,7 +947,7 @@ function bubble(container, id, text, opts = {}) {
   return d;
 }
 
-function setBody(d, text, { ms, error, onRetry, model } = {}) {
+function setBody(d, text, { ms, error, onRetry, model, used } = {}) {
   const body = d.querySelector('.body');
   const tools = d.querySelector('.tools');
   tools.innerHTML = '';
@@ -965,6 +965,7 @@ function setBody(d, text, { ms, error, onRetry, model } = {}) {
   copy.type = 'button'; copy.textContent = 'Copy';
   copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = '✓ Copied'; setTimeout(() => (copy.textContent = 'Copy'), 1200); } catch {} };
   tools.appendChild(copy);
+  if (used?.length) { const u = document.createElement('div'); u.className = 'muted small used'; u.textContent = usedText(used); body.appendChild(u); }
 }
 
 function divider(r, t) { const d = document.createElement('div'); d.className = 'divider'; d.textContent = t; r.appendChild(d); }
@@ -1005,7 +1006,10 @@ function header(r, round) {
   r.appendChild(d);
   if (round.blind) { divider(r, '🔒 Blind reviews: each reviewer works alone, at the same time, without seeing the others’ reviews. They see each other’s reviews afterwards.'); r.lastElementChild.classList.add('blind'); }
   if (round.fileNote) divider(r, round.fileNote);
-  else if (round.listening?.length) divider(r, '👂 Listening: ' + round.listening.map(label).join(', '));
+  else {
+    const l = (round.listening || []), part = (t, ids) => ids?.length ? `${t} ${ids.map(label).join(', ')}` : '';
+    const line = [part('👂 Listening:', l), part('🔍 Reviewing:', round.reviewing)].filter(Boolean).join(' · '); if (line) divider(r, line);
+  }
   if (round.workdir) divider(r, '🛠 Work mode: may edit files in ' + round.workdir);
   if (round.agentic) divider(r, round.agentic === 'run' ? '🤖 Agents: may research, make files and run code in this chat’s folder' : '🤖 Agents: may research and make files in this chat’s folder');
 }
@@ -1090,7 +1094,7 @@ function renderChat() {
     header(r, round);
     for (const id of round.order || Object.keys(round.replies)) {
       const text = round.replies[id];
-      if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], combined: round.kind === 'consolidate' ? 'sum' : round.kind === 'combine' || round.kind === 'brief', error: round.errors?.[id], onRetry: text == null && i === chat.history.length - 1 && round.kind === 'user' && !busy ? () => retryLater(round, id) : undefined });
+      if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], used: round.used?.[id], combined: round.kind === 'consolidate' ? 'sum' : round.kind === 'combine' || round.kind === 'brief', error: round.errors?.[id], onRetry: text == null && i === chat.history.length - 1 && round.kind === 'user' && !busy ? () => retryLater(round, id) : undefined });
     }
     if (round.make) r.appendChild(makeCard(round));
     for (const n of round.notes || []) divider(r, n); // notes (blind reviews, usage limits, pushes…) survive a re-render
@@ -1156,9 +1160,16 @@ function setLive(id, st) {
   const words = { thinking: 'answering now…', done: 'done', error: 'had an error' };
   m.querySelector('.live')?.setAttribute('title', `${label(id)}: ${words[st] || ''}`);
 }
+// 🧰 What an AI really did with the shared tools in its last reply, as omniAI saw it (not as the AI tells it).
+const usedBy = {};
+function usedText(list) {
+  const by = {}; for (const u of list) { const x = ((by[u.tool] ||= {})[u.name] ||= { n: 0, bad: '' }); x.n++; if (u.problem) x.bad = u.problem; }
+  return '🧰 Used ' + Object.entries(by).map(([tool, names]) => `${tool}: ` + Object.entries(names).map(([n, x]) => n.replace(/_/g, ' ') + (x.n > 1 ? ` ×${x.n}` : '') + (x.bad ? ` ✗ (${x.bad})` : '')).join(', ')).join(' · ');
+}
 async function askInner(id, message, prior, sameRoundReplies, roundWorkdir = '', access = 'edit', files = [], b = null) {
   const turnId = newTurnId();
   activeTurns.add(turnId);
+  delete usedBy[id];
   const unwatch = watchTurn(turnId, b);
   let res;
   try {
@@ -1174,6 +1185,7 @@ async function askInner(id, message, prior, sameRoundReplies, roundWorkdir = '',
   if (j.stopped) throw Object.assign(new Error('Stopped by you.'), { stopped: true });
   if (taskOf()) refreshTask();
   if (!res.ok) throw new Error(j.error || res.statusText);
+  if (j.tools?.length) usedBy[id] = j.tools;
   if (j.task?.pendingPatch) return j.text + (j.task.pendingPatch.ok ? '\n\n_omniAI checked this diff: it applies cleanly. Look at it and click **Apply** in the task bar._' : `\n\n_omniAI could not use this diff: ${j.task.pendingPatch.error}_`);
   return j.text;
 }
@@ -1261,7 +1273,7 @@ async function commitTurn(r, round, id, message) {
   const what = (round.team?.label || message).split('\n')[0].replace(/^[^\w]+/, '').slice(0, 120);
   try {
     const c = await post('/api/project/checkpoint', { workdir: round.workdir, message: `${label(id)}: ${what}`, author: id, push: !!settings.gitPush });
-    if (!c.saved) return;
+    if (!c.saved) { if (c.reason === 'no changes') (round.nothing ||= []).push(id); return; }
     (round.commits ||= {})[id] = c.id;
     divider(r, `🌿 ${label(id)}’s changes saved as commit ${c.id}` + (c.pushed ? ' and pushed to GitHub' : c.pushError ? ` (not pushed: ${c.pushError})` : ''));
     saveChats();
@@ -1358,7 +1370,8 @@ async function playRound(message, ids, kind, extra = {}) {
       delete round.errors[id];
       round.ms[id] = Math.round(performance.now() - t0);
       (round.models ||= {})[id] = modelChoice[id]?.model ? modelText(id) : '';
-      setBody(b, round.replies[id], { ms: round.ms[id], model: round.models[id] });
+      if (usedBy[id]) (round.used ||= {})[id] = usedBy[id];
+      setBody(b, round.replies[id], { ms: round.ms[id], model: round.models[id], used: round.used?.[id] });
       if (round.workdir && settings.git !== false) await commitTurn(r, round, id, message);
     } catch (e) {
       round.replies[id] = null;
@@ -1520,9 +1533,9 @@ async function sendMessage(msg, files = []) {
     }
   }
   if (!ids.length) return giveBack(msg, files), alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one in Your AI team (right), or @mention one.');
-  const listening = present().filter((id) => !ids.includes(id));
+  const reviewing = taskOf() ? [] : reviewers().filter((id) => !ids.includes(id)), listening = present().filter((id) => !ids.includes(id) && !reviewing.includes(id));
   const blind = taskOf() && taskState?.task.phase === 'review' && ids.length > 1;
-  const firstRound = await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}), ...(blind ? { blind: true } : {}) });
+  const firstRound = await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(reviewing.length ? { reviewing } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}), ...(blind ? { blind: true } : {}) });
   if (blind && !stopRequested) {
     const n = `🔒 ${ids.map(label).join(', ')} each reviewed alone, without seeing the others.` + (Number($('rounds').value) > 0 ? ' Now they see each other\'s reviews and discuss.' : '');
     (firstRound.notes ||= []).push(n); divider($('log').querySelectorAll('.round')[current().history.indexOf(firstRound)] || $('log').lastElementChild, n); saveChats();
@@ -1614,7 +1627,7 @@ $('modelRefresh').onclick = async () => { $('modelRefresh').textContent = 'Refre
 $('modelSave').onclick = () => {
   let model = $('modelSel').value === '__other' ? $('modelCustom').value.trim() : $('modelSel').value;
   if (model && !/^[\w.:\-\/@]{1,80}$/.test(model)) return alert('That model name has characters a model name can’t have. Check the spelling.');
-  modelChoice[modelFor] = { model, effort: $('effortSel').value };
+  modelChoice[modelFor] = { model, effort: $('effortSel').value, name: (modelLists[baseOf(modelFor)]?.models || []).find((x) => x.id === model)?.name }; // the name: shown until the list is read again
   store('omniai-models', modelChoice);
   $('modelDlg').close();
   renderTeam();
@@ -1710,7 +1723,7 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   await save(lastRound(), `omniAI: plan by ${label(lead)}`);
 
   // 2. Build
-  const built = [planRound];
+  const built = [planRound], idle = []; // idle: steps that changed no file
   for (let i = 0; i < tasks.length && !stopRequested; i++) {
     const t = tasks[i];
     teamProgress('Build', `${i + 1}/${tasks.length} ${label(t.who)}`);
@@ -1720,7 +1733,10 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
       `Add one line under "Progress" in TEAM.md saying what you did. Reply with a short note for your teammates: what you built and anything they need to know.`,
       [t.who], 'team-build', { ...base, team: { label: `🔨 Build ${i + 1}/${tasks.length} · ${label(t.who)}: ${t.task}` } }));
     await save(lastRound(), `omniAI: ${label(t.who)}: ${t.task.slice(0, 120)}`);
+    const b = built.at(-1);
+    if (b?.nothing?.length && !stopRequested) { idle.push(`step ${i + 1} (${label(b.nothing[0])}: ${t.task.slice(0, 200)})`); divider(lastRound(), `⚠ ${b.nothing.map(label).join(', ')} changed no files in this step. The team checks later if this part is really done.`); }
   }
+  const unsure = idle.length ? ` These steps ended without any changed file, so check that each part is really in the project: ${idle.join('; ')}.` : '';
 
   // 3–4. Review and fix
   for (let n = 0; n < reviews && !stopRequested; n++) {
@@ -1735,12 +1751,12 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
       let diff = '';
       if (commits.length) { try { diff = (await post('/api/project/git', { workdir, action: 'diff', commits })).diff; } catch {} }
       rv = await playRound(
-        `TEAM PROJECT · REVIEW. Goal: "${goal}". You are a reviewer: you can't open the files, so review the team's reports above${diff ? ' and the code changes below' : ''} against the goal. Look for bugs, missing pieces and anything that won't run. ${ask}` +
+        `TEAM PROJECT · REVIEW. Goal: "${goal}". You are a reviewer: you can't open the files, so review the team's reports above${diff ? ' and the code changes below' : ''} against the goal. Look for bugs, missing pieces and anything that won't run.${unsure} ${ask}` +
         (diff ? `\n\nCODE CHANGES (git):\n\`\`\`diff\n${diff}\n\`\`\`` : ''),
         outside, 'team-review', { workdir: '', team: { label: `🔍 Review · ${outside.map(label).join(', ')}` } });
     } else {
       rv = await playRound(
-        `TEAM PROJECT · REVIEW. Goal: "${goal}". Check the project folder against the goal and the plan in TEAM.md: read the files, look for bugs, missing pieces and anything that won't run. Do not edit files. ${ask}`,
+        `TEAM PROJECT · REVIEW. Goal: "${goal}". Check the project folder against the goal and the plan in TEAM.md: read the files, look for bugs, missing pieces and anything that won't run.${unsure} Do not edit files. ${ask}`,
         [reviewer], 'team-review', { ...base, team: { label: `🔍 Review · ${label(reviewer)}` } });
     }
     const verdicts = Object.values(rv.replies).filter(Boolean);
@@ -1757,7 +1773,7 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   // 5. Wrap-up
   teamProgress('Done', label(lead));
   await playRound(
-    `TEAM PROJECT · WRAP-UP. Write the final summary for the user: what the team built, exactly how to open or run it, what each teammate contributed, and ideas for next steps. Update TEAM.md with the final status.`,
+    `TEAM PROJECT · WRAP-UP. Write the final summary for the user: what the team built, exactly how to open or run it, what each teammate really contributed (from the changed files, not from the plan), and ideas for next steps. Update TEAM.md with the final status.`,
     [lead], 'team-wrap', { ...base, team: { label: `🏁 Wrap-up · ${label(lead)}` } });
   await save(lastRound(), 'omniAI: wrap-up');
   teamProgress('');
@@ -1775,15 +1791,18 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
 
 // ---------- Work mode ----------
 function paintWork() {
-  const on = $('work').checked;
+  const on = $('work').checked, inTask = !!taskOf();
   $('workLabel').className = on ? 'workon' : '';
   $('workLabel').textContent = on ? '🛠 Work mode: ON' : '🛠 Work mode';
-  $('workBanner').classList.toggle('show', on);
+  $('workBanner').classList.toggle('show', on || inTask);
   $('workText').textContent = on ? `Work mode is on: the AIs can edit files${settings.access === 'run' ? ' and run commands' : ''} in ${settings.workdir}` : '';
-  const self = on && settings.improving && settings.workdir === settings.improving;
+  for (const b of $('workBanner').querySelectorAll('button')) b.hidden = inTask;
+  // A project task never uses the Work mode folder: say where its files are changed.
+  if (inTask) { const t = taskState?.task; $('workText').textContent = `Project task: ${t?.worktree ? `the implementer changes files only in this task’s own copy, ${t.worktree}` : 'files are changed only in this task’s own copy'}.${on ? ' Work mode’s folder is not used here.' : ''}`; }
+  const self = !inTask && on && settings.improving && settings.workdir === settings.improving;
   $('tryBtn').style.display = self ? '' : 'none';
   if (self) $('workText').textContent = `🧬 Improving omniAI: your AIs can edit omniAI’s code and run commands in ${settings.workdir}`;
-  $('input').placeholder = self ? 'What should your AIs change in omniAI?' : on ? 'Describe the task for your AI team…' : 'Ask your AI team anything…';
+  if (!inTask) $('input').placeholder = self ? 'What should your AIs change in omniAI?' : on ? 'Describe the task for your AI team…' : 'Ask your AI team anything…';
 }
 $('work').onchange = () => {
   if ($('work').checked && !settings.workdir) {
@@ -1894,7 +1913,7 @@ const MAKE_USES = { game: 'a game or Blender', print: '3D printing', cad: 'CAD' 
 let making = null; // what the window is about: { msg, files, credits }
 function openMake(want = {}, msg = '', files = []) {
   if (!$('makeDlg').open) making = { msg, files: files.slice(0, 1), all: files, credits: 0, kind: want.kind || '3d' };
-  $('mkShape').value = want.tall ? 'tall' : want.wide || making.kind === 'video' ? 'wide' : 'square'; $('mkSize').value = want.small ? '-small' : ''; $('mkWeb').open = false;
+  making.shape = want.tall ? 'tall' : want.wide ? 'wide' : ''; $('mkShape').value = making.shape || (making.kind === 'video' ? 'wide' : 'square'); $('mkSize').value = want.small ? '-small' : ''; $('mkWeb').open = false;
   $('mkSecs').value = want.seconds > 3 ? '5' : want.seconds === 2 ? '2' : '3'; making.recipe = want.recipe || '';
   $('mkPrompt').value = want.prompt || ''; $('mkUse').value = want.use || 'game';
   $('mkHeight').value = want.heightMm || 100; $('mkColour').checked = !!want.colour;
@@ -1911,7 +1930,8 @@ function paintMake() {
   $('mkPrompt').placeholder = pic ? 'What, where, which style, and any words that must be in it. For example: a logo for a coffee shop called Alpaca, a smiling alpaca holding a cup, flat style, two colours, white background' : video ? 'One scene: who, where, what moves, the light and the camera. For example: a llama in a striped blanket walks along a mountain path at sunrise, mist below, slow camera following from the side' : 'One object, described clearly. For example: a friendly cartoon llama with a striped blanket, standing, smooth shapes';
   $('mkPic').textContent = making.files.length ? `It starts from your picture (${making.files[0].name}).` : pic ? 'Tip: attach a picture with 📎 first to have it changed.' : video ? 'Tip: attach a picture with 📎 first to bring it to life.' : 'Tip: attach a picture with 📎 first to make a model of what is in it.';
 }
-function setMakeKind(k) { if (making.kind === k) return; making.kind = k; making.credits = 0; paintMake(); priceMake(); }
+function setMakeKind(k) { if (making.kind === k) return; making.kind = k; making.credits = 0; $('mkShape').value = making.shape || (k === 'video' ? 'wide' : 'square'); paintMake(); priceMake(); }
+$('mkShape').addEventListener('change', () => { making.shape = $('mkShape').value === 'square' ? '' : making.kind === 'picture' ? $('mkShape').value : making.shape; }); // your own choice for a picture stays
 $('mk3d').onclick = () => setMakeKind('3d'); $('mkVid').onclick = () => setMakeKind('video'); $('mkPicB').onclick = () => setMakeKind('picture');
 // Websites people can use with their own account. Opened in the browser, never driven by omniAI.
 for (const [name, url] of [['Gemini (Veo)', 'https://gemini.google.com/app'], ['Kling', 'https://app.klingai.com/'], ['Runway', 'https://app.runwayml.com/'], ['Dreamina (Seedance)', 'https://dreamina.capcut.com/']]) {
@@ -2133,7 +2153,7 @@ const PHASE_HELP = {
 };
 async function refreshTask() {
   const id = taskOf();
-  if (!id) { taskState = null; $('taskBar').classList.remove('show'); paintPrompt(); return; }
+  if (!id) { taskState = null; $('taskBar').classList.remove('show'); paintPrompt(); paintWork(); return; }
   try { const got = await (await fetch('/api/task?id=' + encodeURIComponent(id))).json(); if (taskOf() !== id) return; taskState = got; } catch { return; }
   // You are typing or clicking in the bar right now: drawing it again would lose that, so wait a moment.
   if (barFor === id && (barDown || document.activeElement?.id === 'tbCmd')) { clearTimeout(barLater); barLater = setTimeout(refreshTask, 600); return; }
@@ -2146,7 +2166,7 @@ $('taskBar').addEventListener('mousedown', () => { barDown = true; });
 document.addEventListener('mouseup', () => setTimeout(() => { barDown = false; }));
 function paintTaskBar() {
   barFor = taskOf();
-  paintPrompt();
+  paintPrompt(); paintWork();
   const { task: t, project: p, files, stat, dirty } = taskState;
   const bar = $('taskBar');
   bar.classList.add('show');
@@ -3060,7 +3080,7 @@ $('diag').onclick = async () => {
   const done = (msg) => { btn.disabled = false; btn.textContent = msg; };
   let d;
   try { d = await (await fetch('/api/diagnostics')).json(); } catch { return done('✗ omniAI did not answer: is it still running?'); }
-  const text = `omniAI diagnostics\nversion ${d.version} · ${d.platform} · packaged ${d.packaged} · node ${d.node}\ninstalled as: ${d.install || '?'} · ${d.lastUpdate || ''}\n` +
+  const text = `omniAI diagnostics\nversion ${d.version} · ${d.platform} · packaged ${d.packaged} · node ${d.node} · process ${d.pid}\ninstalled as: ${d.install || '?'} · ${d.lastUpdate || ''}\n` +
     Object.entries(d.ais).map(([k, v]) => `${k}: ${v}`).join('\n') + '\n\nrecent log:\n' + d.logTail;
   let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch {
@@ -3096,10 +3116,10 @@ async function mcpDo(what, body, wait = '') {
   try { const r = await post('/api/mcp/' + what, body); paintMcp(r.tools); $('mcpMsg').textContent = what === 'check' ? '✓ It works.' : ''; return r; }
   catch (e) { $('mcpMsg').textContent = '✗ ' + e.message; }
 }
-$('mcpBtn').onclick = async () => { $('mcpMsg').textContent = ''; $('mcpDlg').showModal(); paintMcp((await (await fetch('/api/mcp')).json()).tools); };
+$('mcpBtn').onclick = async () => { $('mcpMsg').textContent = ''; $('mcpDlg').showModal(); const j = await (await fetch('/api/mcp')).json(); mcpBrowser = j.browser; paintMcp(j.tools); };
 $('mcpClose').onclick = () => $('mcpDlg').close();
-// --isolated: without it only one AI at a time can use the browser. Every Windows PC has Edge.
-$('mcpBrowser').onclick = () => { $('mcpText').value = `npx -y @playwright/mcp@latest --isolated${/Windows/.test(navigator.userAgent) ? ' --browser msedge' : ''}`; $('mcpMsg').textContent = 'Filled in: a free browser tool by Microsoft. Click Add.'; $('mcpAdd').focus(); };
+let mcpBrowser = null; // { name, command }: your default browser when the tool can drive it
+$('mcpBrowser').onclick = () => { $('mcpText').value = mcpBrowser?.command || 'npx -y @playwright/mcp@latest --isolated'; $('mcpMsg').textContent = `Filled in: a free browser tool by Microsoft${mcpBrowser?.name ? `, using ${mcpBrowser.name}` : ''}. Click Add.`; $('mcpAdd').focus(); };
 $('mcpAdd').onclick = async () => {
   const r = await mcpDo('add', { text: $('mcpText').value, keys: $('mcpKeys').value }); if (!r) return;
   $('mcpText').value = $('mcpKeys').value = ''; for (const t of r.done) await mcpDo('check', { id: t.id }, `Starting ${t.id}… the first time can take a minute, because it may download itself.`);

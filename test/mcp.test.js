@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { createMcp, readPaste } = require('../worker/mcp.js');
+const { createMcp, readPaste, pickBrowser, usedTools, withSnapshot } = require('../worker/mcp.js');
 const server = path.join(__dirname, '..', 'server.js'), fake = path.join(__dirname, 'fixtures', 'fake-mcp.js');
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omni mcp-')), file = path.join(dir, 'shared-tools.json'), log = path.join(dir, 'log');
@@ -14,8 +14,8 @@ function setup() {
   return { dir, file, log, m, add, seen: () => fs.readFileSync(log, 'utf8').trim().split('\n') };
 }
 // Talks to the gatekeeper the way an AI app does, with exactly the command forApp gives.
-async function talk(start, calls) {
-  const c = spawn(start.command, start.args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, OTHER_SECRET_TOKEN: 'mine' } }), got = {}; let b = '', err = '', code = null;
+async function talk(start, calls, cwd) {
+  const c = spawn(start.command, start.args, { stdio: ['pipe', 'pipe', 'pipe'], cwd, env: { ...process.env, OTHER_SECRET_TOKEN: 'mine' } }), got = {}; let b = '', err = '', code = null;
   c.stderr.on('data', (d) => { err += d; }); c.stdout.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\n')) >= 0) { const j = JSON.parse(b.slice(0, i)); b = b.slice(i + 1); got[j.id] = j; } }); c.on('exit', (x) => { code = x; }); c.stdin.on('error', () => {});
   const until = async (f) => { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 25)); };
   for (const [i, x] of [['initialize', { protocolVersion: '2025-06-18' }], ...calls].entries()) { if (code !== null) break; c.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: i, method: x[0], params: x[1] || {} }) + '\n'); await until(() => got[i] || code !== null); }
@@ -57,4 +57,20 @@ test('the gatekeeper: a reviewer sees and uses only read-only parts, and nothing
   const r = await talk(start, [['tools/call', { name: 'erase' }], ['tools/list'], ['tools/call', { name: 'erase' }], ['tools/call', { name: 'lookup' }]]);
   assert.deepStrictEqual(r.got[2].result.tools.map((t) => t.name), ['lookup'], r.err); for (const i of [1, 3]) assert.match(r.got[i].error.message, /read-only/); assert.match(JSON.stringify(r.got[4]), /llama/); assert.ok(!s.seen().some((l) => /erase/.test(l)), 'it never reached the tool');
   s.m.set('words', { on: false }); const off = await talk(start, [['tools/list']]); assert.strictEqual(off.code, 1); assert.match(off.err, /turned off/);
+});
+test('a browser tool only counts as working when it really opens a page', async () => {
+  const cwd = process.cwd(), s = setup(), web = (n, v) => s.m.add({ text: JSON.stringify({ [n]: { command: process.execPath, args: [fake], env: { FAKE_BROWSER: v } } }) });
+  web('good', 'ok'); web('bad', 'missing'); process.chdir(s.dir);
+  try { assert.strictEqual((await s.m.check('good')).tools.length, 2); await assert.rejects(s.m.check('bad'), /can not open a page: Error: msedge is not found at \(address\)/); assert.strictEqual(s.m.list()[1].tools, null, 'not marked as working'); } finally { process.chdir(cwd); }
+  // An AI in a plain chat can not open files: the page's text is in the answer itself. And omniAI knows what was really used.
+  const start = JSON.parse(fs.readFileSync(s.m.forApp('claude', 'chat', s.dir).args[1], 'utf8')).mcpServers, nav = ['tools/call', { name: 'browser_navigate' }];
+  const r = await talk(start.good, [nav, ['tools/call', { name: 'browser_snapshot' }]], s.dir); assert.match(r.got[1].result.content[0].text, /```yaml\n- heading "omniAI browser check"/, r.err);
+  await talk(start.bad, [nav], s.dir); assert.deepStrictEqual(usedTools(s.dir), [{ tool: 'good', name: 'browser_navigate', problem: '' }, { tool: 'good', name: 'browser_snapshot', problem: '' }, { tool: 'bad', name: 'browser_navigate', problem: 'Error: msedge is not found at (address)' }]);
+  const link = (f) => withSnapshot({ result: { content: [{ type: 'text', text: `- [Snapshot](${f})` }] } }, s.dir).result.content[0].text; for (const f of ['../shared-tools.json', '.playwright-mcp/../shared-tools.json', '.playwright-mcp/gone.yml']) assert.strictEqual(link(f), `- [Snapshot](${f})`, 'only its own page files');
+});
+test('the browser: your default one if the tool can drive it, else one that is installed', () => {
+  const env = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }, brave = 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe', edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+  const pick = (have, id) => pickBrowser({ platform: 'win32', env, exists: (f) => have.includes(f), defaultId: () => id });
+  const b = pick([brave, edge], 'BraveHTML.ABC'); assert.strictEqual(b.name, 'Brave'); assert.deepStrictEqual(readPaste(b.command)[0].args.slice(-2), ['--executable-path', brave]);
+  assert.match(pick([brave, edge], 'FirefoxURL-1').command, /--isolated --browser msedge$/); assert.match(pick([brave, edge], 'MSEdgeHTM').command, /msedge$/); assert.strictEqual(pick([brave], '').name, 'Brave'); assert.match(pick([], '').command, /--isolated$/);
 });

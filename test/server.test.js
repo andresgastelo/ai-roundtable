@@ -326,7 +326,7 @@ test('Blender: "choose where it is" finds the program in the folder the person p
 
 test('Ollama: free models on this computer, with pictures, and found by the Connect screen', { skip }, async () => {
   const http = require('node:http');
-  let got = null, coder = false;
+  let got = null, coder = false, asks = [];
   const stub = http.createServer((req, res) => {
     let b = ''; req.on('data', (c) => (b += c));
     req.on('end', () => {
@@ -335,6 +335,9 @@ test('Ollama: free models on this computer, with pictures, and found by the Conn
       if (req.url === '/api/ps') return res.end(JSON.stringify({ models: got ? [{ name: got.model, size: 5e9, size_vram: 0 }] : [] }));
       got = JSON.parse(b);
       if (/EDITME/.test(JSON.stringify(got.messages))) return res.end(JSON.stringify({ message: { content: '<<<FILE hello.txt\nhi from ollama\n>>>\nMade hello.txt.' } }));
+      const all = JSON.stringify(got.messages); asks.push(got.messages.at(-1).content);
+      if (/ALWAYSLAZY/.test(all) || (/LAZY/.test(all) && asks.length < 2)) return res.end(JSON.stringify({ message: { content: 'No changes needed. The instructions were already provided in the previous message.' } }));
+      if (/LAZY|WORDS/.test(all)) return res.end(JSON.stringify({ message: { content: /LAZY/.test(all) ? '8/10. It works.' : '7/10. Nice.' } }));
       if (/slow/.test(JSON.stringify(got.messages))) return setTimeout(() => res.end(JSON.stringify({ message: { content: `slow reply from ${got.model}` } })), 2500);
       res.end(JSON.stringify({ message: { role: 'assistant', content: `free reply from ${got.model}` } }));
     });
@@ -367,6 +370,11 @@ test('Ollama: free models on this computer, with pictures, and found by the Conn
     assert.match(w.text, /Made hello\.txt\.[\s\S]*omniAI saved 1 file for Ollama: hello\.txt/);
     assert.match(got.messages.at(-1).content, /HOW YOU EDIT FILES HERE/);
     assert.deepStrictEqual(got.options, { num_ctx: 16384 }, 'a bigger context window for project work');
+    // v0.8.37: asked for a grade it answers in words; "No changes needed" is questioned once, and never accepted silently.
+    const ask = async (message) => { asks = []; return (await (await fetch(`${b}/api/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify({ provider: 'ollama', message, workdir: proj }) })).json()).text; };
+    assert.match(await ask('LAZY Grade this game out of 10.'), /^8\/10/); assert.strictEqual(asks.length, 2); assert.match(asks[1], /answer that now, in words/);
+    assert.match(await ask('WORDS. Can you grade this game out of 10.'), /^7\/10/); assert.strictEqual(asks.length, 1, 'a real answer is not questioned');
+    assert.match(await ask('TEAM PROJECT · BUILD STEP 1 of 2. ALWAYSLAZY'), /No files changed this turn/); assert.strictEqual(asks.length, 2);
     // v0.8.15: a coder model is the default when installed; the page sees a live "loading" line and timer;
     // a reply that ran on the processor (no graphics-card memory) is reported on the Connect card.
     coder = true; got = null;

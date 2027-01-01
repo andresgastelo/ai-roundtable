@@ -23,3 +23,8 @@ test('a review counts as "ready" only when it says so', () => {
   for (const t of ['Ready to ship.', 'LGTM', '**Approved**', 'No required fixes.', 'Required fixes: none', 'No blocking issues, ship it', '**Required fixes:** None. Small idea: rename x.']) assert.strictEqual(reviewSaysReady(t), true, t);
   for (const t of ['Not ready to ship', 'You must fix the name.', 'Required fixes: rename x', 'Ready to ship after this required fix: y', "Don't merge", 'No required fixes in a.js, but do not ship: b.js is broken', 'disapproved', '', null]) assert.strictEqual(reviewSaysReady(t), false, String(t));
 });
+
+test('tools that fail and build steps that change nothing are listed too (v0.8.37)', () => {
+  const t = new Date().toISOString(), r = readProblems(`${t} start v0.8.37\n${t} tool-error chatgpt playwright browser_navigate: Error: msedge is not found\n${t} no-change ollama\n`, { version: '0.8.37' });
+  assert.deepStrictEqual(r.problems.map((p) => p.title).sort(), ['chatgpt had trouble with the shared tool playwright', 'ollama got a build step and changed no files']);
+});

@@ -2,6 +2,19 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.37 — 2027-01-01
+**Fixes from a full test of 0.8.36 on a real Windows PC.**
+- **The bar above the chat names the right folder.** In a project task it showed Work mode's folder. Files were never changed there; only the text was wrong. It now shows the task's own copy.
+- **🌐 The browser tool answers with what is on the page.** In a plain chat, AIs were told both "no tools" and "you may use these tools", and after opening a page they only got a link to a file they could not open. Both are fixed.
+- **"✓ Works" now means it opened a page.** omniAI opens a small test page and reads it back. If the browser is missing, it says so.
+- **Your own browser:** "Use a web browser" picks your default one (Brave, Chrome or Edge on Windows). If you added the tool before, Remove it and add it again.
+- **🧰 See what was really used:** under a reply, omniAI lists the shared tools the AI used and any error, as omniAI saw it. Claude and ChatGPT / Codex.
+- **Ollama:** asked for a grade or an opinion while Work mode is on, it now answers in words. If it says "No changes needed", omniAI asks it once to check. In a team build, a step that changed no files is marked ⚠, and the reviewer is told to check that part.
+- **🔎 Problems omniAI noticed** now includes shared tools that failed and Ollama build steps that changed nothing.
+- Progress lines read like "using playwright: browser snapshot", and replies no longer show omniAI's temporary folder.
+- Reviewers are shown as 🔍 Reviewing, not 👂 Listening. Model names stay the same after a reload. Switching from Video to Picture starts at Square again.
+- "Last one sums up" says that it also works without discussion rounds. Copy diagnostics shows omniAI's process number.
+
 ## 0.8.36 — 2027-01-01
 **🌐 One click gives your AIs a web browser.** In 🔌 Connect AIs › 🧰 Shared tools, click **Use a web browser**, then **Add**.
 - It is Playwright, a free tool by Microsoft. Claude, ChatGPT / Codex and Gemini (when it builds) can open pages, click, and take pictures of them, for example to test what they build.

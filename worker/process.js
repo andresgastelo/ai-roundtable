@@ -81,7 +81,9 @@ function turnInfo(id) {
 // The newest line the app printed that is its own: some apps (Codex) print omniAI's whole prompt back first.
 function lastLine(t) {
   const lines = t.tail.split(/\r?\n/).map((l) => l.trim()).filter((l) => /[\p{L}\p{N}]/u.test(l));
-  return lines.reverse().find((l) => !t.sent.includes(l)) || '';
+  const l = lines.reverse().find((x) => !t.sent.includes(x)) || '';
+  const m = l.match(/^mcp: ([\w-]+)\/([\w-]+)/); // Codex: "mcp: playwright/browser_snapshot (completed)"
+  return m ? `using ${m[1]}: ${m[2].replace(/_/g, ' ')}` : l;
 }
 function stopTurn(id) {
   const t = turns.get(id);

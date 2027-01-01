@@ -67,7 +67,8 @@ function createMcp({ file, self, dir, log = () => {} }) {
   function forApp(app, role, temp) {
     const list = ['claude', 'chatgpt', 'gemini'].includes(app) && (app !== 'gemini' || role === 'build') ? all().filter((t) => t.on && ID.test(t.id) && t.roles[role]) : [], names = list.map((t) => t.id);
     if (!list.length) return { args: [], env: {}, names };
-    const start = (t) => ({ command: self[0], args: [...self.slice(1), '--mcp-run', t.id, role, file] });
+    const usedFile = app === 'gemini' ? [] : [path.join(temp, 'tools-used.jsonl')]; // Gemini's settings file is shared between runs
+    const start = (t) => ({ command: self[0], args: [...self.slice(1), '--mcp-run', t.id, role, file, ...usedFile] });
     if (app === 'claude') {
       const f = path.join(temp, 'mcp-config.json'); fs.writeFileSync(f, JSON.stringify({ mcpServers: Object.fromEntries(list.map((t) => [t.id, start(t)])) }), { mode: 0o600 });
       // Claude Code loads tools in the background and hides them behind a search; here they must be ready at the first word.
@@ -89,6 +90,19 @@ function launch(t, stdio) {
 const lines = (stream, fn) => { let b = ''; stream.setEncoding('utf8'); stream.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\n')) >= 0) { const l = b.slice(0, i).trim(); b = b.slice(i + 1); if (l) fn(l); } }); };
 const json = (l) => { try { return JSON.parse(l); } catch { return null; } };
 
+// What went wrong in a tool's answer, in one line without web addresses; '' when it went well.
+function problem(m) {
+  if (!m.error && !m.result?.isError) return '';
+  const t = m.error ? m.error.message : (m.result.content || []).map((c) => c.text || '').join(' ');
+  return (String(t || 'it gave an error').replace(/^#+ *Error\s*/i, '').split('\n').map((x) => x.trim()).find(Boolean) || 'it gave an error').replace(/\b(?:https?|data|file):\S+/gi, '(address)').slice(0, 200);
+}
+// Playwright answers "opened the page" with a link to a file that holds the page's text. An AI in a plain chat can't open files, so put the text in the answer.
+function withSnapshot(m, cwd = process.cwd()) {
+  for (const c of m.result?.content || []) if (typeof c.text === 'string') c.text = c.text.replace(/^- \[Snapshot\]\((\.playwright-mcp[\\/][\w.-]+\.yml)\)$/m, (all, rel) => {
+    try { const t = fs.readFileSync(path.join(cwd, rel), 'utf8').trim(); return '```yaml\n' + (t.length > 30000 ? t.slice(0, 30000) + '\n… (the page is longer; use browser_find for the rest)' : t) + '\n```'; } catch { return all; }
+  });
+  return m;
+}
 // The page's "Check": start it, say hello, ask for its tools.
 function ask(t, timeoutMs = 90000) { // the first time, npx downloads the tool
   return new Promise((ok, no) => {
@@ -104,17 +118,22 @@ function ask(t, timeoutMs = 90000) { // the first time, npx downloads the tool
       const m = json(l); if (!m) return;
       if (m.error && [1, 2].includes(m.id)) return end(no, new McpError(`It answered with an error: ${String(m.error.message).slice(0, 200)}`));
       if (m.id === 1) { say({ method: 'notifications/initialized' }); say({ id: 2, method: 'tools/list', params: {} }); }
-      if (m.id === 2) { found.push(...(m.result?.tools || [])); if (m.result?.nextCursor && found.length < 500) say({ id: 2, method: 'tools/list', params: { cursor: m.result.nextCursor } }); else end(ok, found); }
+      if (m.id === 2) { found.push(...(m.result?.tools || [])); if (m.result?.nextCursor && found.length < 500) say({ id: 2, method: 'tools/list', params: { cursor: m.result.nextCursor } });
+        // A browser tool starts fine even when its browser is missing, so open a small page and read it back.
+        else if (found.some((x) => x.name === 'browser_navigate') && found.some((x) => x.name === 'browser_snapshot')) say({ id: 3, method: 'tools/call', params: { name: 'browser_navigate', arguments: { url: 'data:text/html,<title>omniAI</title><h1>omniAI browser check</h1>' } } });
+        else end(ok, found); }
+      if (m.id === 3) { const bad = problem(m); if (bad) return end(no, new McpError(`The tool starts, but its browser can not open a page: ${bad}`)); say({ id: 4, method: 'tools/call', params: { name: 'browser_snapshot', arguments: {} } }); }
+      if (m.id === 4) { if (/omniAI browser check/.test(JSON.stringify(m.result?.content || ''))) end(ok, found); else end(no, new McpError(`The tool opens its browser, but can not read the page: ${problem(m) || 'the page looked empty'}`)); }
     });
     say({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'omniAI', version: '1' } } });
   });
 }
 
 // The gatekeeper between an AI app and a tool.
-function gate(id, role, file, { stdin = process.stdin, stdout = process.stdout, exit = process.exit } = {}) {
+function gate(id, role, file, usedFile = '', { stdin = process.stdin, stdout = process.stdout, exit = process.exit } = {}) {
   const t = readJson(file, [], { ok: Array.isArray }).find((x) => x.id === id);
   if (!t || !t.on || !ROLES.includes(role) || !t.roles[role]) { process.stderr.write('omniAI: this tool is turned off.\n'); return exit(1); }
-  const child = launch(t, ['pipe', 'pipe', 'inherit']), asked = new Set(), safe = new Set(), readOnly = role === 'review';
+  const child = launch(t, ['pipe', 'pipe', 'inherit']), asked = new Set(), safe = new Set(), calls = new Map(), readOnly = role === 'review';
   const back = (m) => stdout.write(JSON.stringify(m) + '\n');
   lines(stdin, (l) => {
     const m = json(l);
@@ -123,12 +142,18 @@ function gate(id, role, file, { stdin = process.stdin, stdout = process.stdout, 
       if (m.method === 'tools/list') asked.add(m.id);
       if (m.method === 'tools/call' && !safe.has(m.params?.name)) return back({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'omniAI: reviewers can only use read-only tools.' } });
     }
+    if (m?.method === 'tools/call' && m.id !== undefined) calls.set(m.id, String(m.params?.name || ''));
     child.stdin.write(l + '\n');
   });
   stdin.on('end', () => { child.stdin.end(); setTimeout(() => { killTree(child); exit(0); }, 2000).unref?.(); });
   lines(child.stdout, (l) => {
+    const m = json(l); if (!m) return readOnly ? undefined : stdout.write(l + '\n');
+    if (!m.method && calls.has(m.id)) {
+      const name = calls.get(m.id), bad = problem(m); calls.delete(m.id);
+      if (usedFile) try { fs.appendFileSync(usedFile, JSON.stringify({ tool: id, name, problem: bad }) + '\n'); } catch {}
+      return back(withSnapshot(m));
+    }
     if (!readOnly) return stdout.write(l + '\n');
-    const m = json(l); if (!m) return;
     if (asked.has(m.id) && m.result?.tools) { asked.delete(m.id); m.result.tools = m.result.tools.filter((x) => x.annotations?.readOnlyHint === true); for (const x of m.result.tools) safe.add(x.name); }
     back(m);
   });
@@ -136,4 +161,26 @@ function gate(id, role, file, { stdin = process.stdin, stdout = process.stdout, 
   child.on('error', (e) => { process.stderr.write(`omniAI: ${e.message}\n`); exit(1); }); child.on('exit', (c) => exit(c ?? 1));
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { killTree(child, 'SIGKILL'); exit(0); });
 }
-module.exports = { createMcp, readPaste, gate, McpError };
+// What one run of an AI really did with the shared tools, written down by the gatekeeper (so it does not depend on what the AI says).
+function usedTools(temp) {
+  let t = ''; try { t = fs.readFileSync(path.join(temp, 'tools-used.jsonl'), 'utf8'); } catch {}
+  return t.split('\n').map(json).filter(Boolean).slice(0, 60);
+}
+// The browser to use: your own default one when the tool can drive it (Brave, Chrome, Edge), else one that is installed.
+function pickBrowser({ platform = process.platform, env = process.env, exists = fs.existsSync, defaultId = () => '' } = {}) {
+  const win = (...p) => [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter(Boolean).map((d) => path.win32.join(d, ...p, 'Application'));
+  const all = platform === 'win32' ? [
+    { name: 'Brave', id: /^Brave/i, at: win('BraveSoftware', 'Brave-Browser').map((d) => path.win32.join(d, 'brave.exe')) },
+    { name: 'Chrome', id: /^Chrome/i, flag: 'chrome', at: win('Google', 'Chrome').map((d) => path.win32.join(d, 'chrome.exe')) },
+    { name: 'Edge', id: /^MSEdge/i, flag: 'msedge', at: win('Microsoft', 'Edge').map((d) => path.win32.join(d, 'msedge.exe')) },
+  ] : platform === 'darwin' ? [
+    { name: 'Chrome', flag: 'chrome', at: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'] },
+    { name: 'Brave', at: ['/Applications/Brave Browser.app/Contents/MacOS/Brave Browser'] },
+    { name: 'Edge', flag: 'msedge', at: ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'] },
+  ] : [];
+  const have = all.map((b) => ({ ...b, exe: b.at.find((f) => exists(f)) })).filter((b) => b.exe), mine = have.length ? String(defaultId() || '') : '';
+  const b = have.find((x) => x.id && x.id.test(mine)) || have.find((x) => x.flag) || have[0];
+  const how = !b ? '' : b.flag ? ` --browser ${b.flag}` : ` --executable-path "${b.exe}"`;
+  return { name: b?.name || '', command: `npx -y @playwright/mcp@latest --isolated${how}` }; // --isolated: else only one AI at a time can use it
+}
+module.exports = { usedTools, pickBrowser, problem, withSnapshot, createMcp, readPaste, gate, McpError };

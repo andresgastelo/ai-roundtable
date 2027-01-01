@@ -60,6 +60,8 @@ test('the progress line never shows omniAI\'s own prompt that an app prints back
   await new Promise((r) => setTimeout(r, 400));
   assert.strictEqual(turnInfo('turn-echo01').last, 'reading files');
   await p;
+  const q = runSafe('sh', ['-c', 'printf "mcp: %s/%s (completed)\\n" playwright browser_snapshot; sleep 1'], { timeoutMs: 5000, turnId: 'turn-echo02', label: 'x' });
+  await new Promise((r) => setTimeout(r, 400)); assert.strictEqual(turnInfo('turn-echo02').last, 'using playwright: browser snapshot', 'in plain words'); await q;
 });
 
 // Also runs on Windows in CI, where starting and ending programs works differently.
