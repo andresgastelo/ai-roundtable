@@ -466,3 +466,9 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Checked: every text in the code against both dictionaries (test), every main window on screen in both languages, and 12 runs of random clicking (about 1,500 steps): no errors, no English left over.
 - NOT verified: the translations were made by AI and not yet read by a native speaker. Chinese in the black Windows start window depends on its font. The installer's last lines and some messages from other programs (Git, the AI apps) stay English.
 - Tests: i18n (5, new), lang-ui (2, new), operator (+1). All 274 pass.
+
+## 2027-01-01 — v0.8.42: open-source projects from the chat (Claude, cloud session)
+- Asked by the owner: "grab open-source projects and type add this, modify that, and it does it".
+- Checked with the real GitHub: search, and the real 2048 game downloaded, changed by a stand-in AI and played in ▶ Play (ready after 2 seconds). Found there: when GitHub allows no more lookups, a pasted link was blocked. Now it works without the details.
+- NOT verified: a change by a real AI account, and a real fork on GitHub (tested with a stand-in gh). Big projects can need their own tools to run.
+- Tests: opensource (3, new). All 277 pass.

@@ -2,6 +2,14 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.42 — 2027-01-01
+**Take any open-source project and have it changed, just by typing.**
+- **🍴 "Get the open-source game 2048 and add a dark mode."** Type it in the chat, or paste a GitHub link and say what to change. omniAI finds the project, shows how known it is and what its licence allows, downloads a copy, and the AI you pick makes the change. Works in English, Spanish and Chinese.
+- **Keep typing:** "add sounds", "make the buttons bigger". Each message changes your copy. ▶ Play shows it, and going back is always possible. The original is never touched.
+- **Keep it on GitHub:** in 🚀 Push, omniAI can make your own copy of the project on your account (your click) and push there, never to its makers.
+- **Safer with other people's code:** settings files that could start programs through your AIs by themselves are left out of the AIs' copies.
+- In a task, the line under the message box now says who really makes the changes.
+
 ## 0.8.41 — 2027-01-01
 **omniAI in Spanish and Chinese.**
 - **🌐 English, Español, 简体中文.** Choose it at the bottom left or in ⚙️ Settings. New users get the language of their browser. Every window, button, hint, question and error message is translated (about 1,660 texts), and so are the installer and the start window.

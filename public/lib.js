@@ -90,6 +90,32 @@
       || /^(?:请|麻烦|你|帮我|现在|[，, ])*(?:打开|去|登录|访问|进入|上).{0,30}?(?:linkedin|领英|boss ?直聘|智联|前程无忧|淘宝|京东|微博|知乎|网站|网页|https?:\/\/\S+|[\w-]+\.(?:com|cn|net|org|io)).*(?:然后|并|[，,]|帮我|找|搜|看|查|填|订|买)/i.test(t));
     return control || jobs || go || zh ? { kind: 'do', rules: /linkedin|领英/i.test(t) } : null;
   }
+  // 🍴 "get the open-source project excalidraw and add a dark mode", "add sounds to https://github.com/owner/game": someone else's code, changed here.
+  const LINK = /(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#][^\s，,]*)?(?=$|[\s，,。.;；)!?！？]|的|并|[\u4e00-\u9fff])/i;
+  const CHANGE = '(?:add|change|modify|make|put|remove|delete|replace|fix|translate|turn|give|improve|rename|redesign|update|convert|customi[sz]e|agr[eé]ga(?:le|r|rle)?|a[ñn][aá]de(?:le)?|a[ñn]adir(?:le)?|p[oó]n(?:le)?|poner(?:le)?|c[aá]mbia(?:le|r|rle)?|modif[ií]ca(?:lo|la|r|rlo)?|haz(?:lo|la)?|qu[ií]ta(?:le|r)?|elimina(?:r)?|trad[uú]ce(?:lo|la)?|traducir(?:lo)?|arregla(?:lo|r)?|mejora(?:lo|r)?|incluye)';
+  const CHANGE_ZH = '(?:添加|增加|加上|加入|加个|加一|加|改成|改为|改|修改|删除|去掉|移除|翻译|修复|优化|替换|换成|支持|做成|变成)';
+  function openIntent(text) {
+    const t = String(text).replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 3000 || /(^|\s)@[a-z]/i.test(t) || /^(?:how|what|why|when|who|which|is|are|does|do i|can i|should|explain|c[oó]mo|qu[eé]|por qu[eé]|cu[aá]l|怎么|如何|什么|为什么|谁|哪)/i.test(t) || /吗[？?]?$/.test(t)) return null;
+    const polite = /^(?:(?:hey|hi|ok|okay|now|please|omni ?ai|hola|oye|ahora|por favor|请|麻烦|你|帮我|给我|现在|我想要?|我要)[,，! ]*|(?:can|could|would|will) you (?:please )?|i (?:want|need)(?: you)? to |¿? ?(?:me )?(?:puedes|podr[ií]as) |quiero (?:que )?)*/i;
+    const s = t.replace(polite, ''), link = s.match(LINK);
+    const grab = s.match(/^(?:go )?(?:and )?(?:grab|get|take|download|clone|fork|import|fetch|use|find|open|pull|start (?:from|with)|agarra|toma|descarga(?:r)?|baja(?:r)?|clona(?:r)?|consigue|trae(?:r)?|usa(?:r)?|busca(?:r)?|abre|obt[eé]n)(?: me)?\b\s*(.*)$/i) || s.match(/^(?:[从在] ?github ?(?:上|里)?(?:面)?)?(?:拿|获取|下载|克隆|抓取|导入|使用|用|找到?|打开|取)(?:一下|一个|个)?\s*(.*)$/i);
+    const about = /\bopen[- ]?source\b|\b(?:from|on|in|off) github\b|\bgithub (?:repo(?:sitory)?|project)\b|c[oó]digo abierto|\b(?:de|en) github\b|开源|[从在] ?github/i.test(s);
+    const change = new RegExp(`^${CHANGE}\\b|^${CHANGE_ZH}|^把`, 'i');
+    if (link) {
+      const repo = `${link[1]}/${link[2].replace(/\.$/, '')}`, before = s.slice(0, link.index), after = s.slice(link.index + link[0].length);
+      if (!grab && !change.test(s) && !/^(?:给|为|在|从|基于|to|in|with|a|en|con)\b|^(?:给|为|在|从|基于)/i.test(before) && before.trim()) return null;
+      if (/^(?:go|open|abre)\b/i.test(s) && !new RegExp(`${CHANGE}\\b`, 'i').test(after)) return null; // "open <link>" is for the browser
+      const rest = after.replace(/^[\s,，.。;；:]+/, '').replace(/^(?:(?:and|then|y|luego|e|to)\b|然后|并且?|项目|的?代码|里|中|上)[\s,，]*/i, '').replace(/^then\s+/i, '');
+      const lead = grab ? '' : before.replace(/\s*(?:to|in|on|of|for|from|a|al|en|de|para|给|在|里)?\s*$/i, '').replace(/^(?:给|为|在|从|基于|把)\s*/, '');
+      return { kind: 'open', what: repo, change: [lead, rest].filter(Boolean).join(' ').trim() };
+    }
+    if (!about || !grab) return null;
+    const cut = grab[1].match(new RegExp(`^(.*?)(?:\\s*[,，.;；]\\s*(?:(?:and|then|y|luego)\\s+)*(?:然后|并且?|再)?|\\s+(?:(?:and|then|y|luego|e)\\s+)+|\\s*(?:然后|并且?|再)\\s*)((?:${CHANGE}\\b|${CHANGE_ZH}|把).*)$`, 'i'));
+    const what = (cut ? cut[1] : grab[1]).replace(/\b(?:the|an?|some|one|el|la|los|un|una)\b(?= )/i, '').replace(/\b(?:free |good )?(?:open[- ]?source|c[oó]digo abierto)\b|\b(?:from|on|off|in|de|en) github\b|\bgithub\b|开源的?|[从在]? ?github ?(?:上的?)?/gi, ' ')
+      .replace(/^\s*(?:(?:projects?|repo(?:sitory)?|code|proyectos?|repositorio)\b|项目|代码)\s*(?:called|named|llamado|叫)?\s*/i, '').replace(/\s+(?:projects?|repo(?:sitory)?|proyecto)\s*$|(?:的)?(?:项目|代码)\s*$/i, '').replace(/^(?:\s*(?:de|called|named|llamado|for|that|叫))\s+/i, '').replace(/\s+(?:de|from)\s*$/i, '').replace(/["“”'.。]/g, '').replace(/\s+/g, ' ').trim();
+    return what ? { kind: 'open', what, change: cut ? cut[2].trim() : '' } : null;
+  }
   const heightOf = (t) => { const m = t.match(/(\d+(?:[.,]\d+)?) ?(mm|mil[ií]metros?|毫米|cm|cent[ií]metros?|厘米|公分|pulgadas?|英寸)/i); return m ? Math.round(parseFloat(m[1].replace(',', '.')) * (/^(?:mm|mil|毫)/i.test(m[2]) ? 1 : /^(?:cm|cent|厘|公)/i.test(m[2]) ? 10 : 25.4)) : 0; };
   const made = (t, kind, prompt, w) => {
     const p = prompt.replace(/\s+/g, ' ').replace(/^[\s,.:;，。：；-]+|[\s,，;；]+$/g, '').trim(), tall = /\b(?:tiktok|reels?|shorts|vertical|retrato|9:16)\b|竖|抖音|小红书/i.test(t);
@@ -327,7 +353,7 @@ function chatTitle(text) {
     if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon['’]?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
     return clean || /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapproved?\b|\bship it\b/.test(s);
   }
-  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, doIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, spoken, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
+  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, doIntent, openIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, spoken, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

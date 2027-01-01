@@ -53,6 +53,32 @@ async function scanChange(dir, from, to) {
   if (r.code !== 0) throw new PublishError(`omniAI could not check the changes for secrets, so nothing can be pushed: ${(r.err || r.out).trim().slice(-200)}`);
   return scanSecrets(r.out);
 }
+// Someone else's project: you can only push to your own copy of it ("fork"). Made on your click, on your own GitHub account.
+async function needsCopy(p) {
+  if (!p.foreign || p.copyOf || !p.from) return false;
+  if (p.canPush == null && resolveCommand('gh')) {
+    const r = await runSafe('gh', ['api', `repos/${p.from}`, '--jq', '.permissions.push'], { timeoutMs: 20000, label: 'gh' }).catch(() => null);
+    if (r?.code === 0) proj.setProject(p.id, { canPush: r.out.trim() === 'true' });
+  }
+  return !proj.getProject(p.id).canPush;
+}
+async function makeCopy(taskId) {
+  const p = proj.getProject(proj.getTask(taskId).projectId), from = p.from;
+  if (!(await needsCopy(p))) return { repo: from };
+  const gh = await proj.githubStatus();
+  if (!gh.signedIn) throw new PublishError('Sign in to GitHub first (📁 Projects › Sign in to GitHub), then try again.');
+  const r = await runSafe('gh', ['api', '-X', 'POST', `repos/${from}/forks`, '--jq', '.full_name'], { timeoutMs: 60000, label: 'gh' });
+  const mine = r.out.trim();
+  if (r.code !== 0 || !/^[\w.-]+\/[\w.-]+$/.test(mine)) throw new PublishError(`GitHub could not make your copy: ${(r.err || r.out).trim().split('\n').pop().slice(0, 200)}`);
+  const url = `https://github.com/${mine}`;
+  let there = false; // GitHub needs a moment to fill it
+  for (let i = 0; i < 20 && !there; i++) { there = (await proj.git(p.path, ['ls-remote', '--exit-code', '--heads', url, p.base], { timeoutMs: 30000 })).code === 0; if (!there) await new Promise((ok) => setTimeout(ok, 3000)); }
+  if (!there) throw new PublishError(`GitHub is still making your copy (${mine}). Try again in a minute.`);
+  if ((await proj.git(p.path, ['remote', 'get-url', 'upstream'])).code !== 0) await proj.gitOk(p.path, ['remote', 'add', 'upstream', p.remote]);
+  await proj.gitOk(p.path, ['remote', 'set-url', 'origin', url]);
+  proj.setProject(p.id, { remote: url, copyOf: from });
+  return { repo: mine };
+}
 // What the Push / Open PR dialog shows. These exact values are what the person approves.
 async function target(taskId) {
   const t = proj.getTask(taskId);
@@ -63,6 +89,7 @@ async function target(taskId) {
   const pushTo = (await proj.git(p.path, ['remote', 'get-url', '--push', '--all', 'origin'])).out.trim().split('\n').map((x) => x.trim()).filter(Boolean);
   const secrets = await scanChange(t.worktree, t.baseSha, t.candidateSha || 'HEAD');
   return {
+    needsCopy: await needsCopy(p),
     repo: repoSlug(remote) || remote, remote, base: t.base, branch: t.branch, sha: t.candidateSha, head, dirty,
     reviews: t.reviews.filter((r) => r.sha === t.candidateSha).map((r) => ({ by: r.by, at: r.at })),
     tests: t.tests && t.tests.sha === t.candidateSha ? { passed: t.tests.passed, code: t.tests.code } : null,
@@ -87,6 +114,7 @@ async function approve(taskId, shown, { untested = false } = {}) {
   const now = await target(taskId);
   if (!now.ready) throw new PublishError(now.dirty ? 'The task folder has changes that are not part of the candidate. Hand off to Review again first.' : 'There is no candidate commit to approve (hand off from Implement first).');
   if (now.pushProblem) throw new PublishError(now.pushProblem);
+  if (now.needsCopy) throw new PublishError('This project belongs to someone else. Make your own copy of it on GitHub first (🍴).');
   if (!same(now, shown)) throw new PublishError('Something changed since the dialog opened (repository, branch or commit). Look again and approve the new version.');
   const gate = now.gate;
   if (GATE_WHY[gate] && !untested) throw new PublishError(`${GATE_WHY[gate]} Run them and get them passing, or tick "Approve without passing tests" if you accept the risk.`);
@@ -110,6 +138,7 @@ async function publish(taskId, { allowSecrets = false, body = '' } = {}) {
     throw new PublishError('The work changed after you approved it, so the approval no longer applies. Review and approve the new version.');
   }
   if (now.pushProblem) throw new PublishError(now.pushProblem);
+  if (now.needsCopy) throw new PublishError('This project belongs to someone else. Make your own copy of it on GitHub first (🍴).');
   if (now.head !== t.approval.sha) throw new PublishError('The task folder is not at the approved commit.');
   if (GATE_WHY[now.gate] && !t.approval.untested) throw new PublishError(`${GATE_WHY[now.gate]} Approve again (omniAI checks the tests when you approve).`);
   if (now.dirty) throw new PublishError('The task folder has changes that are not committed. Hand off to Review again so they become part of a new candidate.');
@@ -154,4 +183,4 @@ async function publish(taskId, { allowSecrets = false, body = '' } = {}) {
   return result;
 }
 
-module.exports = { PublishError, repoSlug, scanSecrets, target, approve, publish };
+module.exports = { PublishError, repoSlug, scanSecrets, target, approve, publish, makeCopy };

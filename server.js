@@ -3,6 +3,7 @@
 const http = require('http');
 const { aiStatus, reviewSaysReady } = require('./public/lib.js');
 const { readProblems } = require('./worker/selfcheck.js');
+const opensource = require('./worker/opensource.js');
 const { SAFE_GIT, pushBigFiles } = require('./worker/gitsafe.js');
 const saver = require('./worker/saver.js');
 const i18n = require('./public/i18n.js');
@@ -2512,7 +2513,8 @@ const server = http
           switch (req.url) {
             case '/api/projects/add': return send(res, 200, await proj.addLocalProject(b.path, b.name));
             case '/api/projects/new': return send(res, 200, await proj.createGithubProject(b.name, { isPublic: b.public === true }));
-            case '/api/projects/clone': return send(res, 200, await proj.cloneProject(b.repo));
+            case '/api/projects/clone': return send(res, 200, await proj.cloneProject(b.repo, { big: b.big === true }));
+            case '/api/projects/find': return send(res, 200, { found: await opensource.find(b.text) });
             // Sign in to GitHub with your own account, in a terminal window (installs the GitHub app first if needed).
             case '/api/github/login': {
               if (IS_WIN) refreshWinPath();
@@ -2558,6 +2560,7 @@ const server = http
             case '/api/task/release/check': { const { now, ...c } = await releaser.check(b.id, [].concat(b.names || []).slice(0, 5).map(String)); return send(res, 200, c); }
             case '/api/task/release/start': releaser.start(b.id, { auto: b.auto === true, names: [].concat(b.names || []).slice(0, 5).map(String) }); return send(res, 200, { ok: true });
             case '/api/task/release/status': return send(res, 200, { release: releaser.status(b.id) });
+            case '/api/task/ship/copy': return send(res, 200, await publisher.makeCopy(b.id));
             case '/api/task/ship/target': return send(res, 200, await publisher.target(b.id));
             case '/api/task/ship/approve': return send(res, 200, await publisher.approve(b.id, b.shown || {}, { untested: b.untested === true }));
             case '/api/task/ship/publish': return send(res, 200, await publisher.publish(b.id, { allowSecrets: b.allowSecrets === true }));
@@ -2581,7 +2584,7 @@ const server = http
         if (b.turnId) netTurns.set(b.turnId, new AbortController());
         try { const done = await taskTurn({ ...b, message, files: rest }); return send(res, 200, { ...done, tools: toolTurns.get(b.turnId) }); }
         catch (e) {
-          if (e instanceof proj.TaskError || e instanceof BadRequest) return send(res, 400, { error: e.message });
+          if (e instanceof proj.TaskError || e instanceof opensource.OpenSourceError || e instanceof BadRequest) return send(res, 400, { error: e.message });
           if (e instanceof StoppedError) return send(res, 409, { error: 'Stopped by you.', stopped: true });
           const lim = limitInfo(e.message);
           if (lim) { noteUsage(b.provider, { limitUntil: lim.retryAt }); return send(res, 429, { error: e.message, limit: true, retryAt: lim.retryAt }); }

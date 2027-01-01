@@ -80,6 +80,7 @@ const small = (t) => /\{\d+\}/.test(t) && t.replace(/\{\d+\}|[^A-Za-z]/g, '').le
 function readable(n, parents, s) {
   const t = clean(s), up = parents.at(-1), call = [...parents].reverse().find((p) => p.type !== 'ConditionalExpression' && p.type !== 'LogicalExpression');
   if (!wordy(t) || t.length < 2 || small(t)) return false;
+  if (t.includes('(?:') || /^\/[a-z]+\/\S*$/.test(t)) return false; // a search pattern, an address
   if (up.type === 'Property' && up.key === n) return false;
   if (up.type === 'BinaryExpression' && /[=<>]/.test(up.operator)) return false;
   if (up.type === 'SwitchCase' || up.type === 'MemberExpression') return false;

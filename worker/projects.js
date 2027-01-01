@@ -86,6 +86,7 @@ function getProject(id) {
   if (!p) throw new TaskError('Project not found.');
   return p;
 }
+function setProject(id, what) { Object.assign(getProject(id), what); save(); }
 const NO_GIT = 'Projects need Git, which is not installed on this computer. In 📁 Projects click "Sign in to GitHub": it installs Git (and the GitHub app) for you.';
 const needGit = () => { if (!resolveCommand('git')) throw new TaskError(NO_GIT, { github: true }); };
 async function addLocalProject(dir, name = '') {
@@ -106,7 +107,7 @@ async function addLocalProject(dir, name = '') {
   return p;
 }
 // "owner/name" or a URL. Uses the GitHub app (gh) when it's installed and signed in, otherwise git.
-async function cloneProject(spec) {
+async function cloneProject(spec, { big = false } = {}) {
   needGit();
   spec = String(spec || '').trim();
   const short = spec.match(/^([\w.-]+)\/([\w.-]+)$/);
@@ -122,8 +123,8 @@ async function cloneProject(spec) {
     if (fs.existsSync(path.join(dir, '.git')) && norm((await git(dir, ['remote', 'get-url', 'origin'])).out) === norm(url)) return addLocalProject(dir, path.basename(dir));
   }
   let r;
-  if (resolveCommand('gh') && /github\.com/.test(url)) r = await runSafe('gh', ['repo', 'clone', url, dir], { timeoutMs: 15 * 60000, label: 'gh' }).catch((e) => ({ code: -1, err: e.message, out: '' }));
-  if (!r || r.code !== 0) r = await git(base, ['clone', url, dir], { timeoutMs: 15 * 60000 });
+  if (resolveCommand('gh') && /github\.com/.test(url)) r = await runSafe('gh', ['repo', 'clone', url, dir, ...(big ? ['--', '--filter=blob:none'] : [])], { timeoutMs: 15 * 60000, label: 'gh' }).catch((e) => ({ code: -1, err: e.message, out: '' }));
+  if (!r || r.code !== 0) r = await git(base, ['clone', ...(big ? ['--filter=blob:none'] : []), url, dir], { timeoutMs: 15 * 60000 });
   if (r.code !== 0) {
     const text = r.err + r.out;
     if (/github\.com/.test(url) && /not found|could not read (Username|from remote)|access rights|Authentication|403|denied|terminal prompts disabled|does not appear to be a git repository/i.test(text)) {
@@ -131,8 +132,15 @@ async function cloneProject(spec) {
     }
     throw new TaskError(`Download failed: ${text.trim().split('\n').pop().slice(0, 200)}`);
   }
-  return addLocalProject(dir, name);
+  const p = await addLocalProject(dir, name), slugOf = url.match(/github\.com[/:]([\w.-]+)\//i);
+  // Someone else's project: see foreignRules.
+  if (!slugOf || slugOf[1].toLowerCase() !== (await githubStatus()).user.toLowerCase()) { p.foreign = true; p.from = slugOf ? `${slugOf[1]}/${url.replace(/\/$/, '').split(/[/:]/).pop().replace(/\.git$/, '')}` : ''; save(); }
+  return p;
 }
+// Settings files of AI apps can start programs by themselves ("hooks", tool servers). In your own project you wrote them.
+// In someone else's project nobody has checked them, so the AIs' copies leave them out (git keeps them in the history, unchanged).
+const AI_SETTINGS = ['.claude/', '.mcp.json', '.gemini/', '.codex/', '.agents/', '.agent/', '.muse/', '.cursor/'];
+const foreignRules = ['/*', ...AI_SETTINGS.map((x) => '!' + x)];
 
 // A new app: make a new (private) GitHub project with your own GitHub account, then add it like any other project.
 async function createGithubProject(name, { isPublic = false } = {}) {
@@ -195,7 +203,11 @@ async function createTask(projectId, { title, base, baseSha: fromSha, replayOf }
   const branch = `omniai/${slug(title)}-${id.slice(2, 6)}`;
   const worktree = worktreeOf(p, id);
   fs.mkdirSync(path.dirname(worktree), { recursive: true });
-  await gitOk(p.path, ['worktree', 'add', '-b', branch, worktree, baseSha]);
+  if (p.foreign) {
+    await gitOk(p.path, ['worktree', 'add', '--no-checkout', '-b', branch, worktree, baseSha]);
+    await gitOk(worktree, ['sparse-checkout', 'set', '--no-cone', ...foreignRules]);
+    await gitOk(worktree, ['checkout', branch], { timeoutMs: 15 * 60000 });
+  } else await gitOk(p.path, ['worktree', 'add', '-b', branch, worktree, baseSha]);
   const t = { id, projectId: p.id, title, base, baseSha, branch, worktree, phase: 'plan', implementer: '', reviewers: [],
     checkpoints: [], candidateSha: '', reviews: [], approval: null, tests: null, testCmd: detectTestCmd(worktree), pendingPatch: null, pr: null, created: Date.now(),
     ...(replayOf ? { replayOf: String(replayOf) } : {}) };
@@ -447,7 +459,7 @@ async function isDirty(t) { return (await gitOk(t.worktree, ['status', '--porcel
 async function checkpoint(id, label, who = OMNI) {
   const t = getTask(id);
   if (!(await isDirty(t))) return null;
-  await gitOk(t.worktree, ['add', '-A']);
+  await gitOk(t.worktree, ['add', '-A', ...(getProject(t.projectId).foreign ? ['--sparse'] : [])]);
   // "Changed" files that are the same once added (line endings on Windows, file modes): nothing to save.
   if ((await git(t.worktree, ['diff', '--cached', '--quiet'])).code === 0) return null;
   await gitOk(t.worktree, ['commit', '-q', '--no-verify', '-m', `checkpoint: ${String(label).replace(/\s+/g, ' ').slice(0, 150)}`], { who });
@@ -601,7 +613,7 @@ async function fileContext(id, request, budget = 60000) {
 
 module.exports = {
   detectTestCmd,
-  init, TaskError, PHASES, githubStatus, createGithubProject, listProjects, getProject, addLocalProject, cloneProject, removeProject,
+  init, TaskError, PHASES, githubStatus, createGithubProject, listProjects, getProject, setProject, addLocalProject, cloneProject, removeProject,
   recordOutcome, readOutcomes, outcomeStats, setBudget, setPrivate, isLocalAi,
   untrusted, repairRoundsOf, setRepairRounds, commandPolicy, addMemory, setMemory, memoryList, autoFacts, memoryContext, proposeMemory, handoffNote, clearHandoff, syncFromBase, markRunning, clearRunning, recoverAfterRestart,
   createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,

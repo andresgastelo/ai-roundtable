@@ -134,6 +134,7 @@ If an AI has an API key, omniAI uses the key. To force a choice, set `CLAUDE_MOD
 - **🚀 Build a game or app:** one goal, and the AIs plan, build, review and fix it together in a project folder. Then press **▶ Play** to play it or try it inside omniAI (3D models from Meshy load too).
 - **Model and thinking level** per AI: click the model name under each AI.
 - **More accounts:** Connect AIs > More accounts adds someone else's Claude, ChatGPT or Gemini (a family member, a coworker, another company). Each keeps its own sign-in in `~/.omniAI/accounts` and shows up as its own AI, e.g. "Claude (Brother)". Antigravity and Muse support one account for now.
+- **🍴 Change any open-source project:** type "get the open-source game 2048 and add a dark mode" (or paste a GitHub link). omniAI downloads a copy and shows its licence, an AI changes it, and you keep typing what to add next.
 - **🖥 Do it for me:** type "go to … and …" and one AI works in a browser window while you watch. Nothing is sent, bought or posted until you click Allow.
 - **📚 Ask to be taught:** "teach me Python" gets you a course, one lesson at a time, with exercises and quizzes.
 - **⚡ Save tokens:** one switch that makes your plan limits last longer in long chats and brings answers sooner. Code and files are never shortened.
