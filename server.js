@@ -1797,7 +1797,8 @@ function taskContext(t, st) {
     `Implementer: ${t.implementer ? labelOf(t.implementer) : 'not chosen yet'}. ` +
     (t.candidateSha ? `Candidate commit for review: ${t.candidateSha.slice(0, 10)}. ` : '') +
     `Changed files: ${st.files.length ? st.files.map((f) => f.file).join(', ') : 'none yet'}${st.stat ? ` (${st.stat})` : ''}.\n${proj.testSummary(t)}\n` +
-    `Only the user can push or open pull requests (with omniAI's Push / Open PR button). Never run git push, gh, or change git history yourself.`;
+    `Only the user can push or open pull requests (with omniAI's Push / Open PR button). Never run git push, gh, or change git history yourself.` +
+    `\n\n${proj.memoryContext(t)}`;
 }
 // Turns the person stopped: loops (like fix rounds) check this and stop starting new AI calls.
 const stoppedTurns = new Set();
@@ -1825,7 +1826,11 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
     if (c.review === 'native') { workdir = t.worktree; access = 'read'; extra += ` You have read-only access to the project folder to read files. Do not run git or any other command: the change is below.\n\n\`\`\`diff\n${await proj.diff(taskId, { max: 40000 })}\n\`\`\``; }
     else extra += `\n\nThe change (git diff ${t.baseSha.slice(0, 10)}..${t.candidateSha.slice(0, 10)}):\n\`\`\`diff\n${await proj.diff(taskId, { max: 60000 })}\n\`\`\`\n${await proj.fileContext(taskId, message, 20000)}`;
   }
-  const msg = `${taskContext(t, st)}\n\n${message}${extra}`;
+  const handoff = perm === 'write' ? proj.handoffNote(t, labelOf) : '';
+  const msg = `${taskContext(t, st)}${handoff ? `\n\n${handoff}` : ''}\n\n${message}${extra}`;
+  if (perm === 'write') proj.markRunning(taskId, provider, turnId);
+  try { return await taskTurnRun(); } finally { if (perm === 'write') proj.clearRunning(taskId); }
+  async function taskTurnRun() {
   const messages = buildMessages(provider, history, msg, sameRoundReplies, userName);
   const sys = systemPrompt(provider, present, instructions, { brief, turn: 'task' });
   // In a task, omniAI itself runs the tests after the implementer's turn (the same for every AI), so Ollama does not test on its own.
@@ -1861,7 +1866,12 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
     proj.addReview(taskId, provider, t.candidateSha, text);
   }
   noteUsage(provider, { reply: text });
+  // Facts the AI proposed for the project memory wait for the user to confirm them.
+  const mem = proj.proposeMemory(t, provider, out.text);
+  if (mem.length) { out.memory = mem; out.text += `\n\n🧠 Proposed for the project memory (you confirm it in 🧠 Memory): ${mem.join(' · ')}`; }
+  if (perm === 'write' && handoff) proj.clearHandoff(taskId);
   return out;
+  }
 }
 
 // 🧪 Test workspace access: runs the AI for real in a scratch git folder. As implementer it must create a file;
@@ -2134,7 +2144,7 @@ const server = http
         if (q.get('log')) return send(res, 200, { log: proj.readLog(q.get('id'), q.get('log')) });
         return send(res, 200, await proj.status(q.get('id')));
       }
-      if (req.method === 'POST' && (req.url.startsWith('/api/projects/') || req.url.startsWith('/api/github/')) || req.method === 'POST' && req.url.startsWith('/api/task/') && req.url !== '/api/task/turn') {
+      if (req.method === 'POST' && (req.url.startsWith('/api/projects/') || req.url.startsWith('/api/project/memory') || req.url.startsWith('/api/github/')) || req.method === 'POST' && req.url.startsWith('/api/task/') && req.url !== '/api/task/turn') {
         const b = await readBody(req);
         try {
           switch (req.url) {
@@ -2168,6 +2178,10 @@ const server = http
               if ('phase' in b) await proj.setPhase(b.id, b.phase, authorOf(proj.getTask(b.id).implementer));
               return send(res, 200, await proj.status(b.id));
             }
+            case '/api/task/sync': { const r = await proj.syncFromBase(b.id); return send(res, 200, { ...(await proj.status(b.id)), synced: r.changed, latest: r.latest }); }
+            case '/api/project/memory': { const p = proj.getProject(b.projectId); return send(res, 200, { facts: proj.autoFacts(p.path), memory: proj.memoryList(p.id) }); }
+            case '/api/project/memory/add': proj.addMemory(b.projectId, b.text, { by: 'you' }); return send(res, 200, { memory: proj.memoryList(b.projectId) });
+            case '/api/project/memory/set': proj.setMemory(b.projectId, b.id, { verified: b.verified, text: b.text, remove: b.remove === true }); return send(res, 200, { memory: proj.memoryList(b.projectId) });
             case '/api/task/checkpoint': await proj.checkpoint(b.id, 'saved by you'); return send(res, 200, await proj.status(b.id));
             case '/api/task/restore': await proj.restore(b.id, b.sha); return send(res, 200, await proj.status(b.id));
             case '/api/task/test': await proj.runTests(b.id, { turnId: /^[\w-]{6,64}$/.test(b.turnId || '') ? b.turnId : '' }); return send(res, 200, await proj.status(b.id));
@@ -2334,6 +2348,8 @@ function start(port, triesLeft = 10) {
     }, 60000).unref();
     const url = `http://localhost:${port}`;
     log('start', `v${VERSION}`, process.platform, `port ${port}`);
+    // Durable runs: work left unsaved by a turn that was running when omniAI closed becomes a checkpoint.
+    proj.recoverAfterRestart().then((ids) => { if (ids.length) log('recovered', ids.join(',')); }).catch((e) => log('recover-failed', e.message));
     console.log(`\n  omniAI ${VERSION} is running at ${url}\n  Keep this window open while you chat. Close it to quit.\n`);
     // Same words as Connect AIs (it asks each app whether you are signed in, which takes a few seconds).
     setupStatus().then((st) => {

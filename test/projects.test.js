@@ -12,6 +12,7 @@ const PORT = 4300 + Math.floor(Math.random() * 90);
 const base = `http://localhost:${PORT}`;
 let server, home, bare, checkout, checkout2, ollama, ollamaReply = '';
 const ollamaSeen = [];
+let serverEnv;
 const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8' }).trim();
 const post = async (url, body) => { const r = await fetch(base + url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
 const ok = async (url, body) => { const r = await post(url, body); assert.strictEqual(r.status, 200, `${url}: ${JSON.stringify(r.body)}`); return r.body; };
@@ -36,6 +37,7 @@ test.before(async () => {
   await new Promise((r) => ollama.listen(0, '127.0.0.1', r));
   const env = { OLLAMA_HOST: `127.0.0.1:${ollama.address().port}`, ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects') };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY']) delete env[k];
+  serverEnv = env;
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(`${base}/api/version`); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
 });
@@ -255,3 +257,72 @@ test('Ollama implements for real: omniAI saves the files it writes (only inside 
   assert.strictEqual(g(checkout, 'status', '--porcelain'), '', 'your own checkout was never changed');
 });
 
+
+test('🧠 Project memory: omniAI facts and confirmed facts reach the AIs; facts an AI proposes wait for you', { skip }, async () => {
+  const t6 = await ok('/api/task/create', { projectId: p1.id, title: 'Memory' });
+  await ok('/api/task/set', { id: t6.id, implementer: 'chatgpt', testCmd: '' });
+  await ok('/api/project/memory/add', { projectId: p1.id, text: 'Use tabs, not spaces.' });
+  await ok('/api/task/set', { id: t6.id, phase: 'implement' });
+  const r = await ok('/api/task/turn', { taskId: t6.id, provider: 'chatgpt', message: 'EDIT:mem.txt:x SAY:MEMORY: The build needs Node 22.' });
+  const prompt = fs.readFileSync(path.join(home, 'codex.prompt'), 'utf8');
+  assert.match(prompt, /PROJECT MEMORY \(verified facts about this project\):/);
+  assert.match(prompt, /- Use tabs, not spaces\./);
+  assert.match(prompt, /Tests run with `[^`]+` \(passed in task/, 'the last command that passed, checked by omniAI');
+  assert.match(r.text, /🧠 Proposed for the project memory \(you confirm it in 🧠 Memory\): The build needs Node 22\./);
+  let m = await ok('/api/project/memory', { projectId: p1.id });
+  const proposed = m.memory.find((x) => x.text === 'The build needs Node 22.');
+  assert.deepStrictEqual([proposed.verified, proposed.by], [false, 'chatgpt']);
+  await ok('/api/task/turn', { taskId: t6.id, provider: 'chatgpt', message: 'EDIT:mem2.txt:y' });
+  assert.doesNotMatch(fs.readFileSync(path.join(home, 'codex.prompt'), 'utf8'), /Node 22/, 'not used until you confirm it');
+  await ok('/api/project/memory/set', { projectId: p1.id, id: proposed.id, verified: true });
+  await ok('/api/task/turn', { taskId: t6.id, provider: 'chatgpt', message: 'EDIT:mem3.txt:z' });
+  assert.match(fs.readFileSync(path.join(home, 'codex.prompt'), 'utf8'), /- The build needs Node 22\./);
+  m = await ok('/api/project/memory/set', { projectId: p1.id, id: proposed.id, remove: true });
+  assert.ok(!m.memory.some((x) => x.id === proposed.id));
+});
+
+test('🔁 Handoff: a new implementer is told what the last one left; ⟳ Update from base merges the latest base or refuses a conflict', { skip }, async () => {
+  const t7 = await ok('/api/task/create', { projectId: p1.id, title: 'Handoff' });
+  await ok('/api/task/set', { id: t7.id, implementer: 'chatgpt', testCmd: '' });
+  await ok('/api/task/set', { id: t7.id, phase: 'implement' });
+  await ok('/api/task/turn', { taskId: t7.id, provider: 'chatgpt', message: 'EDIT:half.txt:done by codex' });
+  const st = await ok('/api/task/set', { id: t7.id, implementer: 'claude' });
+  assert.strictEqual(st.task.handoff.from, 'chatgpt');
+  await ok('/api/task/turn', { taskId: t7.id, provider: 'claude', message: 'continue EDIT:rest.txt:done by claude' });
+  const prompt = fs.readFileSync(path.join(home, 'claude.prompt'), 'utf8');
+  assert.match(prompt, /HANDOFF: you take over this task from ChatGPT\. Their work is already in this folder\./);
+  assert.match(prompt, /ChatGPT: EDIT:half\.txt/);
+  assert.strictEqual((await (await fetch(`${base}/api/task?id=${t7.id}`)).json()).task.handoff, undefined, 'only on the first turn');
+  // Someone else changes main on GitHub: the task brings it in.
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-other-'));
+  g(other, 'clone', '-q', bare, '.'); g(other, 'config', 'user.email', 'o@x'); g(other, 'config', 'user.name', 'Other');
+  fs.writeFileSync(path.join(other, 'upstream.txt'), 'new on main\n'); g(other, 'add', '-A'); g(other, 'commit', '-qm', 'upstream'); g(other, 'push', '-q', 'origin', 'main');
+  const sy = await ok('/api/task/sync', { id: t7.id });
+  assert.strictEqual(sy.synced, true);
+  assert.strictEqual(sy.task.baseSha, g(bare, 'rev-parse', 'main'));
+  assert.ok(fs.existsSync(path.join(t7.worktree, 'upstream.txt')) && fs.existsSync(path.join(t7.worktree, 'half.txt')));
+  assert.strictEqual((await ok('/api/task/sync', { id: t7.id })).synced, false, 'already up to date');
+  // A conflicting change on main: nothing changes, and the file is named.
+  fs.writeFileSync(path.join(other, 'half.txt'), 'main says otherwise\n'); g(other, 'add', '-A'); g(other, 'commit', '-qm', 'conflict'); g(other, 'push', '-q', 'origin', 'main');
+  const headBefore = g(t7.worktree, 'rev-parse', 'HEAD');
+  const bad = await post('/api/task/sync', { id: t7.id });
+  assert.strictEqual(bad.status, 400); assert.match(bad.body.error, /conflicts with this task in: half\.txt\. Nothing was changed/);
+  assert.strictEqual(g(t7.worktree, 'rev-parse', 'HEAD'), headBefore);
+  assert.strictEqual(g(t7.worktree, 'status', '--porcelain'), '');
+  // The squash for review is against the new base: only this task's files.
+  await ok('/api/task/set', { id: t7.id, phase: 'review' });
+  const files = (await ok('/api/task/set', { id: t7.id })).files.map((f) => f.file).sort();
+  assert.deepStrictEqual(files, ['half.txt', 'rest.txt']);
+});
+
+test('Durable runs: after omniAI restarts, unsaved work in a task becomes a checkpoint and the task says so', { skip }, async () => {
+  const t8 = await ok('/api/task/create', { projectId: p1.id, title: 'Crash' });
+  fs.writeFileSync(path.join(t8.worktree, 'unsaved.txt'), 'half-written\n');
+  server.kill(); await new Promise((r) => server.once('exit', r));
+  server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: serverEnv, stdio: 'ignore' });
+  let t;
+  for (let i = 0; i < 80; i++) { try { t = (await (await fetch(`${base}/api/task?id=${t8.id}`)).json()).task; if (t?.recovered) break; } catch {} await new Promise((r) => setTimeout(r, 100)); }
+  assert.ok(t.recovered?.sha, 'recovered as a checkpoint');
+  assert.strictEqual(g(t8.worktree, 'status', '--porcelain'), '');
+  assert.match(g(t8.worktree, 'log', '-1', '--format=%s'), /recovered unsaved changes after omniAI restarted/);
+});

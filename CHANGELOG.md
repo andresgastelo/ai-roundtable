@@ -2,6 +2,17 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.24 — 2027-01-01
+**The team remembers, hands over cleanly, stays up to date and survives a crash.**
+- **🧠 Project memory** (task bar): facts every AI gets with each task in the project, so you stop repeating yourself. Only verified facts are used:
+  - what omniAI sees in the files itself (Node/Python/Unreal…, scripts, main libraries);
+  - the last test command that passed;
+  - facts you added or confirmed.
+  AIs can propose facts by ending their reply with "MEMORY: …". Those wait in 🧠 Memory until you ✓ Confirm them.
+- **🔁 Handoff:** when you change a task's implementer, the new one's first turn gets a note: who worked before, their checkpoints and how the tests stand. It continues the work instead of starting over.
+- **⟳ Update from base** (task bar, in Plan and Implement): brings the latest base branch (for example main from GitHub) into the task's own copy. If it conflicts, nothing changes and omniAI names the files. Reviews and approval start again after an update.
+- **Crash-safe tasks:** if omniAI closes or crashes during a turn, the unsaved work in a task becomes a checkpoint the next time omniAI starts. The task bar then says what happened.
+
 ## 0.8.23 — 2027-01-01
 **Safer by default: a verification gate, secret isolation and a test-command policy.**
 - **Verification gate on Push:** the 🚀 dialog shows whether the tests passed on *exactly* the commit you are approving (omniAI runs them itself).

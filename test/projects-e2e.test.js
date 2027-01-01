@@ -264,3 +264,20 @@ test('✍ Prompt for the whole project: saved once, used in every task chat of t
   assert.strictEqual(await page.evaluate(() => activePrompt()), 'Keep every change small.');
   assert.strictEqual(await page.evaluate(() => current().prompt), undefined, 'kept on the project, not this one chat');
 });
+
+test('🧠 Memory dialog: omniAI facts, add a fact, stop using it, remove it', { skip }, async () => {
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  await page.click('#tbMem');
+  await page.waitForSelector('#memDlg[open]');
+  assert.match(await page.locator('#memProj').innerText(), /my-project/);
+  await page.fill('#memNew', 'Keep the game under 50 MB.');
+  await page.press('#memNew', 'Enter');
+  await page.waitForFunction(() => /Keep the game under 50 MB\./.test(document.querySelector('#memList').textContent));
+  const row = page.locator('#memList .memrow', { hasText: 'Keep the game under 50 MB.' });
+  assert.match(await row.locator('.pill').innerText(), /✓ used/);
+  await row.getByRole('button', { name: 'Stop using' }).click();
+  await page.waitForFunction(() => /not used/.test(document.querySelector('#memList').textContent));
+  await page.locator('#memList .memrow', { hasText: 'Keep the game under 50 MB.' }).getByRole('button', { name: '✕' }).click();
+  await page.waitForFunction(() => !/50 MB/.test(document.querySelector('#memList').textContent));
+  await page.click('#memClose');
+});

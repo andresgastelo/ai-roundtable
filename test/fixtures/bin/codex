@@ -10,3 +10,6 @@ printf '%s' "$in" > "$HOME/codex.prompt"
 edit=$(printf '%s' "$in" | grep -o 'EDIT:[A-Za-z0-9._-]*:[A-Za-z0-9 ._-]*' | head -1)
 if [ -n "$edit" ] && [ "$sandbox" = "workspace-write" ] && [ -n "$dir" ]; then name=$(echo "$edit" | cut -d: -f2); text=$(echo "$edit" | cut -d: -f3); printf '%s\n' "$text" > "$dir/$name"; fi
 echo "codex saw $(printf '%s' "$in" | grep -c 'said\]') other replies" > "$f"; echo "log noise"
+# "SAY:text" in the request: add that line to the reply (e.g. a MEMORY: line).
+say=$(printf '%s' "$in" | grep -o 'SAY:[^"]*$' | head -1); [ -n "$say" ] && printf '\n%s\n' "${say#SAY:}" >> "$f"
+exit 0

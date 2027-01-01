@@ -537,6 +537,15 @@
   <div class="dlgfoot"><button id="gitClose" class="primary" type="button">Close</button></div>
 </dialog>
 
+<dialog id="memDlg">
+  <h2>🧠 Project memory · <span id="memProj"></span></h2>
+  <p class="sub">Every AI gets these facts with each task in this project, so you don't repeat yourself. Only facts omniAI checked itself, or that you confirmed, are used. AIs can propose facts (they start a line with "MEMORY:"); confirm the ones that are right.</p>
+  <div id="memFacts" class="small"></div>
+  <div id="memList" style="margin-top:8px"></div>
+  <div class="row" style="margin-top:8px; gap:6px"><input id="memNew" maxlength="300" style="flex:1" placeholder="e.g. The game runs at 60 fps on a GTX 1060; keep the draw calls under 500."><button type="button" class="primary small" id="memAdd">Add</button></div>
+  <div class="dlgfoot"><span class="small muted" id="memMsg"></span><button id="memClose" type="button">Close</button></div>
+</dialog>
+
 <dialog id="ppDlg">
   <h2>✍ Your prompt for this project</h2>
   <p class="sub">omniAI puts this in front of every message you type, so you don't have to repeat it. For example: "Answer in short steps. Use TypeScript. Never change the database schema." The AIs see it with each message; in the chat it is folded under "✍ with your prompt".</p>
@@ -1735,6 +1744,8 @@ function paintTaskBar() {
       <label class="small" title="After each implementer turn omniAI runs the tests itself. If they fail, it sends the end of the output back to the implementer to fix, at most this many times.">Fix rounds <select id="tbFix"><option value="0">0 (off)</option><option>1</option><option>2</option><option>3</option><option>5</option></select></label>
       <select id="tbRestore" class="small" title="Go back to a checkpoint"><option value="">⏪ Restore…</option></select>
       <button type="button" class="ghost small" id="tbSave">💾 Checkpoint</button>
+      <button type="button" class="ghost small" id="tbSync" title="Bring the latest base branch into this task (a merge in the task's own copy). On a conflict nothing changes.">⟳ Update from base</button>
+      <button type="button" class="ghost small" id="tbMem" title="Facts about this project every AI gets with each task. Only facts omniAI checked or you confirmed are used.">🧠 Memory</button>
       <button type="button" class="primary small" id="tbShip">🚀 Push / Open PR</button>
     </div>
     <div class="row small muted" id="tbHelp"></div>
@@ -1799,13 +1810,26 @@ function paintTaskBar() {
   for (const c of t.checkpoints.slice().reverse()) { const o = document.createElement('option'); o.value = c.sha; o.textContent = `${short(c.sha)} · ${c.label} · ${c.by}`; rs.appendChild(o); }
   rs.onchange = () => { if (rs.value && confirm('Go back to this checkpoint? Changes made after it are removed from the task (they stay in git history for a while).')) taskAction('/api/task/restore', { sha: rs.value }); else rs.value = ''; };
   $('tbSave').onclick = () => taskAction('/api/task/checkpoint', {}, $('tbSave'));
+  $('tbSync').style.display = t.phase === 'plan' || t.phase === 'implement' ? '' : 'none';
+  $('tbSync').onclick = async () => {
+    const b = $('tbSync'); b.disabled = true; b.textContent = 'Updating…';
+    try {
+      const r = await post('/api/task/sync', { id: t.id }); taskState = r; paintTaskBar();
+      const n = r.synced ? `⟳ Updated this task from the latest ${t.base} (${short(r.latest)}). Reviews and approval start again.` : `⟳ This task already has the latest ${t.base}.`;
+      const last = current()?.history.at(-1); if (last && r.synced) { (last.notes ||= []).push(n); saveChats(); }
+      divider($('log').lastElementChild || $('log'), n);
+    } catch (e) { alert(e.message); }
+    b.disabled = false; b.textContent = '⟳ Update from base';
+  };
+  $('tbMem').onclick = () => openMemory(t.projectId, taskState.project?.name || '');
   $('tbShip').style.display = t.phase === 'review' || t.phase === 'ship' ? '' : 'none';
   // Push waits for reviews: with none yet, the button says so and asks before opening.
   const nRev = taskState.reviewsForCandidate || 0;
   $('tbShip').textContent = nRev ? `🚀 Push / Open PR (${nRev} reviewer${nRev === 1 ? '' : 's'})` : '🚀 Push / Open PR (no reviews yet)';
   $('tbShip').classList.toggle('primary', nRev > 0);
   $('tbShip').onclick = () => { if (!nRev && !confirm('No AI has reviewed this candidate yet.\n\nAsk your reviewers first (send a message in Review). Open Push anyway?')) return; openShip(); };
-  $('tbHelp').textContent = PHASE_HELP[t.phase] + (t.phase === 'implement' ? ` Implementer: ${t.implementer ? label(t.implementer) : 'not chosen'}.` : '') +
+  $('tbHelp').textContent = (t.recovered ? `⚠ omniAI closed ${t.recovered.by ? `during ${label(t.recovered.by)}'s turn` : 'with unsaved changes in this task'}; the work so far was saved as checkpoint ${short(t.recovered.sha) || '(nothing had changed)'}. ` : '') +
+    (t.handoff ? `🔁 ${label(t.implementer)} gets a handoff note from ${label(t.handoff.from)} on its first turn. ` : '') + PHASE_HELP[t.phase] + (t.phase === 'implement' ? ` Implementer: ${t.implementer ? label(t.implementer) : 'not chosen'}.` : '') +
     (t.phase === 'review' ? ` Reviewers who checked this candidate: ${taskState.reviewsForCandidate}.` : '') + (t.pr ? ` · Pull request: ${t.pr.url}` : '') + (t.approval ? ` · ✓ Approved ${short(t.approval.sha)}` : '');
   const pp = t.pendingPatch;
   if (pp) {
@@ -2127,6 +2151,40 @@ document.addEventListener('mouseover', (e) => {
 });
 document.addEventListener('mouseout', (e) => { const el = e.target.closest?.('.member[data-id], .card[data-id]'); if (el && !el.contains(e.relatedTarget)) hideUsage(); });
 $('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); } });
+// 🧠 Project memory
+let memProject = '';
+async function openMemory(projectId, name) {
+  memProject = projectId; $('memProj').textContent = name; $('memMsg').textContent = '';
+  const r = await post('/api/project/memory', { projectId });
+  paintMemory(r);
+  $('memDlg').showModal();
+}
+function paintMemory(r) {
+  $('memFacts').innerHTML = '';
+  for (const f of r.facts || []) { const d = document.createElement('div'); d.textContent = `✓ ${f} (checked by omniAI)`; $('memFacts').appendChild(d); }
+  const box = $('memList'); box.innerHTML = '';
+  if (!r.memory?.length) box.innerHTML = '<div class="small muted">Nothing saved yet.</div>';
+  for (const m of r.memory || []) {
+    const row = document.createElement('div'); row.className = 'row memrow'; row.style.gap = '6px';
+    row.innerHTML = '<span class="pill"></span><span style="flex:1"></span><button type="button" class="small ok"></button><button type="button" class="small">✕</button>';
+    const [pill, txt] = row.querySelectorAll('span'); const [conf, del] = row.querySelectorAll('button');
+    pill.textContent = m.verified ? '✓ used' : m.by === 'you' ? 'not used' : `proposed by ${label(m.by)}`; pill.className = 'pill' + (m.verified ? ' ok' : ' warn');
+    txt.textContent = m.text;
+    conf.textContent = m.verified ? 'Stop using' : '✓ Confirm';
+    conf.onclick = async () => paintMemory(await post('/api/project/memory/set', { projectId: memProject, id: m.id, verified: !m.verified }));
+    del.title = 'Remove'; del.onclick = async () => paintMemory(await post('/api/project/memory/set', { projectId: memProject, id: m.id, remove: true }));
+    box.appendChild(row);
+  }
+}
+$('memAdd').onclick = async () => {
+  const v = $('memNew').value.trim(); if (!v) return;
+  try { const r = await post('/api/project/memory/add', { projectId: memProject, text: v }); $('memNew').value = ''; paintMemory({ ...r, facts: null }); await openMemoryFacts(); }
+  catch (e) { $('memMsg').textContent = e.message; }
+};
+async function openMemoryFacts() { paintMemory(await post('/api/project/memory', { projectId: memProject })); }
+$('memNew').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('memAdd').click(); } });
+$('memClose').onclick = () => $('memDlg').close();
+
 // ✍ Your prompt: saved with the chat, or for a whole 📁 project (every task chat in it); put before each typed message.
 let projectPrompts = load('omniai-project-prompts', {});
 let pendingPrompt = null;

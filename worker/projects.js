@@ -205,7 +205,11 @@ function invalidate(t, why) {
 }
 function setImplementer(id, pid) {
   return update(id, (t) => {
-    if (t.implementer && t.implementer !== pid) invalidate(t, 'implementer changed');
+    if (t.implementer && t.implementer !== pid) {
+      invalidate(t, 'implementer changed');
+      // Cross-implementer handoff: the next implementer's first turn is told what the last one left behind.
+      if (t.checkpoints.length || t.tests) t.handoff = { from: t.implementer, at: Date.now() };
+    }
     t.implementer = String(pid || '');
     t.reviewers = t.reviewers.filter((r) => r !== t.implementer);
   });
@@ -228,6 +232,119 @@ const POLICY = [
   [/\b(sudo|runas)\b/i, 'it asks for administrator rights.'],
 ];
 function commandPolicy(cmd) { for (const [re, why] of POLICY) if (re.test(cmd)) return why; return ''; }
+
+// ---------- 🧠 Verified project memory ----------
+// Facts every AI gets with each task of the project. Only VERIFIED facts are given to the AIs:
+// ones omniAI checked itself (from the files and its own test runs), and ones you confirmed.
+// AIs can propose facts (a line starting with "MEMORY:"); they wait for you to confirm them.
+function projectOf(idOrTask) { return getProject(typeof idOrTask === 'string' ? idOrTask : idOrTask.projectId); }
+function memoryList(projectId) { return (getProject(projectId).memory ||= []); }
+function addMemory(projectId, text, { by = 'you', verified = by === 'you' } = {}) {
+  text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!text) throw new TaskError('Write the fact to remember.');
+  const list = memoryList(projectId);
+  if (list.some((m) => m.text.toLowerCase() === text.toLowerCase())) return list;
+  if (list.length >= 60) throw new TaskError('This project already remembers 60 facts. Remove some first.');
+  list.push({ id: newId('m'), text, by, verified: !!verified, at: Date.now() });
+  save(); return list;
+}
+function setMemory(projectId, memId, { verified, text, remove } = {}) {
+  const list = memoryList(projectId);
+  const i = list.findIndex((m) => m.id === memId);
+  if (i < 0) throw new TaskError('That memory entry is gone.');
+  if (remove) list.splice(i, 1);
+  else { if (typeof verified === 'boolean') list[i].verified = verified; if (typeof text === 'string' && text.trim()) list[i].text = text.replace(/\s+/g, ' ').trim().slice(0, 300); }
+  save(); return list;
+}
+// Facts omniAI can see for itself in the project files (always true for this commit).
+function autoFacts(dir) {
+  const has = (f) => fs.existsSync(path.join(dir, f));
+  const facts = [];
+  let files = [];
+  try { files = fs.readdirSync(dir); } catch {}
+  if (has('package.json')) {
+    let pkg = {}; try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch {}
+    const pm = has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : has('bun.lockb') ? 'bun' : 'npm';
+    facts.push(`Node.js project (${pm})${pkg.type === 'module' ? ', ES modules' : ''}${Object.keys(pkg.scripts || {}).length ? `; scripts: ${Object.keys(pkg.scripts).slice(0, 8).join(', ')}` : ''}.`);
+    const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+    const notable = deps.filter((d) => /^(react|vue|svelte|next|vite|three|express|typescript|jest|vitest|mocha|playwright|electron|phaser|pixi\.js)$/.test(d));
+    if (notable.length) facts.push(`Uses ${notable.join(', ')}.`);
+  }
+  if (has('requirements.txt') || has('pyproject.toml')) facts.push(`Python project (${has('pyproject.toml') ? 'pyproject.toml' : 'requirements.txt'}).`);
+  if (has('Cargo.toml')) facts.push('Rust project (Cargo).');
+  if (has('go.mod')) facts.push('Go project (go.mod).');
+  if (files.some((f) => /\.uproject$/i.test(f))) facts.push(`Unreal Engine project (${files.find((f) => /\.uproject$/i.test(f))}).`);
+  if (files.some((f) => /\.(sln|csproj)$/i.test(f))) facts.push('.NET project.');
+  if (has('index.html')) facts.push('Has index.html at the root (can be played in the browser with ▶ Play).');
+  return facts;
+}
+// The memory block for an AI's message: omniAI's own facts, the last verified test command, your confirmed facts.
+function memoryContext(t) {
+  const p = projectOf(t);
+  const lines = autoFacts(t.worktree).map((f) => `- ${f} (checked by omniAI)`);
+  const lastPass = load().tasks.filter((x) => x.projectId === p.id && x.tests?.passed).sort((a, b) => b.tests.at - a.tests.at)[0];
+  if (lastPass) lines.push(`- Tests run with \`${lastPass.tests.cmd}\` (passed in task "${lastPass.title}", ${new Date(lastPass.tests.at).toISOString().slice(0, 10)}; checked by omniAI)`);
+  for (const m of (p.memory || []).filter((x) => x.verified)) lines.push(`- ${m.text}`);
+  return lines.length ? `PROJECT MEMORY (verified facts about this project):\n${lines.join('\n')}\nIf you learn something lasting about this project, add a line starting with "MEMORY:" at the end of your reply; the user confirms it before it is used.` : 'If you learn something lasting about this project, add a line starting with "MEMORY:" at the end of your reply; the user confirms it before it is used.';
+}
+// "MEMORY: …" lines an AI wrote become unconfirmed memory (the user confirms them).
+function proposeMemory(t, by, text) {
+  const found = [...String(text).matchAll(/^\s*(?:[-*]\s*)?\**MEMORY:\**\s*(.{3,300})$/gim)].map((m) => m[1].trim()).slice(0, 5);
+  for (const f of found) { try { addMemory(t.projectId, f, { by, verified: false }); } catch {} }
+  return found;
+}
+
+// The handoff note for a new implementer: who worked before, what they saved, how the tests stand.
+function handoffNote(t, labelOf = (x) => x) {
+  if (!t.handoff) return '';
+  const cps = t.checkpoints.slice(-8).map((c) => `  - ${c.sha.slice(0, 10)} ${c.label} (${c.by})`).join('\n');
+  return `HANDOFF: you take over this task from ${labelOf(t.handoff.from)}. Their work is already in this folder.` +
+    (cps ? `\nTheir checkpoints (latest last):\n${cps}` : '') + `\n${testSummary(t)}\nStart by reading the changed files, then continue the task; don't redo what is done.`;
+}
+function clearHandoff(id) { return update(id, (t) => { delete t.handoff; }); }
+
+// ⟳ Update from base: bring the latest base branch into the task branch (a merge commit in the task copy).
+// Only in Plan/Implement with no unsaved changes; on a conflict nothing changes and the files are listed.
+async function syncFromBase(id) {
+  const t = getTask(id);
+  const p = getProject(t.projectId);
+  if (!['plan', 'implement'].includes(t.phase)) throw new TaskError('Update from base in Plan or Implement (go back to Implement first).');
+  if (await isDirty(t)) await checkpoint(id, 'before update from base');
+  let ref = t.base;
+  if (p.remote) {
+    const f = await git(p.path, ['fetch', '--quiet', 'origin', t.base], { timeoutMs: 300000 });
+    if (f.code !== 0) throw new TaskError(`Could not get the latest "${t.base}" from GitHub: ${(f.err || f.out).trim().split('\n').pop()}`);
+    ref = `origin/${t.base}`;
+  }
+  const latest = await gitOk(p.path, ['rev-parse', `${ref}^{commit}`]);
+  if ((await git(t.worktree, ['merge-base', '--is-ancestor', latest, 'HEAD'])).code === 0) return { task: pub(t), changed: false, latest };
+  const m = await git(t.worktree, ['merge', '--no-edit', '--no-ff', '-m', `Update from ${t.base}`, latest], { who: OMNI });
+  if (m.code !== 0) {
+    const conflicts = (await git(t.worktree, ['diff', '--name-only', '--diff-filter=U'])).out.trim().split('\n').filter(Boolean);
+    await git(t.worktree, ['merge', '--abort']);
+    const e = new TaskError(`The latest ${t.base} conflicts with this task in: ${conflicts.join(', ') || 'some files'}. Nothing was changed. Ask the implementer to update those files, or restart the task from the new base.`);
+    e.conflicts = conflicts; throw e;
+  }
+  const sha = await head(t);
+  return { task: update(id, (x) => { x.baseSha = latest; x.checkpoints.push({ sha, label: `updated from ${x.base}`, by: OMNI.name, at: Date.now() }); x.candidateSha = ''; invalidate(x, 'updated from base'); }), changed: true, latest };
+}
+
+// After omniAI was closed or crashed in the middle of a turn: nothing is lost. Unsaved work in a task becomes a
+// checkpoint, and the turn that was running is noted so the page can say so.
+function markRunning(id, pid, turnId) { return update(id, (t) => { t.running = { by: pid, turnId, at: Date.now() }; }); }
+function clearRunning(id) { try { return update(id, (t) => { delete t.running; }); } catch { return null; } }
+async function recoverAfterRestart() {
+  const out = [];
+  for (const t of load().tasks.filter((x) => !x.closed)) {
+    try {
+      if (!fs.existsSync(t.worktree)) continue;
+      const was = t.running;
+      const sha = await checkpoint(t.id, was ? 'recovered after omniAI closed during a turn' : 'recovered unsaved changes after omniAI restarted');
+      if (was || sha) { update(t.id, (x) => { delete x.running; x.recovered = { by: was?.by || '', sha: sha || '', at: Date.now() }; }); out.push(t.id); }
+    } catch (e) { cfg.log('recover-failed', t.id, e.message); }
+  }
+  return out;
+}
 
 // How many times omniAI sends failing test output back to the implementer after its turn (0 = never).
 function repairRoundsOf(t) { return Number.isInteger(t.repairRounds) ? t.repairRounds : 2; }
@@ -402,7 +519,7 @@ async function fileContext(id, request, budget = 60000) {
 module.exports = {
   detectTestCmd,
   init, TaskError, PHASES, githubStatus, createGithubProject, listProjects, getProject, addLocalProject, cloneProject, removeProject,
-  repairRoundsOf, setRepairRounds, commandPolicy,
+  repairRoundsOf, setRepairRounds, commandPolicy, addMemory, setMemory, memoryList, autoFacts, memoryContext, proposeMemory, handoffNote, clearHandoff, syncFromBase, markRunning, clearRunning, recoverAfterRestart,
   createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,
   checkpoint, restore, squashForReview, addReview, status, diff, runTests, readLog, testSummary,
   extractDiff, proposePatch, applyPatch, fileContext, aiEnv, git, gitOk, head, isDirty, update, invalidate, OMNI, ID,
