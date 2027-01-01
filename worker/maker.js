@@ -1,4 +1,4 @@
-// 🎨 Make: 3D models made from the chat with your own Meshy account.
+// 🎨 Make: 3D models made from the chat with your own Meshy account, and 🎬 free videos made on this computer (comfy.js).
 // - Nothing is paid for without your click: the page shows the estimate first and sends back the most it may cost.
 // - Never paid twice: every job has its own id in Meshy's journal, and the task's id is saved before anything else.
 //   A lost connection, a timeout or closing omniAI only means looking again at the same task.
@@ -42,7 +42,7 @@ function objToStl(text) {
 }
 
 // opts: meshy() -> command or null; file: makes.json; log; pollMs
-function createMaker({ meshy, file, log = () => {}, pollMs = 6000 }) {
+function createMaker({ meshy, comfy, file, log = () => {}, pollMs = 6000 }) {
   const valid = (v) => v && typeof v === 'object' && !Array.isArray(v);
   const all = () => readJson(file, {}, { ok: valid, log });
   const get = (id) => (ID.test(id) ? all()[id] || null : null);
@@ -103,12 +103,68 @@ function createMaker({ meshy, file, log = () => {}, pollMs = 6000 }) {
     return get(id);
   }
 
+  // o: { prompt, recipe, size, seconds, image, baseDir, chatId }. Free: it runs on this computer.
+  async function startVideo(o) {
+    const prompt = clean(o.prompt, 2000), recipe = String(o.recipe || '').slice(0, 60);
+    if (!prompt) throw new MakeError('Say what should happen in the video.');
+    const st = await comfy.status();
+    if (!st.running) throw new MakeError('ComfyUI is not open. Open it, then try again.');
+    const r = st.recipes.find((x) => x.id === recipe);
+    if (!r) throw new MakeError('Pick what makes the video.');
+    if (!r.ready) throw new MakeError(`ComfyUI is missing: ${r.missing.join(', ')}.`);
+    const id = 'mk-' + crypto.randomBytes(8).toString('hex'), dir = path.join(o.baseDir, `video-${slug(prompt)}-${id.slice(3, 9)}`);
+    const job = { id, kind: 'video', chatId: o.chatId, prompt, recipe, by: r.label, size: String(o.size || 'wide').slice(0, 20), seconds: [2, 3, 5].includes(Number(o.seconds)) ? Number(o.seconds) : 3, dir, comfyId: crypto.randomUUID(), status: 'sending', progress: 0, created: Date.now() };
+    fs.mkdirSync(dir, { recursive: true });
+    if (o.image) fs.writeFileSync(path.join(dir, `reference.${o.image.ext}`), o.image.buf);
+    save(id, job);
+    try { save(id, { comfyId: await comfy.queue(st.base, job.comfyId, { recipe, prompt, size: job.size, seconds: job.seconds, image: o.image }), status: 'making' }); } catch (e) { fail(id, e.message); return get(id); }
+    log('make-start', id, 'video');
+    run(id);
+    return get(id);
+  }
+  async function runVideo(id) {
+    const job = get(id), until = Date.now() + 12 * 3600000;
+    let off = null, steps = 0;
+    try {
+      for (let lost = 0; ;) {
+        if (get(id).status === 'failed') return; // stopped by you
+        const c = await comfy.find(), l = c && await comfy.look(c.base, job.comfyId).catch(() => null);
+        if (!l || l.state === 'gone') { // closed, restarting, or its list was cleared
+          if (++lost >= 10) return fail(id, 'ComfyUI was closed or forgot this video before it was finished. It was free, so just make it again.');
+        } else {
+          lost = 0;
+          if (l.state === 'error') return fail(id, /out of memory|allocat/i.test(l.error) ? `${l.error} — your graphics card ran out of memory: choose a shorter video or the small size.` : l.error);
+          if (l.state === 'done') {
+            save(id, { progress: 100, status: 'saving' });
+            if (!l.files.length) return fail(id, 'ComfyUI finished but made no video or picture. Does the workflow end in a Save node?');
+            for (const [i, f] of l.files.slice(0, 8).entries()) await comfy.save(c.base, f, path.join(job.dir, `result${i ? `-${i + 1}` : ''}${path.extname(f.filename).toLowerCase()}`));
+            const files = listFiles(job.dir);
+            save(id, { status: 'done', files, preview: files.find((f) => /^result/.test(f.name))?.name || '', facts: {}, notes: [], error: '', finished: Date.now() });
+            return log('make-done', id);
+          }
+          off ||= comfy.follow(c.base, job.comfyId, (p) => { steps = p; });
+          const waiting = l.state === 'waiting';
+          if (steps !== get(id).progress || waiting !== !!get(id).waiting) save(id, { progress: steps, waiting, status: 'making' });
+        }
+        if (Date.now() > until) return fail(id, 'This took more than 12 hours, so omniAI stopped looking.');
+        await new Promise((r) => setTimeout(r, Math.min(pollMs, 3000)));
+      }
+    } finally { off?.(); }
+  }
+  async function stop(id) {
+    const job = get(id), c = job?.kind === 'video' && await comfy.find();
+    if (!c) throw new MakeError('ComfyUI is not open, so there is nothing to stop.');
+    await comfy.stop(c.base, job.comfyId);
+    if (['sending', 'making'].includes(get(id).status)) fail(id, 'Stopped by you.');
+    return get(id);
+  }
+
   function createArgs(job) {
     const a = job.image ? ['image-to-3d', 'create', `--image-url=${job.image}`] : ['text-to-3d', 'create', `--prompt=${job.prompt}`];
     a.push('--target-formats', USES[job.use].formats.join(','), '--thumbnail-resolution', '1024', '--operation-id', job.id);
     return a.concat(job.colour ? ['--texture-model', 'meshy-7', '--texture-resolution', '4k', '--enable-pbr'] : ['--should-texture=false']);
   }
-  const fail = (id, error, status = 'failed') => { log('make-' + status, id); return save(id, { status, error: clean(error, 600), finished: Date.now() }); };
+  const fail = (id, error, status = 'failed') => { if (get(id)?.error === 'Stopped by you.') return get(id); log('make-' + status, id); return save(id, { status, error: clean(error, 600), finished: Date.now() }); };
   const UNSURE = 'omniAI could not confirm whether Meshy started this. Look in your models on meshy.ai before you make it again, so you don’t pay twice. “Look again” checks for you.';
 
   async function run(id) {
@@ -116,6 +172,7 @@ function createMaker({ meshy, file, log = () => {}, pollMs = 6000 }) {
     active.add(id);
     try {
       let job = get(id);
+      if (job.kind === 'video') return await runVideo(id);
       if (!job.taskId) {
         // After a restart or "Look again": ask Meshy's journal. Only a job that was never tried may be sent.
         let taskId = '';
@@ -155,7 +212,7 @@ function createMaker({ meshy, file, log = () => {}, pollMs = 6000 }) {
       const d = await cli(['download', job.taskId, '-o', job.dir], 900000);
       if (!d.ok) return fail(id, `The model is made, but saving it failed: ${explain(d)} Press “Look again” to save it (no new credits).`, 'unsure');
       await finish(job);
-    } catch (e) { log('make-error', id, e.message); fail(id, `${e.message} Press “Look again” (no new credits).`, 'unsure'); } finally { active.delete(id); }
+    } catch (e) { log('make-error', id, e.message); if (get(id).kind === 'video') fail(id, e.message); else fail(id, `${e.message} Press “Look again” (no new credits).`, 'unsure'); } finally { active.delete(id); }
   }
 
   const listFiles = (dir) => fs.readdirSync(dir).filter((n) => !n.startsWith('.') && !/meta\.json$/.test(n) && fs.statSync(path.join(dir, n)).isFile()).map((name) => ({ name, size: fs.statSync(path.join(dir, name)).size }));
@@ -197,8 +254,8 @@ function createMaker({ meshy, file, log = () => {}, pollMs = 6000 }) {
     return job?.files?.some((f) => f.name === name) ? path.join(job.dir, name) : null;
   }
   // What the page may see.
-  const view = (j) => j && { id: j.id, kind: j.kind, prompt: j.prompt, use: j.use, heightMm: j.heightMm, status: j.status, progress: j.progress, credits: j.credits ?? null, error: j.error || '', facts: j.facts || {}, notes: j.notes || [], files: j.files || [], preview: j.preview || '', dir: j.dir, seconds: Math.round(((j.finished || Date.now()) - j.created) / 1000) };
-  return { estimate, start, get: (id) => view(get(id)), dirOf: (id) => get(id)?.dir || null, again: (id) => view(again(id)), resume, filePath, view, cli };
+  const view = (j) => j && { id: j.id, kind: j.kind, prompt: j.prompt, use: j.use, heightMm: j.heightMm, recipe: j.recipe, by: j.by, size: j.size, length: j.seconds, waiting: !!j.waiting, status: j.status, progress: j.progress, credits: j.credits ?? null, error: j.error || '', facts: j.facts || {}, notes: j.notes || [], files: j.files || [], preview: j.preview || '', dir: j.dir, seconds: Math.round(((j.finished || Date.now()) - j.created) / 1000) };
+  return { estimate, start, startVideo, stop, get: (id) => view(get(id)), dirOf: (id) => get(id)?.dir || null, again: (id) => view(again(id)), resume, filePath, view, cli };
 }
 
 module.exports = { createMaker, objToStl, MakeError, USES };

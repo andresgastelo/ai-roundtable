@@ -84,6 +84,13 @@
     const m = t.match(/^(?:(?:hey|hi|ok|okay|now|please|omni ?ai)[,!]? )*(?:(?:can|could|would|will) you (?:please )?|(?:i|we)(?: want| need|(?: would|'d|’d) like)(?: you)? to |let(?:'|’)?s )?(?:please )?(?:make|create|generate|build|design|model|sculpt|(?:i|we) (?:want|need)|give me)\b(.*)$/i);
     if (!m) return null;
     const rest = m[1].trim();
+    // 🎬 "generate a video of a llama surfing"
+    const v = rest.match(/^(?:(?:me|us) )?(?:(?:an?|the|some|one|my|another|new) )*((?:[\w'’-]+ ){0,5}?)(videos?(?: clips?)?|movie clip|film clip|short film|animated clip)\b(?! ?(?:game|games|player|app|application|web|site|page|editor|editing|script|call|chat|conference|platform|library|tutorial|plan|list|title|description|downloader|converter|generator|tool|idea|ideas|store|intro text))/i);
+    if (v && !/\b(?:of|for|about|list|plan|web ?site|site|app|application|page|script|guide|game|store|outline|storyboard)\b/i.test(v[1])) {
+      const s = t.match(/\b(\d+) ?-?(?:s|sec|secs|seconds?)\b/i);
+      const p = `${v[1]}${rest.slice(v[0].length)}`.replace(/\b(?:with|using|in) (?:comfy ?ui|wan(?: ?2\.2)?)\b/gi, '').replace(/\s+/g, ' ').replace(/^[ ,.:-]+|[ ,]+$/g, '').replace(/^(?:of|about|showing|where|that shows|with) /i, '').trim();
+      return { kind: 'video', prompt: /^[.!?]*$/.test(p) ? '' : p, seconds: s ? Number(s[1]) : 0, tall: /\b(?:tiktok|reels?|shorts|vertical|portrait|9:16)\b/i.test(t) };
+    }
     const noun = /^(?:(?:me|us) )?(?:(?:an?|the|some|one|my|another|new) )*((?:[\w'’-]+ ){0,5}?)(3-?d[- ](?:printable )?(?:model|asset|object|character|print|figure|figurine|prop|mesh|sculpture)|(?:game|blender|unreal|unity|meshy) (?:asset|model|prop)|asset|stl|glb|fbx|(?:printable|low[- ]poly) (?:model|figure|figurine)|3-?d[- ]printed(?= \w))s?\b(?! ?(?:viewer|app|application|web|site|page|player|editor|script|plan|list|guide|tutorial|generator|library|store|shop|pipeline|manager|game|tool|folder|file format))/i;
     const n = rest.match(noun), meshy = /\b(?:with|using|in|on|from) meshy\b/i.test(t), printed = /\b(?:for|to) (?:my )?3-?d[- ]?print(?:ing|er)?\b/i.test(t);
     const other = /\b(?:of|for|about|list|plan|web ?site|site|app|application|page|script|guide|tutorial|video|game|store|shop|business|budget|logo|comparison)\b/i;

@@ -15,6 +15,7 @@ const localEdit = require('./worker/localedit.js');
 const proj = require('./worker/projects.js');
 const publisher = require('./worker/publish.js');
 const { createMaker, MakeError } = require('./worker/maker.js');
+const { createComfy } = require('./worker/comfy.js');
 
 // --- tiny .env loader (no dependency) ---
 // When packaged as a single executable (build.js), the page is built in and settings live next to the program.
@@ -521,16 +522,17 @@ const TOOLS = {
     find: findUnreal, installUrl: 'https://www.unrealengine.com/download',
   },
 };
-const maker = createMaker({ meshy: () => TOOLS.meshy.find(), file: path.join(DATA_DIR(), 'makes.json'), log, pollMs: Number(process.env.OMNI_MAKE_POLL) || undefined });
+const comfy = createComfy({ url: () => process.env.COMFYUI_URL || '', dir: path.join(DATA_DIR(), 'video-workflows') });
+const maker = createMaker({ comfy, meshy: () => TOOLS.meshy.find(), file: path.join(DATA_DIR(), 'makes.json'), log, pollMs: Number(process.env.OMNI_MAKE_POLL) || undefined });
 // The picture to work from, if one is attached (Meshy takes JPEG, PNG and WebP).
 function makeImage(files) {
   const f = readFiles(files)[0];
   if (!f) return null;
   const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[f.type];
-  if (!ext) throw new BadRequest('Meshy can start from a PNG, JPEG or WebP picture.');
+  if (!ext) throw new BadRequest('Use a PNG, JPEG or WebP picture to start from.');
   return { ext, buf: f.buf };
 }
-const MEDIA_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+const MEDIA_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
 
 async function toolsStatus() {
   const out = {};
@@ -2251,14 +2253,18 @@ const server = http
         const q = new URL(req.url, 'http://x').searchParams, p = maker.filePath(q.get('id') || '', q.get('name') || '');
         if (!p || !fs.existsSync(p)) return send(res, 404, { error: 'That file is not there any more.' });
         const type = MEDIA_TYPES[path.extname(p).slice(1).toLowerCase()];
-        res.writeHead(200, { 'content-type': type || 'application/octet-stream', 'content-length': fs.statSync(p).size, 'x-content-type-options': 'nosniff', 'content-disposition': `${type ? 'inline' : 'attachment'}; filename="${path.basename(p).replace(/[^\w.-]/g, '_')}"` });
-        return fs.createReadStream(p).pipe(res);
+        const size = fs.statSync(p).size, rg = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''); // (videos: lets you jump to any moment)
+        const from = rg ? Number(rg[1]) : 0, to = rg && rg[2] ? Math.min(Number(rg[2]), size - 1) : size - 1;
+        if (rg && (from >= size || from > to)) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
+        res.writeHead(rg ? 206 : 200, { 'accept-ranges': 'bytes', ...(rg ? { 'content-range': `bytes ${from}-${to}/${size}` } : {}), 'content-type': type || 'application/octet-stream', 'content-length': size ? to - from + 1 : 0, 'x-content-type-options': 'nosniff', 'content-disposition': `${type ? 'inline' : 'attachment'}; filename="${path.basename(p).replace(/[^\w.-]/g, '_')}"` });
+        return size ? fs.createReadStream(p, { start: from, end: to }).pipe(res) : res.end();
       }
+      if (req.method === 'GET' && req.url === '/api/make/video') return send(res, 200, await comfy.status());
       if (req.method === 'GET' && req.url.startsWith('/api/make?')) {
         const j = maker.get(new URL(req.url, 'http://x').searchParams.get('id') || '');
         return j ? send(res, 200, j) : send(res, 404, { error: 'omniAI no longer knows this one. Its files are still in the chat’s folder.' });
       }
-      if (req.method === 'POST' && /^\/api\/make\/(estimate|start|again|open|view)$/.test(req.url)) {
+      if (req.method === 'POST' && /^\/api\/make\/(estimate|start|again|open|view|stop|workflow|comfy)$/.test(req.url)) {
         const b = await readBody(req, MAX_REPLY_BYTES), what = req.url.split('/').pop();
         try {
           if (what === 'estimate') {
@@ -2267,6 +2273,13 @@ const server = http
               if (img) fs.writeFileSync(path.join(tmp, `picture.${img.ext}`), img.buf);
               return send(res, 200, await maker.estimate({ image: img ? path.join(tmp, `picture.${img.ext}`) : '' }));
             } finally { if (tmp) fs.rmSync(tmp, { recursive: true, force: true }); }
+          }
+          if (what === 'comfy') { if (process.env.OPEN_BROWSER !== '0') openBrowser('https://www.comfy.org/download'); return send(res, 200, { opened: true }); }
+          if (what === 'workflow') { try { return send(res, 200, { id: comfy.addWorkflow(b.name, b.text) }); } catch (e) { throw new MakeError(e.message); } }
+          if (what === 'stop') return send(res, 200, maker.view(await maker.stop(b.id)));
+          if (what === 'start' && b.kind === 'video') {
+            const work = checkWorkdir(b.workdir);
+            return send(res, 200, maker.view(await maker.startVideo({ prompt: b.prompt, recipe: b.recipe, size: b.size, seconds: b.seconds, image: makeImage(b.files), chatId: String(b.chatId || ''), baseDir: work ? path.join(work, 'assets', 'videos') : chatFolder(b.chatId) })));
           }
           if (what === 'start') {
             const work = checkWorkdir(b.workdir); // Work mode: into your project; otherwise this chat's own folder

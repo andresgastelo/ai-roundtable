@@ -5,7 +5,8 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
-let chromium;
+const { startComfy } = require('./fixtures/fake-comfy.js');
+let chromium, comfy;
 try { ({ chromium } = require('playwright')); } catch {}
 const skip = !chromium ? 'playwright not installed' : process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
 const PORT = 4100 + Math.floor(Math.random() * 30), base = `http://localhost:${PORT}`;
@@ -17,17 +18,18 @@ const shot = (n) => (process.env.SHOTS ? page.screenshot({ path: path.join(proce
 test.before(async () => {
   if (skip) return;
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-makeui-')); fs.writeFileSync(path.join(home, 'calls'), '');
+  comfy = await startComfy();
   const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_NO_TERMINAL: '1', OMNI_DATA_DIR: path.join(home, 'data'), OMNI_UPDATES: 'off', OMNI_MAKE_POLL: '300',
-    MESHY_CLI: path.join(__dirname, 'fixtures', 'fake-meshy.js'), FAKE_MESHY: home };
+    MESHY_CLI: path.join(__dirname, 'fixtures', 'fake-meshy.js'), FAKE_MESHY: home, COMFYUI_URL: comfy.url };
   for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'META_API_KEY', 'MUSE_CLI_COMMAND']) delete env[k];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(`${base}/api/version`); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   browser = await chromium.launch(); page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-  await page.route('**/api/reply', (r) => { const b = r.request().postDataJSON(); asked.push(b); return r.fulfill({ json: { text: /grade the 3D model/.test(b.message) ? `**Score:** ${b.provider === 'claude' ? 6 : 8}/10\n**Good:** the shape\n**Problems:** the legs are thin\n**Better prompt:** a sturdy llama by ${b.provider}` : 'ok' } }); });
+  await page.route('**/api/reply', (r) => { const b = r.request().postDataJSON(); asked.push(b); return r.fulfill({ json: { text: /grade the (3D model|video)/.test(b.message) ? `**Score:** ${b.provider === 'claude' ? 6 : 8}/10\n**Good:** the shape\n**Problems:** the legs are thin\n**Better prompt:** a sturdy llama by ${b.provider}` : 'ok' } }); });
   page.on('dialog', (d) => { alerts.push(d.message()); d.accept(); });
   await page.goto(base); await page.waitForSelector('.member .seg'); await page.selectOption('#rounds', '0');
 });
-test.after(async () => { await browser?.close(); server?.kill(); });
+test.after(async () => { await browser?.close(); server?.kill(); comfy?.close(); });
 const say = async (t) => { await page.fill('#input', t); await page.press('#input', 'Enter'); };
 
 test('typing it opens the window with the price; Cancel gives the message back; asking the AIs instead works', { skip }, async () => {
@@ -83,4 +85,27 @@ test('too few credits, a price above your limit, or no Meshy: it says so and can
   await page.route('**/api/tools', (r) => r.fulfill({ json: {} })); await page.click('#makeBtn');
   await page.waitForFunction(() => /not set up yet/.test($('mkCost').textContent)); await page.click('#mkCancel'); await page.unroute('**/api/tools');
   assert.strictEqual(paid(), 1); assert.deepStrictEqual(alerts, []);
+});
+
+test('🎬 "generate a video of…": free, made on this computer, plays in the chat, and the AIs grade pictures from it', { skip }, async () => {
+  asked.length = 0;
+  await say('generate a video of a llama surfing, 5 seconds'); await page.waitForSelector('#mkGo:not([disabled])');
+  assert.match(await page.textContent('#mkGo'), /free/); assert.strictEqual(await page.inputValue('#mkPrompt'), 'a llama surfing, 5 seconds'); assert.strictEqual(await page.inputValue('#mkSecs'), '5');
+  assert.ok(!(await page.isVisible('#mkUse')) && await page.isVisible('#mkShape')); await shot('video-dialog');
+  await page.click('#mkGo');
+  await page.waitForFunction(() => !busy && current().history.at(-1).kind === 'grade' && current().history.at(-1).notes?.length);
+  assert.strictEqual(comfy.state.prompts.length, 1); assert.strictEqual(paid(), 1, 'no credits');
+  assert.ok(asked.length); for (const a of asked) { assert.deepStrictEqual(a.files.map((f) => f.name), ['1-start.jpg', '2-middle.jpg', '3-end.jpg']); assert.strictEqual(new Set(a.files.map((f) => f.data)).size, 3, 'three different moments'); }
+  const card = page.locator('.makecard').last(); assert.match(await card.textContent(), /Ready · Wan 2\.2 5B .* free[\s\S]*result\.webm/);
+  await page.waitForFunction(() => [...document.querySelectorAll('.makecard video')].at(-1)?.videoWidth === 160); if (process.env.SHOTS) await page.waitForTimeout(900); await shot('video-card');
+  const url = await card.locator('video').getAttribute('src'), part = await fetch(base + url, { headers: { range: 'bytes=10-19' } });
+  assert.strictEqual(part.status, 206); assert.strictEqual((await part.arrayBuffer()).byteLength, 10); assert.strictEqual((await fetch(base + url, { headers: { range: 'bytes=99999999-' } })).status, 416);
+});
+
+test('🎬 without ComfyUI or its files: it explains the free setup, and Make it stays off', { skip }, async () => {
+  comfy.state.models = false; await say('generate a video of rain'); await page.waitForFunction(() => /files are missing/.test($('mkCost').textContent)); assert.ok(await page.isDisabled('#mkGo'));
+  await page.click('#mk3d'); await page.waitForSelector('#mkGo:not([disabled])'); assert.match(await page.textContent('#mkGo'), /30 credits/); await page.click('#mkCancel');
+  await page.route('**/api/make/video', (r) => r.fulfill({ json: { running: false, recipes: [] } })); await page.press('#input', 'Enter');
+  await page.waitForFunction(() => /ComfyUI is not open/.test($('mkCost').textContent)); await shot('video-setup'); assert.ok(await page.isDisabled('#mkGo')); await page.click('#mkCancel'); await page.fill('#input', '');
+  assert.deepStrictEqual(alerts, []);
 });

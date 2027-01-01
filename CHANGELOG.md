@@ -2,6 +2,17 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.31 — 2027-01-01
+**🎬 Make a video by asking for it in the chat, free, on your own computer.** Type "generate a video of a llama surfing" (or press 🎨 › Video).
+- Made with **ComfyUI**, a free program on your computer: no account, no credits, no limits. omniAI finds it, tells you what is missing, sends the job, shows progress, and plays the video in the chat.
+- **Built in: Wan 2.2 5B** (free and open). Choose wide or tall, 2, 3 or 5 seconds, 720p or 480p. You can start from a picture (📎).
+- **Any other ComfyUI video model** (LTX, HunyuanVideo, Wan 14B…): "＋ Add a ComfyUI workflow" takes the file from File › Export (API).
+- **Your AIs grade it** from three pictures of the video (start, middle, end): score, problems, and a better description.
+- For Veo, Kling, Runway and Seedance there are buttons that copy your description and open their site, where you use your own account. omniAI can't run those for you without paid API keys.
+- You need a good graphics card (NVIDIA with 8 GB or more is a fair start) and space for the model files.
+- The chat no longer jumps when grades arrive.
+- Tested with the real ComfyUI 0.50: the Wan steps are accepted, and a simple test video went through from start to finish. Not yet run with the real Wan model, which needs a graphics card.
+
 ## 0.8.30 — 2027-01-01
 **🎨 Make a 3D model by asking for it in the chat.** Type "make me a 3D model of a llama for 3D printing, 12 cm tall" (or press 🎨).
 - omniAI shows what it costs in your own Meshy credits first. Nothing is made until you click **Make it**.

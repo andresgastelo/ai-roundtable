@@ -382,3 +382,9 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Did: worker/maker.js, the page parts, 10 unit tests and 5 browser tests. The unit tests also run on Windows in CI.
 - Verified: the real @meshy-ai/cli 1.2.0 against a local stand-in API (price, create, replay of the same id, download, inspect, print check, scaling). NOT tried with a real Meshy account or a real printer. AutoCAD import not tried.
 - Found while testing: the card went blank at each redraw; it now keeps its last state.
+
+## 2027-01-01 — v0.8.31: make a video from the chat (Claude, cloud session)
+- Asked: find the top 5 video generators, some free and open source, and integrate them so "generate a video" in the chat makes one.
+- Chosen: Wan 2.2 5B built in; LTX, HunyuanVideo and others through the person's own exported ComfyUI workflow; Veo, Kling, Runway, Seedance only as links (no account-based way in was found without a paid API). Sora left out: reported shut down in 2026.
+- Verified: real ComfyUI 0.50.0 on CPU accepted the Wan steps (text and picture start) and made, listed and returned a real mp4 from a small workflow. NOT verified: a real Wan video (model files and a graphics card are not available here), how long it takes, the site links, port 8000.
+- Tests: comfy.test.js (7), make-ui.test.js (+2).

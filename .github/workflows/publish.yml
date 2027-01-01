@@ -143,7 +143,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Test commands report their real exit code on Windows (a failing test can never look passed)
-        run: node --test test/testcmd.test.js test/maker.test.js test/process.test.js
+        run: node --test test/testcmd.test.js test/maker.test.js test/comfy.test.js test/process.test.js
       - name: Claude Code and Codex still accept omniAI's options (newest versions, no sign-in needed)
         shell: bash
         run: |
