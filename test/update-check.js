@@ -16,6 +16,8 @@ const { spawn, execFileSync } = require('node:child_process');
 
 const [oldExe, newExe, asset, deadExe] = process.argv.slice(2);
 if (!oldExe || !newExe || !asset) { console.error('usage: node test/update-check.js <old> <new> <asset name>'); process.exit(2); }
+// A port the system says is free (a random number can be reserved by Windows, or one that fetch refuses, like 5060).
+const freePort = () => new Promise((ok, no) => { const s = require('node:net').createServer(); s.once('error', no); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const fail = (m) => { console.error('FAIL:', m); process.exitCode = 1; throw new Error(m); };
 const version = (exe) => execFileSync(exe, ['--version'], { encoding: 'utf8', timeout: 60000 }).trim();
@@ -41,10 +43,11 @@ const post = (port, url) => fetch(`http://127.0.0.1:${port}${url}`, { method: 'P
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `omniai-upd-${label}-`));
     const exe = path.join(dir, asset);
     fs.copyFileSync(oldExe, exe); if (process.platform !== 'win32') fs.chmodSync(exe, 0o755);
-    const port = 4800 + Math.floor(Math.random() * 400);
-    const child = spawn(exe, [], { cwd: dir, stdio: 'ignore', env: { ...process.env, PORT: String(port), OPEN_BROWSER: '0', OMNI_STRICT_PORT: '1', OMNI_DATA_DIR: path.join(dir, 'data'), OMNI_UPDATE_FEED: `http://127.0.0.1:${feed.address().port}/latest` } });
-    for (let i = 0; i < 60; i++) { try { if ((await json(port, '/api/version')).version === oldV) return { dir, exe, port, child }; } catch {} await wait(500); }
-    fail(`old program did not start (${label})`);
+    const port = await freePort(), seen = path.join(dir, 'output.txt'), out = fs.openSync(seen, 'w');
+    const child = spawn(exe, [], { cwd: dir, stdio: ['ignore', out, out], env: { ...process.env, PORT: String(port), OPEN_BROWSER: '0', OMNI_STRICT_PORT: '1', OMNI_DATA_DIR: path.join(dir, 'data'), OMNI_UPDATE_FEED: `http://127.0.0.1:${feed.address().port}/latest` } });
+    fs.closeSync(out); let why = '';
+    for (let i = 0; i < 60; i++) { try { if ((await json(port, '/api/version')).version === oldV) return { dir, exe, port, child }; } catch (e) { why = `${e.message} ${e.cause?.message || ''}`; } await wait(500); }
+    fail(`old program did not start (${label}) on port ${port}; exit code ${child.exitCode}; last answer: ${why}\nIt printed: ${fs.readFileSync(seen, 'utf8').slice(-1500)}`);
   }
   const stopAll = () => {
     try { if (process.platform === 'win32') execFileSync('taskkill', ['/F', '/IM', asset], { stdio: 'ignore' }); else execFileSync('pkill', ['-f', 'omniai-upd-'], { stdio: 'ignore' }); } catch {}

@@ -21,6 +21,8 @@ const IS_WIN = process.platform === 'win32';
 const newV = require('../package.json').version;
 const oldV = '0.0.1';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-inst-'));
+// A port the system says is free (a random number can be reserved by Windows, or one that fetch refuses, like 5060).
+const freePort = () => new Promise((ok, no) => { const s = require('node:net').createServer(); s.once('error', no); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const fail = (m) => { console.error('FAIL:', m); process.exitCode = 1; throw new Error(m); };
 const json = async (port, url) => (await fetch(`http://127.0.0.1:${port}${url}`, { signal: AbortSignal.timeout(3000) })).json();
@@ -79,7 +81,7 @@ function stopAll() {
     return { root, shortcut, data };
   }
   async function startFromShortcut(inst) {
-    const port = 5200 + Math.floor(Math.random() * 600);
+    const port = await freePort();
     const env = { ...process.env, PORT: String(port), OPEN_BROWSER: '0', OMNI_DATA_DIR: inst.data, OMNI_UPDATE_FEED: `http://127.0.0.1:${feed.address().port}/latest` };
     const child = IS_WIN ? spawn('cmd.exe', ['/d', '/c', inst.shortcut], { env, stdio: 'ignore', windowsHide: true }) : spawn(inst.shortcut, [], { env, stdio: 'ignore' });
     procs.push(child);
