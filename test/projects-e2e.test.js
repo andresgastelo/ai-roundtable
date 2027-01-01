@@ -293,6 +293,9 @@ test('🔁 Replay with another AI from the same start, then 📊 Outcomes shows 
   await page.click('#replayGo');
   await page.waitForFunction(() => /replay: Claude/.test(taskState?.task?.title || ''), null, { timeout: 30000 });
   await page.waitForFunction(() => /🔁 Replay of/.test(document.querySelector('#log').textContent), null, { timeout: 30000 });
+  await page.waitForFunction(() => !busy && current().history.length >= 1, null, { timeout: 30000 });
+  const hist = await page.evaluate(() => current().history.map((h) => h.user));
+  assert.strictEqual(hist.filter((u) => /Same job/.test(u)).length, 1, 'the first request is sent once, in the chat');
   const rt = await page.evaluate(() => taskState.task);
   assert.strictEqual(rt.baseSha, orig.baseSha, 'same starting commit');
   assert.strictEqual(rt.replayOf, orig.id);
@@ -306,6 +309,7 @@ test('🔁 Replay with another AI from the same start, then 📊 Outcomes shows 
   await page.waitForSelector('#outDlg[open]');
   const table = await page.locator('#outTable').innerText();
   assert.match(table, /Builder turns/);
+  assert.match(table, /Passed after fixes/);
   for (const who of ['Codex', 'Antigravity', 'Claude', 'Ollama']) assert.match(table, new RegExp(who));
   await page.click('#outClose');
 });

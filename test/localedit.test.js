@@ -79,3 +79,12 @@ test('secret isolation: AI apps and tests never get cloud keys, database URLs or
   for (const k of ['PATH', 'HOME', 'USERPROFILE', 'SESSIONNAME', 'CLAUDE_CODE_OAUTH_TOKEN', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'GEMINI_CLI_HOME', 'OLLAMA_HOST', 'GH_CONFIG_DIR', 'GIT_CONFIG_GLOBAL', 'NODE_ENV', 'LANG']) assert.ok(k in env, k);
   assert.strictEqual(env.MY_APP_PASSWORD, 'pw', 'OMNI_PASS_ENV lets a named variable through');
 });
+
+test('small-model answers in other shapes still save files: a file name then a code block, or a block missing its end', () => {
+  assert.deepStrictEqual(le.parseLooseBlocks('Sure!\n\n**qa-fix4.txt**\n```\nQA-OK\n```\nDone.'), [{ op: 'write', path: 'qa-fix4.txt', content: 'QA-OK\n' }]);
+  assert.deepStrictEqual(le.parseLooseBlocks('File: src/a.js\n```js\nlet a = 1;\n```'), [{ op: 'write', path: 'src/a.js', content: 'let a = 1;\n' }]);
+  assert.deepStrictEqual(le.parseLooseBlocks('### notes/x.md\n\n```markdown\n# X\n```'), [{ op: 'write', path: 'notes/x.md', content: '# X\n' }]);
+  assert.deepStrictEqual(le.parseLooseBlocks('<<<FILE b.txt\nhello\nworld'), [{ op: 'write', path: 'b.txt', content: 'hello\nworld\n' }]);
+  assert.deepStrictEqual(le.parseLooseBlocks('Run this:\n```sh\nnpm test\n```'), [], 'a code block without a file name is not a file');
+  assert.deepStrictEqual(le.parseLooseBlocks('CREATE qa-fix4.txt containing QA-OK'), []);
+});

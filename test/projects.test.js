@@ -228,6 +228,25 @@ test('Any implementer: omniAI runs the tests after its turn and sends failures b
   await assert.rejects(ok('/api/task/set', { id: t4.id, repairRounds: 9 }));
 });
 
+test('Ollama that only repeats the request is asked once more; a file name plus code block is saved; the page sees each step', { skip }, async () => {
+  const t9 = await ok('/api/task/create', { projectId: p1.id, title: 'New file by Ollama' });
+  await ok('/api/task/set', { id: t9.id, implementer: 'ollama', testCmd: 'sleep 1; test -f qa-fix4.txt' });
+  await ok('/api/task/set', { id: t9.id, phase: 'implement' });
+  ollamaReply = ['CREATE qa-fix4.txt containing QA-OK', 'Here it is:\n**qa-fix4.txt**\n```\nQA-OK\n```'];
+  ollamaSeen.length = 0;
+  const turnId = 'step-test-1';
+  const pending = ok('/api/task/turn', { taskId: t9.id, provider: 'ollama', turnId, message: 'Create qa-fix4.txt containing QA-OK' });
+  let step = '';
+  for (let i = 0; i < 40 && !/Running the tests/.test(step); i++) { await new Promise((r) => setTimeout(r, 50)); step = (await (await fetch(`${base}/api/turn?id=${turnId}`)).json()).step || step; }
+  const r = await pending;
+  assert.match(step, /Running the tests \(sleep 1; test -f qa-fix4\.txt\)…/, 'the progress line shows the step between app runs');
+  assert.match(ollamaSeen[1], /NOTHING was saved\. Do not repeat the request: do it\./);
+  assert.strictEqual(fs.readFileSync(path.join(t9.worktree, 'qa-fix4.txt'), 'utf8'), 'QA-OK\n');
+  assert.match(r.text, /omniAI saved 1 file for Ollama: qa-fix4\.txt/);
+  assert.match(r.text, /✓ omniAI ran the tests/);
+  assert.deepStrictEqual(await (await fetch(`${base}/api/turn?id=${turnId}`)).json(), { id: turnId, done: true });
+});
+
 test('Ollama implements for real: omniAI saves the files it writes (only inside the task copy), runs the tests, and sends failures back', { skip }, async () => {
   const t2 = await ok('/api/task/create', { projectId: p1.id, title: 'Fix readme' });
   await ok('/api/task/set', { id: t2.id, implementer: 'ollama' });

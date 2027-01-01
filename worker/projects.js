@@ -426,6 +426,8 @@ async function checkpoint(id, label, who = OMNI) {
   const t = getTask(id);
   if (!(await isDirty(t))) return null;
   await gitOk(t.worktree, ['add', '-A']);
+  // "Changed" files that are the same once added (line endings on Windows, file modes): nothing to save.
+  if ((await git(t.worktree, ['diff', '--cached', '--quiet'])).code === 0) return null;
   await gitOk(t.worktree, ['commit', '-q', '--no-verify', '-m', `checkpoint: ${String(label).replace(/\s+/g, ' ').slice(0, 150)}`], { who });
   const sha = await head(t);
   update(id, (x) => { x.checkpoints.push({ sha, label: String(label).slice(0, 150), by: who.name, at: Date.now() }); invalidate(x, 'new checkpoint'); x.candidateSha = ''; });

@@ -245,6 +245,13 @@ test('📝 Make a brief: one AI turns the discussion into an implementation brie
   await page.locator('.roundtools button', { hasText: '📌 Pin as the chat brief' }).click();
   assert.match(await page.locator('#briefBtn').innerText(), /Brief ✓/);
   assert.ok((await page.evaluate(() => current().brief)).length > 0);
+  // Also findable from 📌 Brief, and under a one-AI answer once two AIs have spoken in the chat.
+  await say('@claude and the password reset?');
+  assert.ok(await page.locator('.roundtools button[aria-label="Make a brief from the discussion"]').last().isVisible());
+  assert.strictEqual(await page.locator('.roundtools button', { hasText: '★ Combine answers' }).count(), 0, 'Combine needs two answers in the round');
+  await page.click('#briefBtn'); await page.waitForSelector('#briefDlg[open]');
+  assert.ok(await page.isVisible('#briefMake'));
+  await page.click('#briefCancel');
 });
 
 test('more accounts: add "Claude (Brother)", it joins the team and answers @brother', { skip }, async () => {

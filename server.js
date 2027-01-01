@@ -904,15 +904,21 @@ async function ollamaEdit(system, messages, workdir, choice, access) {
   const last = messages[messages.length - 1]?.content || '';
   const testCmd = choice.testCmd !== undefined ? choice.testCmd : access === 'run' ? proj.detectTestCmd(workdir) : '';
   let convo = messages.slice(0, -1).concat({ role: 'user', content: `${last}\n\n${localEdit.EDIT_RULES}\n\n${localEdit.workspaceContext(workdir, last + '\n' + messages.map((m) => m.content).join('\n').slice(-4000))}` });
-  let reply = '', allWritten = new Set(), allDeleted = new Set(), refused = [], tests = null, testRounds = 0, reads = 0;
+  let reply = '', allWritten = new Set(), allDeleted = new Set(), refused = [], tests = null, testRounds = 0, reads = 0, nudged = false;
   const said = [];
   // Up to 6 calls: reading files it asks for (line-numbered), anchored edits that did not match, and up to 3 test fixes.
   for (let call = 0; call < 6; call++) {
     reply = await callOllama(`${system}\n\nYou are working in the user's project folder through omniAI.`, convo, null, { ...choice, numCtx: 16384 }, []);
     const talk = localEdit.stripBlocks(reply); if (talk) said.push(talk);
-    const blocks = localEdit.parseFileBlocks(reply);
+    let blocks = localEdit.parseFileBlocks(reply);
     const want = localEdit.parseReads(reply);
+    if (!blocks.length && !want.length) blocks = localEdit.parseLooseBlocks(reply);
     const feedback = [];
+    // No file block at all (small models often just repeat the request): ask once more, with an example.
+    if (!blocks.length && !want.length && !nudged && !allWritten.size && !/\bno changes? (are |is )?needed\b/i.test(reply)) {
+      nudged = true;
+      feedback.push('Your reply had no <<<FILE, <<<EDIT or <<<DELETE block, so NOTHING was saved. Do not repeat the request: do it. Reply now with the blocks, for example to create a new file:\n<<<FILE notes/hello.txt\nHello\n>>>\nIf nothing needs to change, reply exactly "No changes needed" and say why.');
+    }
     let changed = false;
     if (blocks.length) {
       const r = localEdit.applyFileBlocks(workdir, blocks);
@@ -1277,10 +1283,12 @@ async function listModels() {
     const found = parseModelList(r.out);
     if (r.code === 0 && found.length) out.antigravity = { models: found, efforts: [], source: 'app' };
   }
-  const viaAgy = out.antigravity.models.filter((m) => /gemini|neon/i.test(m.id))
+  // Gemini for personal accounts now runs through Antigravity, so its list is Antigravity's Google models
+  // (any name: Neon, Helium, Hydrogen, Carbon…), not the Claude or GPT models Antigravity also offers.
+  const viaAgy = out.antigravity.models.filter((m) => !/claude|gpt|opus|sonnet|haiku|openai|anthropic|orchestrator/i.test(`${m.id} ${m.name}`))
     .map((m) => ({ id: `agy:${m.id}`, name: `${m.name.replace(/ \([^)]*\)$/, (x) => (x.includes(m.id) ? '' : x))} · via Antigravity` }));
   out.gemini.models = geminiRetired ? [...viaAgy, ...out.gemini.models] : [...out.gemini.models, ...viaAgy];
-  if (viaAgy.length && out.gemini.source === 'none') out.gemini.source = 'known';
+  if (viaAgy.length && out.gemini.source === 'none') { out.gemini.source = out.antigravity.source === 'app' ? 'app' : 'known'; out.gemini.via = 'antigravity'; }
   out.muse = { models: [], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], source: 'none' };
   if (installed('muse') && !process.env.MUSE_CLI_COMMAND) {
     const r = await check(MUSE_CMD(), ['exec', '--list-models']);
@@ -1808,6 +1816,13 @@ function reviewSaysReady(text) {
 }
 // Turns the person stopped: loops (like fix rounds) check this and stop starting new AI calls.
 const stoppedTurns = new Set();
+// What a task turn is doing right now, for the page's progress line ("Running the tests…", "Fix round 1 of 2…").
+const turnSteps = new Map();
+function setStep(turnId, text) {
+  if (!turnId) return;
+  const s = turnSteps.get(turnId) || { started: Date.now() };
+  s.text = text; turnSteps.set(turnId, s);
+}
 const turnStopped = (id) => !!id && stoppedTurns.has(id);
 async function taskTurn({ taskId, provider, history = [], message, sameRoundReplies = {}, present = [], instructions = '', model = '', effort = '', turnId = '', files = [], brief = '', userName = '' }) {
   const t = proj.getTask(taskId);
@@ -1824,7 +1839,7 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   if (perm === 'write' && c.implement === 'native') {
     workdir = t.worktree; access = 'run';
     await proj.checkpoint(taskId, `before ${who.label}'s turn`);
-    extra = `\n\nYou are the IMPLEMENTER of this task. Work only inside the current folder (the task's own git worktree). Make the change, run the project's tests if you can, and end with a short list of changed files. omniAI saves checkpoints for you: do not commit, switch branches, or push.`;
+    extra = `\n\nYou are the IMPLEMENTER of this task. Work only inside the current folder (the task's own git worktree). Make exactly the change asked: do not add other files, helper scripts or tools unless the request asks for them. Run the project's tests if you can, and end with a short list of changed files. omniAI saves checkpoints for you: do not commit, switch branches, or push.`;
   } else if (perm === 'write') {
     extra = `\n\nYou are the IMPLEMENTER, but your app cannot edit files here, so answer with ONE unified diff (\`\`\`diff block, paths relative to the project root, like the output of git diff) that makes the change. omniAI will check it with git apply and show it to the user to apply.\n\n${await proj.fileContext(taskId, message + '\n' + history.map((h) => h.user).join('\n'))}`;
   } else if (perm === 'read') {
@@ -1837,7 +1852,8 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   const handoff = perm === 'write' ? proj.handoffNote(t, labelOf) : '';
   const msg = `${taskContext(t, st)}${handoff ? `\n\n${handoff}` : ''}\n\n${message}${extra}`;
   if (perm === 'write') proj.markRunning(taskId, provider, turnId);
-  try { return await taskTurnRun(); } finally { if (perm === 'write') proj.clearRunning(taskId); }
+  setStep(turnId, perm === 'write' ? `${who.label} is working` : perm === 'read' ? `${who.label} is reviewing` : `${who.label} is thinking`);
+  try { return await taskTurnRun(); } finally { if (perm === 'write') proj.clearRunning(taskId); turnSteps.delete(turnId); }
   async function taskTurnRun() {
   const messages = buildMessages(provider, history, msg, sameRoundReplies, userName);
   const sys = systemPrompt(provider, present, instructions, { brief, turn: 'task' });
@@ -1855,12 +1871,14 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
       const budgetMs = (t.budgetMin || 0) * 60000;
       let convo = messages;
       for (let round = 0; ; round++) {
+        setStep(turnId, `Running the tests (${t.testCmd})${round ? ` after fix round ${round}` : ''}…`);
         const tt = (await proj.runTests(taskId, { turnId })).tests;
         out.tests = tt;
         if (tt.passed) { parts.push(`✓ omniAI ran the tests (\`${tt.cmd}\`) on this work: passed${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}.`); break; }
         if (budgetMs && Date.now() - started > budgetMs && round < max) { parts.push(`⏱ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code}). The task's time budget (${t.budgetMin} min) is used up, so no more fix rounds this turn.`); out.fixRounds = round; break; }
         if (round >= max || turnStopped(turnId)) { parts.push(`✗ omniAI ran the tests (\`${tt.cmd}\`): they fail (exit ${tt.code})${round ? ` after ${round} fix round${round === 1 ? '' : 's'}` : ''}. ${max ? '' : 'Fix rounds are off for this task. '}See ▶ the test log; the task stays in Implement until you decide.`); break; }
         parts.push(`🔁 Tests failed (exit ${tt.code}): omniAI sent the output back to ${who.label} (fix round ${round + 1} of ${max}).`);
+        setStep(turnId, `🔁 Tests failed (exit ${tt.code}) · fix round ${round + 1} of ${max}: ${who.label} is fixing`);
         convo = convo.concat({ role: 'assistant', content: text }, { role: 'user', content: `omniAI ran the task's tests (\`${tt.cmd}\`) on your work and they FAILED (exit code ${tt.code}). End of the output:\n\`\`\`\n${tt.tail}\n\`\`\`\nFix the cause in the code (change a test only if the test itself is wrong). Do not commit or push. End with a short list of changed files.` });
         text = await callProvider(provider, sys, convo, workdir, access, choice, {}, []);
         parts.push(`**Fix round ${round + 1}:**\n${text}`);
@@ -2014,7 +2032,11 @@ const server = http
       if (req.method === 'GET' && req.url.startsWith('/api/turn?')) {
         const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
         const o = ollamaTurns.get(id);
-        return send(res, 200, turnInfo(id) || (o && { id, label: o.label, started: o.started, seconds: Math.round((Date.now() - o.started) / 1000), tail: o.tail }) || { id, done: true });
+        const info = turnInfo(id) || (o && { id, label: o.label, started: o.started, seconds: Math.round((Date.now() - o.started) / 1000), tail: o.tail });
+        // A task turn's current step (tests, fix round…) keeps the progress line alive between the app's runs.
+        const step = turnSteps.get(id);
+        if (step) return send(res, 200, { ...(info || { id, started: step.started, tail: '' }), seconds: Math.round((Date.now() - step.started) / 1000), step: step.text });
+        return send(res, 200, info || { id, done: true });
       }
       if (req.method === 'GET' && req.url.startsWith('/api/usage?')) {
         const pid = new URL(req.url, 'http://x').searchParams.get('id') || '';

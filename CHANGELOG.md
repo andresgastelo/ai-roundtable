@@ -2,6 +2,20 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.26 — 2027-01-01
+**Fixes from Muse's v0.8.25 test.**
+- **Gemini's model list comes from your computer:** Gemini runs through Antigravity now, so its list shows the Google models from Antigravity's own app (Neon, Helium, Hydrogen, Carbon…, whatever your plan has), and no longer says "type the model name".
+- **Ollama creates new files reliably:** if it only repeats the request instead of writing a file block, omniAI tells it nothing was saved and asks once more, with an example. omniAI also accepts a file name followed by a code block, or a file block missing its closing line.
+- **You can see fix rounds as they happen:** the progress line under the builder now says "Running the tests…" and "🔁 Tests failed · fix round 1 of 2: Codex is fixing", instead of going quiet between steps.
+- **Builders stay in scope:** they're told to make exactly the change asked, with no extra files, helper scripts or tools unless asked.
+- **🔁 Replay:**
+  - The dialog now marks the task's *current* implementer, instead of calling it the original builder.
+  - The first request is sent through the normal chat, so you see it working and it can't be sent twice.
+  - The "git commit failed: nothing to commit" error is gone: files that only looked changed (line endings on Windows) are no longer saved as an empty checkpoint.
+- **⟳ Update from base** always says what happened: "✓ Already up to date" or "✓ Updated", on the button, in the task bar and in the chat.
+- **📝 Make a brief is easier to find:** it's in the 📌 Brief window, and under any answer once two AIs have spoken in the chat.
+- **📊 Outcomes** now has separate "Tests passed right away" and "Passed after fixes" columns.
+
 ## 0.8.25 — 2027-01-01
 **Smarter team: briefs from discussions, outcomes, replays, time budgets and local-only tasks.**
 - **📝 Make a brief** (under any answer with 2+ AIs): one AI turns the discussion into an implementation brief with these headings: Goal, Agreed (and who proposed it), Still open (who thinks what, plus a recommendation), Tasks, Done when, Risks. It uses only what was said. Then 📌 pin it as the chat brief, or ✍ put it in the message box.

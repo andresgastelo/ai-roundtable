@@ -540,7 +540,7 @@
 
 <dialog id="outDlg">
   <h2>📊 Outcomes · <span id="outProj"></span></h2>
-  <p class="sub">How each AI's work turned out in this project, counted on this computer only (nothing is sent anywhere). "First time" means the tests passed right after its turn, with no fix rounds.</p>
+  <p class="sub">How each AI's work turned out in this project, counted on this computer only (nothing is sent anywhere). “Right away” means the tests passed straight after its turn; “after fixes” means they passed after omniAI sent the errors back.</p>
   <div id="outHints" class="help"></div>
   <table class="outtable" id="outTable"></table>
   <div class="dlgfoot"><span class="small muted" id="outCount"></span><button id="outClose" type="button">Close</button></div>
@@ -576,6 +576,7 @@
   <h2>📌 Pinned brief for this chat</h2>
   <p class="sub">Every AI sees this on every turn, even when older messages are too old to send. Put the goal, links, decisions and who does what.</p>
   <textarea id="briefText" maxlength="4000" style="width:100%; min-height:180px" placeholder="Goal: …&#10;Repo: owner/name, branch …&#10;Decided: …&#10;Implementer: … Reviewers: …"></textarea>
+  <div class="row" style="margin-top:6px"><button type="button" class="small" id="briefMake" title="One AI turns the discussion so far into an implementation brief: goal, agreed, still open, tasks, done when, risks">📝 Make a brief from the discussion</button></div>
   <div class="dlgfoot"><span class="small muted" id="briefCount"></span><span><button id="briefCancel" type="button">Cancel</button> <button id="briefSave" class="primary" type="button">Save</button></span></div>
 </dialog>
 
@@ -940,14 +941,17 @@ function roundTools(r, roundIndex) {
     t.append(pin, use); r.appendChild(t);
     return;
   }
-  if (round.kind === 'combine' || round.team || answered < 2) return;
+  const voices = new Set(current().history.flatMap((h) => Object.keys(h.replies || {}).filter((k) => h.replies[k])));
+  if (round.kind === 'combine' || round.team || !answered || voices.size < 2) return;
   const t = document.createElement('div');
   t.className = 'roundtools';
   const bb = document.createElement('button');
+  bb.setAttribute('aria-label', 'Make a brief from the discussion');
   bb.type = 'button'; bb.textContent = '📝 Make a brief';
   bb.title = 'One AI turns the discussion into an implementation brief: goal, what was agreed, what is still open, tasks, and how to check it works';
   bb.onclick = () => runTurn(() => makeBrief());
   t.appendChild(bb);
+  if (answered < 2) { r.appendChild(t); return; } // ★ Combine needs two answers in this round
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = '★ Combine answers';
   b.title = 'One AI merges everyone’s answers into a single final answer';
@@ -1043,7 +1047,7 @@ function watchTurn(turnId, b) {
       let p = body.querySelector('.progress');
       if (!p) { p = document.createElement('div'); p.className = 'progress'; body.appendChild(p); }
       const last = String(t.tail || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
-      p.textContent = `Working · ${t.seconds}s` + (last ? ` · ${last.slice(0, 140)}` : '');
+      p.textContent = `${t.step || 'Working'} · ${t.seconds}s` + (last ? ` · ${last.slice(0, 140)}` : '');
     } catch {}
     if (alive) setTimeout(tick, 1500);
   };
@@ -1237,6 +1241,7 @@ async function playRound(message, ids, kind, extra = {}) {
   const mode = extra.blind ? 'parallel' : kind === 'combine' || kind === 'brief' || wd ? 'roundrobin' : $('mode').value;
   const { workdir: _w, access: _a, files = [], ...rest } = extra;
   const round = { user: message, kind, replies: {}, ms: {}, errors: {}, order: ids.slice(), ...(wd ? { workdir: wd, access } : {}), ...rest };
+  if (chat.pendingNote) { (round.notes ||= []).push(chat.pendingNote); delete chat.pendingNote; } // e.g. "🔁 Replay of …"
   if (kind === 'user' && settings.userName) round.by = settings.userName;
   if (files.length) { round.files = files.map((f) => f.name); round.thumbs = files.map((f) => f.thumb || ''); }
   if (!wd && kind === 'user' && $('agentic').value !== 'off') round.agentic = $('agentic').value;
@@ -1247,6 +1252,7 @@ async function playRound(message, ids, kind, extra = {}) {
   $('log').querySelectorAll('.roundtools').forEach((x) => x.remove());
   $('log').appendChild(r);
   header(r, round);
+  for (const n of round.notes || []) divider(r, n);
 
   const run = async (id, b) => {
     const sameRound = mode === 'roundrobin'
@@ -1463,7 +1469,8 @@ function openModelDlg(id) {
   $('modelSel').value = known ? cur.model || '' : '__other';
   $('modelCustom').value = known ? '' : cur.model;
   $('modelCustom').style.display = known ? 'none' : '';
-  $('modelSource').textContent = list.source === 'app' ? `✓ This list comes from ${label(id)}'s own app on this computer, so it shows exactly the models your plan can use right now. Pick a lighter model or a lower thinking level to use less of your limit.`
+  $('modelSource').textContent = list.via === 'antigravity' && list.source === 'app' ? `✓ Gemini runs through Antigravity on this computer, so this list comes from Antigravity's own app: the Gemini models your Google plan can use right now.`
+    : list.source === 'app' ? `✓ This list comes from ${label(id)}'s own app on this computer, so it shows exactly the models your plan can use right now. Pick a lighter model or a lower thinking level to use less of your limit.`
     : list.source === 'known' ? (baseOf(id) === 'chatgpt' ? `${label(id)}'s app couldn't list its models, so this is OpenAI's list (checked ${list.checked}). If a model isn't on your plan, ${label(id)} will say so. ↻ Refresh list after signing in to see your plan's own list.`
       : `${label(id)} runs Google's Gemini models, like Gemini Neon. If a model isn't on your plan, ${label(id)} will say so; pick another or keep the default. ↻ Refresh list to read your plan's list from the app.`)
     : list.source === 'aliases' ? `These names always point to ${label(id)}'s newest model of each kind (versions checked ${list.checked}), so they stay current. Sonnet and Haiku use less of your limit than Opus. You can also type a full model name.`
@@ -1871,8 +1878,12 @@ function paintTaskBar() {
       const r = await post('/api/task/sync', { id: t.id }); taskState = r; paintTaskBar();
       const n = r.synced ? `⟳ Updated this task from the latest ${t.base} (${short(r.latest)}). Reviews and approval start again.` : `⟳ This task already has the latest ${t.base}.`;
       const last = current()?.history.at(-1); if (last && r.synced) { (last.notes ||= []).push(n); saveChats(); }
-      divider($('log').lastElementChild || $('log'), n);
-    } catch (e) { alert(e.message); }
+      divider($('log'), n); $('log').scrollTop = $('log').scrollHeight;
+      $('tbHelp').textContent = n;
+      b.disabled = false; b.textContent = r.synced ? '✓ Updated' : '✓ Already up to date';
+      setTimeout(() => { b.textContent = '⟳ Update from base'; }, 5000);
+      return;
+    } catch (e) { $('tbHelp').textContent = '⟳ ' + e.message; alert(e.message); }
     b.disabled = false; b.textContent = '⟳ Update from base';
   };
   $('tbMem').onclick = () => openMemory(t.projectId, taskState.project?.name || '');
@@ -2213,11 +2224,11 @@ async function openOutcomes(p) {
   $('outHints').innerHTML = '';
   for (const h of r.hints) { const d = document.createElement('div'); d.textContent = `💡 ${label(h.id)} ${h.text}`; $('outHints').appendChild(d); }
   if (!r.hints.length) $('outHints').textContent = r.ais.length ? 'Tips appear after a few tested turns per AI.' : 'Nothing yet: outcomes are counted as the AIs build, get reviewed and you push.';
-  const head = ['AI', 'Builder turns', 'Tests passed first time', 'Fix rounds', 'Avg. time', 'Reviews (said ready)', 'Pushed'];
+  const head = ['AI', 'Builder turns', 'Tests passed right away', 'Passed after fixes', 'Fix rounds', 'Avg. time', 'Reviews (said ready)', 'Pushed'];
   $('outTable').innerHTML = '';
   const tr = (cells, th) => { const row = document.createElement('tr'); for (const c of cells) { const x = document.createElement(th ? 'th' : 'td'); x.textContent = c; row.appendChild(x); } $('outTable').appendChild(row); };
   tr(head, true);
-  for (const a of r.ais.sort((x, y) => y.turns - x.turns || y.reviews - x.reviews)) tr([label(a.id), a.turns, a.tested ? `${a.firstTryRate}% (${a.firstTry} of ${a.tested})` : '–', a.tested ? a.fixRounds : '–', a.avgSeconds !== null ? `${a.avgSeconds} s` : '–', a.reviews ? `${a.reviews} (${a.ready})` : '–', a.pushed || '–']);
+  for (const a of r.ais.sort((x, y) => y.turns - x.turns || y.reviews - x.reviews)) tr([label(a.id), a.turns, a.tested ? `${a.firstTryRate}% (${a.firstTry} of ${a.tested})` : '–', a.tested ? `${a.passed - a.firstTry} of ${a.tested}` : '–', a.tested ? a.fixRounds : '–', a.avgSeconds !== null ? `${a.avgSeconds} s` : '–', a.reviews ? `${a.reviews} (${a.ready})` : '–', a.pushed || '–']);
   $('outCount').textContent = `${r.events} events`;
   $('outDlg').showModal();
 }
@@ -2232,7 +2243,7 @@ function openReplay(t) {
   $('replayMsg').value = first ? omni.splitPrompt(first.user).typed : t.title;
   const builders = connected().filter((id) => BUILDERS.includes(baseOf(id)) && ['account', 'local'].includes(providers[id]?.mode) && (!t.private || /^ollama/.test(id)));
   $('replayWho').innerHTML = '';
-  for (const id of builders) { const o = document.createElement('option'); o.value = id; o.textContent = label(id) + (id === t.implementer ? ' (built the original)' : ''); $('replayWho').appendChild(o); }
+  for (const id of builders) { const o = document.createElement('option'); o.value = id; o.textContent = label(id) + (id === t.implementer ? ' (this task’s current implementer)' : ''); $('replayWho').appendChild(o); }
   $('replayWho').value = builders.find((id) => id !== t.implementer) || builders[0] || '';
   $('replayNote').textContent = builders.length ? '' : 'Connect an AI that can build first.';
   $('replayDlg').showModal();
@@ -2249,11 +2260,12 @@ $('replayGo').onclick = async () => {
     const chat = taskChat(st.task);
     chat.title = '🔁 ' + nt.title; saveChats(); renderChats();
     $('replayDlg').close();
+    chat.pendingNote = `🔁 Replay of "${t.title}" from the same starting commit ${short(t.baseSha)}, built by ${label(pid)}. omniAI sent the first request below for you.`;
     openTask(st.task);
+    await refreshTask();
+    // Sent through the normal chat, so you see it working (and can't send it twice while it runs).
     const message = omni.withPrompt(activePrompt(), msg);
-    const r = await parTurn(st.task, chat, pid, message, [pid]);
-    parRecord(chat, { user: message, kind: 'user', replies: { [pid]: r.text ?? null }, ms: { [pid]: r.ms }, errors: r.error ? { [pid]: r.error } : {}, order: [pid], notes: [`🔁 Replay of "${t.title}" (built by ${label(t.implementer)}), from the same starting commit ${short(t.baseSha)}.`] });
-    if (taskOf() === nt.id) refreshTask();
+    runTurn(() => sendMessage(message));
   } catch (e) { alert(e.message); }
   $('replayGo').disabled = false;
 };
@@ -2331,6 +2343,10 @@ $('ppSave').onclick = () => {
 function paintBrief() { const has = !!(current() ? current().brief : pendingBrief); $('briefBtn').textContent = has ? '📌 Brief ✓' : '📌 Brief'; }
 $('briefBtn').onclick = () => { $('briefText').value = current()?.brief || ''; $('briefCount').textContent = current() ? '' : 'Saved with the chat once you send the first message.'; $('briefDlg').showModal(); };
 $('briefCancel').onclick = () => $('briefDlg').close();
+$('briefMake').onclick = () => {
+  if (!current()?.history.some((h) => Object.values(h.replies || {}).some(Boolean))) return alert('Have the AIs discuss something first; then they can turn it into a brief.');
+  $('briefDlg').close(); runTurn(() => makeBrief());
+};
 $('briefSave').onclick = () => {
   const v = $('briefText').value.slice(0, 4000);
   if (current()) { current().brief = v; saveChats(); } else pendingBrief = v;

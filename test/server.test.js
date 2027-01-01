@@ -139,7 +139,8 @@ test('model lists come from each AI app', { skip }, async () => {
   assert.deepStrictEqual(m.chatgpt.models[0].efforts, ['low', 'high']);
   assert.deepStrictEqual(m.gemini.models.map((x) => x.id), ['auto', 'gemini-3.5-flash', 'agy:gemini-4-neon-xhigh', 'agy:gemini-4-neon-low'], 'Gemini Neon is offered under Gemini too, via Antigravity');
   assert.match(m.gemini.models[2].name, /^Gemini Neon \(XHigh\) · via Antigravity$/);
-  assert.deepStrictEqual(m.antigravity.models.map((x) => x.id), ['gemini-4-neon-xhigh', 'gemini-4-neon-low'], 'read from agy models');
+  assert.deepStrictEqual(m.antigravity.models.map((x) => x.id), ['gemini-4-neon-xhigh', 'gemini-4-neon-low', 'claude-sonnet-5-5-thinking'], 'read from agy models');
+  assert.ok(!m.gemini.models.some((x) => /claude/.test(x.id)), 'Gemini is offered only Google models from Antigravity');
 });
 
 test('the chosen model and thinking level are passed to each AI app', { skip }, async () => {

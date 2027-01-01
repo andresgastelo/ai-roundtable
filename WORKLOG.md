@@ -345,3 +345,16 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Top-10 #10: task.budgetMin (0–240) stops fix rounds once the budget is used up; task.private allows only Ollama to implement, review or take a turn (enforced in setImplementer/setReviewers/taskTurn).
 - Not done: #8 (shared, role-scoped MCP hub). It needs each app's MCP config (claude --mcp-config, codex -c mcp_servers, agy) tested against the real apps, so it is next, after Muse's live check. "Rule distillation" is the hints from outcomes plus AI-proposed memory; there is no automatic rule writing.
 - Tests: projects (outcomes, tips from sample data, replay from an older base, bad base refused, local-only refusals, budget range), e2e (📝 brief), projects-e2e (🔁 replay dialog, 📊 outcomes dialog). npm test 141/141, e2e 34/34, projects-e2e 8/8.
+
+## 2027-01-01 — v0.8.26: Muse v0.8.25 report fixes (Claude, cloud session)
+- Muse (bufito, v0.8.18 → v0.8.25 in-app, chats kept, nothing pushed). Passed: Push gate, ✍ Prompt (chat + project), Memory + handoff, Outcomes, Local only, Antigravity fix round, budget control. Bugs: (1) Gemini list "not from app"; (2) Ollama did not create a new file and just repeated the request; (3) Codex fix rounds invisible, plus extra files; (4) Replay said "Ollama (built the original)", the request was sent twice, and a "nothing to commit" error appeared; (5) Update from base silent when there was nothing to do; (6) Make a brief not found; (7) the "first time" column was confusing.
+- Causes and fixes:
+  1. viaAgy kept only ids matching gemini|neon, and on bufito the agy ids differ. Now it excludes Claude/GPT/orchestrator ids and names instead; source 'app' via antigravity.
+  2. ollamaEdit sends one nudge when there are no blocks, and localedit.parseLooseBlocks() handles a file name plus code block, or an unterminated <<<FILE.
+  3. /api/turn returned done between child processes, so the page stopped polling. turnSteps/setStep now keep a step line alive, and the implementer prompt forbids extra files.
+  4. Replay labelled the current implementer as the original; it now sends through sendMessage (busy guard, live bubble) with chat.pendingNote as a round note drawn at once. checkpoint() returns null when nothing is staged after add.
+  5. The sync result is shown on the button, in tbHelp and as a chat divider.
+  6. #briefMake in the Brief dialog; the round tool shows when the chat has 2+ AI voices.
+  7. A "Passed after fixes" column.
+- Crash recovery: Muse only closed the browser (the server kept running, so there was nothing to recover, which is correct). Killing and restarting the server is covered by the automated test.
+- Tests: localedit (loose blocks), projects (Ollama nudge → loose block saved; /api/turn step while tests run; done afterwards), server (Gemini list excludes Claude from agy), e2e (brief discoverable), projects-e2e (replay sent once via chat, note shown; outcomes column). npm test 143/143, e2e 34/34, projects-e2e 8/8.

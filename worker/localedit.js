@@ -92,6 +92,26 @@ function parseFileBlocks(text) {
   for (const m of s.matchAll(/^<<<DELETE[ \t]+([^\n>]+?)[ \t]*>>>[ \t]*$/gm)) blocks.push({ op: 'delete', path: m[1] });
   return blocks;
 }
+// Small models sometimes answer in another shape. Used only when no proper block was found:
+//   a file name line (**hello.txt**, `hello.txt`, ### hello.txt, File: hello.txt) followed by a ``` code block, or
+//   a <<<FILE block whose closing >>> is missing (to the end of the reply).
+const NAME = /^[\w@.\-]+(\/[\w@.\-]+)*\.[A-Za-z0-9]{1,8}$/;
+function parseLooseBlocks(text) {
+  const s = String(text).replace(/\r\n/g, '\n');
+  const out = [];
+  const open = s.match(/^<<<FILE[ \t]+([^\n]+?)[ \t]*\n([\s\S]*)$/m);
+  if (open && !/\n>>>[ \t]*$/m.test(open[2])) {
+    let c = open[2].replace(/\n```\s*$/, '').replace(/^```[\w.+-]*\n/, '');
+    out.push({ op: 'write', path: open[1], content: c.endsWith('\n') ? c : c + '\n' });
+    return out;
+  }
+  for (const m of s.matchAll(/^[ \t]*(?:#{1,4}[ \t]*|(?:File|Filename|Path|Create|Save as)[ \t]*:[ \t]*)?[*_`"']*([^\s*_`"':]+)[*_`"':]*[ \t]*:?[ \t]*\n+```[\w.+-]*\n([\s\S]*?)\n```/gim)) {
+    const name = m[1].replace(/^\.\//, '');
+    if (!NAME.test(name)) continue;
+    out.push({ op: 'write', path: name, content: m[2].endsWith('\n') ? m[2] : m[2] + '\n' });
+  }
+  return out;
+}
 // Files the AI asked to see: <<<READ path>>> or <<<READ path 10-80>>>.
 function parseReads(text) {
   return [...String(text).replace(/\r\n/g, '\n').matchAll(/^<<<READ[ \t]+([^\n>]+?)(?:[ \t]+(\d+)\s*-\s*(\d+))?[ \t]*>>>[ \t]*$/gm)]
@@ -172,4 +192,4 @@ function stripBlocks(text) {
   return String(text).replace(/\r\n/g, '\n').replace(/^<<<(FILE|EDIT)[ \t]+[^\n]+\n[\s\S]*?\n>>>[ \t]*$/gm, '').replace(/^<<<(DELETE|READ)[^\n]*>>>[ \t]*$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-module.exports = { EDIT_RULES, listFiles, workspaceContext, parseFileBlocks, parseReads, readNumbered, applyPairs, safePath, applyFileBlocks, stripBlocks };
+module.exports = { EDIT_RULES, listFiles, workspaceContext, parseFileBlocks, parseLooseBlocks, parseReads, readNumbered, applyPairs, safePath, applyFileBlocks, stripBlocks };
