@@ -73,8 +73,8 @@ test('Work mode stays out of project tasks', { skip }, async () => {
   assert.ok(calls.length && calls.every((c) => c.url === '/api/task/turn' && !c.workdir)); assert.strictEqual(commits.length, 0);
   assert.doesNotMatch(await page.textContent('#log'), /Work mode: may edit/);
   // v0.8.37: the banner names the task's own copy, not Work mode's folder; its buttons (Play, History, Turn off) belong to that folder.
-  await page.evaluate(() => paintWork()); const banner = await page.textContent('#workText'), copy = await page.evaluate(() => taskState.task.worktree);
-  assert.ok(copy && banner.includes(copy) && !banner.includes('/tmp/other'), banner); assert.strictEqual(await page.locator('#workBanner button:visible').count(), 0);
+  await page.evaluate(() => paintWork()); const banner = await page.textContent('#workText'), shownCopy = await page.getAttribute('#workText', 'title'), copy = await page.evaluate(() => taskState.task.worktree);
+  assert.ok(copy && shownCopy === copy && /own copy/.test(banner) && !banner.includes('/tmp/other'), banner); assert.strictEqual(await page.locator('#workBanner button:visible').count(), 0);
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'task-banner.png') });
   await page.evaluate(() => { document.querySelector('#work').checked = false; });
 });
@@ -94,7 +94,7 @@ test('typing a test command and clicking ▶ Run tests runs it; the result never
 });
 
 test('past chats are real buttons with their own names, and typed text is readable', { skip }, async () => {
-  const names = await page.$$eval('.chatitem', (e) => e.map((x) => [x.querySelector('button.t').textContent, x.querySelector('.x').getAttribute('aria-label')]));
+  const names = await page.$$eval('.chatitem', (e) => e.map((x) => [x.querySelector('button.t').textContent, x.querySelector('.del').getAttribute('aria-label')]));
   assert.ok(names.length >= 3); for (const [t, d] of names) assert.strictEqual(d, 'Delete chat: ' + t);
   await page.focus('#newChat'); await page.keyboard.press('Tab');
   assert.ok(await page.evaluate(() => document.activeElement.matches('.chatitem .t')));
@@ -183,4 +183,16 @@ test('what an AI really used is shown under its reply; reviewers are not called 
   const said = await page.evaluate(() => { const d = document.createElement('div'); header(d, { user: 'hi', kind: 'user', listening: ['gemini'], reviewing: ['chatgpt'] }); const b = bubble(d, 'claude', 'The heading is X.', { used: [{ tool: 'web', name: 'open', problem: '' }] }); return [d.textContent, b?.querySelector('.used')?.textContent]; });
   assert.match(said[0], /👂 Listening: Gemini · 🔍 Reviewing: ChatGPT/); assert.match(said[0], /🧰 Used web: open/);
   const shapes = await page.evaluate(() => { openMake({ kind: 'video' }); const a = $('mkShape').value; setMakeKind('picture'); const b = $('mkShape').value; $('makeDlg').close(); return [a, b]; }); assert.deepStrictEqual(shapes, ['wide', 'square']);
+});
+
+test('v0.8.38: pictures skip a model that can not see, a narrow window keeps the message box free, an @name that is Off is said once', { skip }, async () => {
+  const r = await page.evaluate(() => { const old = providers.ollama; providers.ollama = { mode: 'local', uses: 'coder', eyes: { coder: false, gemma: true } }; const a = eyesOf('ollama'); modelChoice.ollama = { model: 'gemma' }; const b = eyesOf('ollama'); delete modelChoice.ollama; providers.ollama = old; return [a, b]; }); assert.deepStrictEqual(r, [false, true]);
+  await page.evaluate(() => { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); localStorage.setItem('omniTeamPanel', 'shown'); });
+  await page.setViewportSize({ width: 1360, height: 900 }); await page.evaluate(() => document.body.classList.remove('team-hidden'));
+  await page.fill('#input', 'my draft'); await page.setViewportSize({ width: 627, height: 900 }); await page.waitForFunction(() => document.body.classList.contains('team-hidden'));
+  const top = await page.evaluate(() => { const b = $('send').getBoundingClientRect(); return !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('#send'); }); assert.ok(top, 'nothing lies over Send'); assert.strictEqual(await page.inputValue('#input'), 'my draft');
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'narrow.png') });
+  await page.setViewportSize({ width: 1360, height: 900 }); await page.waitForFunction(() => !document.body.classList.contains('team-hidden')); await page.fill('#input', '');
+  await page.evaluate(() => { currentId = null; taskState = null; renderChat(); roles.claude = 'off'; }); const n = alerts.length; await page.evaluate(() => sendMessage('@claude hi')); await page.waitForTimeout(200);
+  assert.strictEqual(alerts.length, n + 1); assert.strictEqual(await page.inputValue('#input'), '@claude hi'); await page.evaluate(() => { roles.claude = 'reply'; $('input').value = ''; });
 });

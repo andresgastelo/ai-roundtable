@@ -128,7 +128,13 @@
     return { list: out, average: scored.length ? Math.round(scored.reduce((a, g) => a + g.score, 0) / scored.length * 10) / 10 : null };
   }
 
-  function chatTitle(text) {
+  // Chats whose title or messages contain every word you typed, in any order; accents and capitals don't matter.
+function findChats(chats, query) {
+  const plain = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), words = plain(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [...chats];
+  return chats.filter((c) => { const all = plain([c.title, ...(c.history || []).flatMap((r) => [r.user, ...Object.values(r.replies || {})])].join('\n')); return words.every((w) => all.includes(w)); });
+}
+function chatTitle(text) {
     const t = String(text).replace(/\s+/g, ' ').trim();
     return t.length > 40 ? t.slice(0, 40) + '…' : t || 'New chat';
   }
@@ -217,9 +223,11 @@
     claude: ['image', 'pdf'], chatgpt: ['image'], gemini: ['image', 'pdf', 'audio', 'video'],
     antigravity: ['image', 'pdf', 'audio', 'video'], muse: ['image'], ollama: ['image'],
   };
-  function canRead(base, mode, kind) {
+  // eyes: false when the chosen Ollama model is known not to open pictures.
+  function canRead(base, mode, kind, eyes) {
     if (kind === 'text' || kind === 'office') return true;
     if (mode === 'api') return kind === 'image' && base !== 'antigravity' && base !== 'ollama';
+    if (base === 'ollama' && kind === 'image' && eyes === false) return false;
     return (READS[base] || []).includes(kind);
   }
   const KIND_NAMES = { image: 'picture', pdf: 'PDF', audio: 'audio file', video: 'video', other: 'file', text: 'text file', office: 'document' };
@@ -241,6 +249,7 @@
     if (a.retired) return { text: 'Moved to Antigravity', cls: 'warn' };
     if (!a.installed && !a.hasKey) return { text: 'Not installed', cls: '' };
     if (a.signedIn === true || (a.hasKey && !a.installed)) return { text: '✓ Connected', cls: 'ok' };
+    if (a.notRunning) return { text: 'Not running: open the Ollama app', cls: 'warn' };
     if (a.signedIn === false) return { text: id === 'ollama' ? 'Needs a model' : 'Needs sign-in', cls: 'warn' };
     return { text: 'Installed (sign-in not checked yet)', cls: 'warn' };
   }
@@ -267,7 +276,7 @@
     if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon['’]?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
     return clean || /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapproved?\b|\bship it\b/.test(s);
   }
-  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, readGrades, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
+  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

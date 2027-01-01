@@ -2,6 +2,20 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.38 — 2027-01-01
+**⚡ Save tokens, faster replies, a tidier screen, and fixes from a full test of 0.8.37 on a real Windows PC.**
+- **⚡ Save tokens (new switch above the chat).** Your plan limits last longer. The AIs get older questions in short form, answer briefly and all at once, discuss at most one round, think less where the app allows it, and get shared tools only when your message may need them. The newest question always goes complete, and code and files are never shortened. Your saved chat does not change. Turning it off puts your own choices back.
+  - Measured with stand-in AIs: in a chat of 12 questions with 5 AIs, each AI gets about 4,700 tokens instead of 12,300 for the next question. In a new chat the difference is small.
+  - Next to the switch you see about how many tokens omniAI sent and received in this chat. Each AI's own app adds some of its own.
+- **Faster, always:** a shared tool now starts only when an AI really uses it, not for every reply. Ollama keeps its model loaded for 20 minutes. "PASS" replies are no longer sent around.
+- **Tidier screen:** smaller controls above the chat, matching switches, a start page made for tasks, and the 🚀 button is no longer cut off in a narrow window.
+- **Find and rename chats:** ✎ renames a chat; with 7 or more chats there is a search box.
+- **Ollama and pictures:** omniAI asks Ollama whether the model can open pictures. If not, the AI gets the file's name only and you are told, so it can't pretend it saw it.
+- **@name of an AI that is Off** gives one clear message, and your text comes back.
+- **The browser tool and local pages:** AIs that build get a web address for the project folder, because the tool does not open files directly. The same tool can't be added twice.
+- **Your project's folder name stays** as you typed it. The team panel starts closed in a narrow window. Ollama that isn't running says "Not running: open the Ollama app".
+- Progress lines say how long ago an AI last wrote something. In a team build you are told when the reviewer also built a part.
+
 ## 0.8.37 — 2027-01-01
 **Fixes from a full test of 0.8.36 on a real Windows PC.**
 - **The bar above the chat names the right folder.** In a project task it showed Work mode's folder. Files were never changed there; only the text was wrong. It now shows the task's own copy.

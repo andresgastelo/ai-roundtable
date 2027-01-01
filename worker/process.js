@@ -76,7 +76,7 @@ const turns = new Map();
 const TURN_ID = /^[\w-]{6,64}$/;
 function turnInfo(id) {
   const t = turns.get(id);
-  return t ? { id, label: t.label, started: t.started, seconds: Math.round((Date.now() - t.started) / 1000), tail: t.tail, last: lastLine(t), stopped: !!t.stopped } : null;
+  return t ? { id, label: t.label, started: t.started, seconds: Math.round((Date.now() - t.started) / 1000), tail: t.tail, last: lastLine(t), quiet: Math.round((Date.now() - (t.heard || t.started)) / 1000), stopped: !!t.stopped } : null;
 }
 // The newest line the app printed that is its own: some apps (Codex) print omniAI's whole prompt back first.
 function lastLine(t) {
@@ -183,7 +183,7 @@ function runSafe(cmd, args, opts = {}) {
       if (t.stopped) killTree(child);
     }
     let out = '', err = '', done = false;
-    const heard = (d) => { if (t) t.tail = (t.tail + String(d)).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').slice(-400); };
+    const heard = (d) => { if (t) t.heard = Date.now(); if (t) t.tail = (t.tail + String(d)).replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').slice(-400); };
     const finish = (fn) => { if (done) return; done = true; child.omniDone = true; running.delete(child); if (child.omniTurn) note((list) => list.filter((e) => e.pid !== child.pid)); clearTimeout(timer); clearTimeout(grace); if (t) { t.children.delete(child); if (!t.children.size && !t.keep) turns.delete(turnId); } fn(); };
     const timer = setTimeout(() => { killTree(child); finish(() => reject(new Error(`${label} timed out after ${Math.round(timeoutMs / 60000) || 1} minutes and was stopped.`))); }, timeoutMs);
     let grace;

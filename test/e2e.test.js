@@ -175,6 +175,8 @@ test('🚀 Team project: plan, build by assigned AIs, review, fix, wrap-up, in o
   calls.length = 0;
   await page.click('#teamBtn');
   assert.strictEqual(await page.inputValue('#teamName'), 'make-a-llama-dodging-game');
+  const goal = await page.inputValue('#teamGoal'); await page.fill('#teamName', 'my-own-name'); await page.fill('#teamGoal', goal + ' please'); assert.strictEqual(await page.inputValue('#teamName'), 'my-own-name', 'a name you typed stays (v0.8.38)');
+  await page.fill('#teamName', ''); await page.fill('#teamGoal', goal); assert.strictEqual(await page.inputValue('#teamName'), 'make-a-llama-dodging-game');
   await page.selectOption('#teamLead', 'claude');
   await page.selectOption('#teamReviews', '2');
   await page.click('#teamStart');
@@ -574,6 +576,17 @@ test('one omniAI tab at a time: an older tab covers itself and can take over aga
     await p2.waitForSelector('#otherTab.show', { timeout: 5000 });
     await p1.waitForSelector('#otherTab', { state: 'hidden', timeout: 5000 });
   } finally { await ctx.close(); }
+});
+
+test('⚡ Save tokens: sets and restores your own choices, is sent with each message; chats can be renamed and searched', { skip }, async () => {
+  await page.click('#newChat'); await page.selectOption('#mode', 'roundrobin'); await page.selectOption('#rounds', '2');
+  await page.check('#save'); assert.deepStrictEqual([await page.inputValue('#mode'), await page.inputValue('#rounds')], ['parallel', '1']);
+  await say('about zebras'); assert.ok(calls.length && calls.every((c) => c.save === true)); assert.match(await page.textContent('#spent'), /≈ \d/);
+  await page.uncheck('#save'); assert.deepStrictEqual([await page.inputValue('#mode'), await page.inputValue('#rounds')], ['roundrobin', '2']);
+  await page.selectOption('#rounds', '0'); await say('again'); assert.ok(calls.every((c) => c.save === false));
+  await page.hover('.chatitem.active'); await page.click('.chatitem.active .ren'); await page.fill('.rename', 'My stripes'); await page.press('.rename', 'Enter'); assert.strictEqual(await page.textContent('.chatitem.active .t'), 'My stripes');
+  await page.fill('#chatSearch', 'ZEBRAS'); assert.deepStrictEqual(await page.$$eval('.chatitem .t', (x) => x.map((e) => e.textContent)), ['My stripes']);
+  await page.fill('#chatSearch', 'nothinglikethis'); assert.match(await page.textContent('#chats'), /No chat/); await page.fill('#chatSearch', '');
 });
 
 test('Your AI team panel: on the right, can be put away and brought back, remembered', { skip }, async () => {

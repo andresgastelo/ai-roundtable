@@ -1,7 +1,7 @@
 // Unit tests for public/lib.js (formatting, @mentions, export).
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify } = require('../public/lib.js');
+const { parseMentions, renderMarkdown, chatTitle, findChats, chatToMarkdown, parsePlan, slugify } = require('../public/lib.js');
 
 test('@mentions pick who replies; aliases work; @all means everyone', () => {
   assert.deepStrictEqual(parseMentions('@claude what do you think?'), ['claude']);
@@ -86,6 +86,8 @@ test('attached files: which AI can read which kind', () => {
   assert.ok(!canRead('claude', 'api', 'pdf'));
   assert.ok(canRead('claude', 'api', 'image'));
   assert.ok(!canRead('ollama', 'local', 'pdf'));
+  assert.ok(canRead('ollama', 'local', 'image') && canRead('ollama', 'local', 'image', true) && !canRead('ollama', 'local', 'image', false), 'only a model known not to see pictures is left out');
+  assert.match(require('../public/lib.js').aiStatus('ollama', { installed: true, signedIn: false, notRunning: true }).text, /Not running/);
 });
 
 test('a discussion reply that adds nothing counts as a pass (so the discussion can end early)', () => {
@@ -134,4 +136,10 @@ test('numbered answers keep their numbers; tables and code inside lists are draw
 test('@ollama and @codex ask only those AIs', () => {
   assert.deepStrictEqual(parseMentions('@ollama my secret'), ['ollama']);
   assert.deepStrictEqual(parseMentions('@codex build it'), ['chatgpt:codex']);
+});
+
+test('findChats: every word must be there, in the title or a message, whatever the accents and capitals', () => {
+  const chats = [{ title: 'Viaje a Perú', history: [{ user: 'hotel?', replies: { claude: 'Cusco has many' } }] }, { title: 'Taxes', history: [] }];
+  assert.deepStrictEqual(findChats(chats, 'peru CUSCO').map((c) => c.title), ['Viaje a Perú']);
+  assert.strictEqual(findChats(chats, ' ').length, 2); assert.strictEqual(findChats(chats, 'peru taxes').length, 0);
 });

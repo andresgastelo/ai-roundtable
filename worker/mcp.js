@@ -38,8 +38,8 @@ function readPaste(text, name = '') {
   });
 }
 
-function createMcp({ file, self, dir, log = () => {} }) {
-  const all = () => readJson(file, [], { ok: Array.isArray, log });
+function createMcp({ file, self, dir, log = () => {}, refresh = false }) {
+  const all = () => readJson(file, [], { ok: Array.isArray, log }), asking = new Map();
   const save = (list) => { writeJson(file, list); for (const f of [file, file + '.bak']) try { fs.chmodSync(f, 0o600); } catch {} };
   const get = (id) => { const t = all().find((x) => x.id === id); if (!t) throw new McpError('That tool is not in the list any more.'); return t; };
   // What the page may see: never the values of keys.
@@ -47,6 +47,12 @@ function createMcp({ file, self, dir, log = () => {} }) {
   function add({ text, name, keys }) {
     const list = all(), made = readPaste(text, String(name || '').trim().slice(0, 40));
     const extra = {}; for (const l of String(keys || '').split('\n').map((x) => x.trim()).filter(Boolean)) { const m = l.match(/^(?:export |set )?([A-Za-z_]\w{0,80})\s*=\s*"?(.*?)"?$/); if (!m) throw new McpError('Write each key on its own line, like NAME=value.'); extra[m[1]] = m[2]; }
+    for (const t of made) {
+      const env = JSON.stringify({ ...t.env, ...extra }), web = (x) => x.args.some((a) => /^@playwright\/mcp(@|$)/.test(a));
+      const same = list.find((x) => x.command === t.command && JSON.stringify(x.args) === JSON.stringify(t.args) && JSON.stringify(x.env) === env);
+      if (same) throw new McpError(`This tool is already in the list, as “${same.id}”. Press ✓ Check there, or Remove it first.`);
+      const other = web(t) && list.find(web); if (other) throw new McpError(`You already have a browser tool, “${other.id}”. Two of them confuse the AIs. To change its browser, Remove it first, then click Add again.`);
+    }
     const out = made.map((t) => {
       const base = (t.name.toLowerCase().replace(/^@[^/]*\//, '').replace(/@[\d.]+$|@latest$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '') || 'tool').slice(0, 24).replace(/-+$/, '');
       let id = base; for (let n = 2; list.some((x) => x.id === id); n++) id = `${base}-${n}`;
@@ -58,27 +64,30 @@ function createMcp({ file, self, dir, log = () => {} }) {
   function set(id, { on, roles }) { get(id); const list = all(), t = list.find((x) => x.id === id); if (typeof on === 'boolean') t.on = on; for (const r of ROLES) if (typeof roles?.[r] === 'boolean') t.roles[r] = roles[r]; save(list); return view(t); }
   function remove(id) { get(id); save(all().filter((t) => t.id !== id)); try { fs.copyFileSync(file, file + '.bak'); } catch {} log('mcp-remove', id); } // its keys go from the backup too
   // Starts it for real and asks what it can do.
-  async function check(id) {
-    const t = get(id), tools = await ask(t), list = all(), row = list.find((x) => x.id === id);
-    if (row) { row.tools = tools.map((x) => ({ name: String(x.name).slice(0, 80), about: String(x.description || '').replace(/\s+/g, ' ').slice(0, 160), readOnly: x.annotations?.readOnlyHint === true })).slice(0, 100); save(list); }
+  async function check(id, quick = false) {
+    const t = get(id), tools = await ask(t, 90000, quick), list = all(), row = list.find((x) => x.id === id);
+    if (row) { row.defs = JSON.stringify(tools).length < 400000 ? tools : null; row.at = Date.now(); row.tools = tools.map((x) => ({ name: String(x.name).slice(0, 80), about: String(x.description || '').replace(/\s+/g, ' ').slice(0, 160), readOnly: x.annotations?.readOnlyHint === true })).slice(0, 100); save(list); }
     return view(row || t);
   }
   // How to give the tools to one run of an AI app. Returns { args, env, names }.
   function forApp(app, role, temp) {
     const list = ['claude', 'chatgpt', 'gemini'].includes(app) && (app !== 'gemini' || role === 'build') ? all().filter((t) => t.on && ID.test(t.id) && t.roles[role]) : [], names = list.map((t) => t.id);
     if (!list.length) return { args: [], env: {}, names };
+    // Tools change with their updates: read the list again in the background now and then (the gatekeeper answers from it).
+    if (refresh) for (const t of list) if (!t.defs || Date.now() - (t.at || 0) > 3 * 864e5) { if (Date.now() - (asking.get(t.id) || 0) > 36e5) { asking.set(t.id, Date.now()); check(t.id, true).catch((e) => log('mcp-refresh-failed', t.id, String(e.message).slice(0, 120))); } }
+    const browser = list.some((t) => (t.tools || []).some((x) => x.name === 'browser_navigate'));
     const usedFile = app === 'gemini' ? [] : [path.join(temp, 'tools-used.jsonl')]; // Gemini's settings file is shared between runs
     const start = (t) => ({ command: self[0], args: [...self.slice(1), '--mcp-run', t.id, role, file, ...usedFile] });
     if (app === 'claude') {
       const f = path.join(temp, 'mcp-config.json'); fs.writeFileSync(f, JSON.stringify({ mcpServers: Object.fromEntries(list.map((t) => [t.id, start(t)])) }), { mode: 0o600 });
       // Claude Code loads tools in the background and hides them behind a search; here they must be ready at the first word.
-      return { names, args: ['--mcp-config', f, '--allowedTools', names.map((n) => `mcp__${n}`).join(',')], env: { MCP_CONNECTION_NONBLOCKING: '0', ENABLE_TOOL_SEARCH: 'false' } };
+      return { names, browser, args: ['--mcp-config', f, '--allowedTools', names.map((n) => `mcp__${n}`).join(',')], env: { MCP_CONNECTION_NONBLOCKING: '0', ENABLE_TOOL_SEARCH: 'false' } };
     }
-    if (app === 'chatgpt') return { names, env: {}, args: list.flatMap((t) => { const s = start(t), k = `mcp_servers.${t.id}`; return ['-c', `${k}.command=${JSON.stringify(s.command)}`, '-c', `${k}.args=[${s.args.map((a) => JSON.stringify(a)).join(',')}]`, '-c', `${k}.default_tools_approval_mode="approve"`, '-c', `${k}.startup_timeout_sec=60`]; }) };
+    if (app === 'chatgpt') return { names, browser, env: {}, args: list.flatMap((t) => { const s = start(t), k = `mcp_servers.${t.id}`; return ['-c', `${k}.command=${JSON.stringify(s.command)}`, '-c', `${k}.args=[${s.args.map((a) => JSON.stringify(a)).join(',')}]`, '-c', `${k}.default_tools_approval_mode="approve"`, '-c', `${k}.startup_timeout_sec=60`]; }) };
     // Gemini CLI offers shared tools only outside its plan mode, so only when it builds (seen with 0.74.1). It reads this file only from a folder nobody else can write to. A file set by your IT team stays in charge.
     if (process.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH) return { args: [], env: {}, names: [] };
     const f = path.join(dir, `gemini-tools-${role}.json`); fs.writeFileSync(f, JSON.stringify({ mcpServers: Object.fromEntries(list.map((t) => [t.id, { ...start(t), trust: true }])) }), { mode: 0o600 });
-    return { names, args: [], env: { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: f } };
+    return { names, browser, args: [], env: { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: f } };
   }
   return { list: () => all().map(view), add, set, remove, check, forApp };
 }
@@ -104,7 +113,7 @@ function withSnapshot(m, cwd = process.cwd()) {
   return m;
 }
 // The page's "Check": start it, say hello, ask for its tools.
-function ask(t, timeoutMs = 90000) { // the first time, npx downloads the tool
+function ask(t, timeoutMs = 90000, quick = false) { // the first time, npx downloads the tool
   return new Promise((ok, no) => {
     let child, err = ''; const end = (fn, v) => { clearTimeout(timer); if (child) killTree(child); fn(v); };
     const timer = setTimeout(() => end(no, new McpError('It started, but did not answer in time.')), timeoutMs);
@@ -120,7 +129,7 @@ function ask(t, timeoutMs = 90000) { // the first time, npx downloads the tool
       if (m.id === 1) { say({ method: 'notifications/initialized' }); say({ id: 2, method: 'tools/list', params: {} }); }
       if (m.id === 2) { found.push(...(m.result?.tools || [])); if (m.result?.nextCursor && found.length < 500) say({ id: 2, method: 'tools/list', params: { cursor: m.result.nextCursor } });
         // A browser tool starts fine even when its browser is missing, so open a small page and read it back.
-        else if (found.some((x) => x.name === 'browser_navigate') && found.some((x) => x.name === 'browser_snapshot')) say({ id: 3, method: 'tools/call', params: { name: 'browser_navigate', arguments: { url: 'data:text/html,<title>omniAI</title><h1>omniAI browser check</h1>' } } });
+        else if (!quick && found.some((x) => x.name === 'browser_navigate') && found.some((x) => x.name === 'browser_snapshot')) say({ id: 3, method: 'tools/call', params: { name: 'browser_navigate', arguments: { url: 'data:text/html,<title>omniAI</title><h1>omniAI browser check</h1>' } } });
         else end(ok, found); }
       if (m.id === 3) { const bad = problem(m); if (bad) return end(no, new McpError(`The tool starts, but its browser can not open a page: ${bad}`)); say({ id: 4, method: 'tools/call', params: { name: 'browser_snapshot', arguments: {} } }); }
       if (m.id === 4) { if (/omniAI browser check/.test(JSON.stringify(m.result?.content || ''))) end(ok, found); else end(no, new McpError(`The tool opens its browser, but can not read the page: ${problem(m) || 'the page looked empty'}`)); }
@@ -133,33 +142,53 @@ function ask(t, timeoutMs = 90000) { // the first time, npx downloads the tool
 function gate(id, role, file, usedFile = '', { stdin = process.stdin, stdout = process.stdout, exit = process.exit } = {}) {
   const t = readJson(file, [], { ok: Array.isArray }).find((x) => x.id === id);
   if (!t || !t.on || !ROLES.includes(role) || !t.roles[role]) { process.stderr.write('omniAI: this tool is turned off.\n'); return exit(1); }
-  const child = launch(t, ['pipe', 'pipe', 'inherit']), asked = new Set(), safe = new Set(), calls = new Map(), readOnly = role === 'review';
-  const back = (m) => stdout.write(JSON.stringify(m) + '\n');
+  const asked = new Set(), safe = new Set(), calls = new Map(), waiting = [], readOnly = role === 'review', known = Array.isArray(t.defs) && t.defs.length ? t.defs : null;
+  const back = (m) => stdout.write(JSON.stringify(m) + '\n'), only = (tools) => { if (!readOnly) return tools; const ok = tools.filter((x) => x.annotations?.readOnlyHint === true); for (const x of ok) safe.add(x.name); return ok; };
+  let child = null, hello = null, ready = false;
+  const HELLO = 'omniai-hello', toTool = (l) => { if (ready) child.stdin.write(l + '\n'); else waiting.push(l); };
+  // The list of tools is known from the last Check, so the tool itself starts only when the AI really uses it. Most replies never do, and starting one takes a second or more.
   lines(stdin, (l) => {
-    const m = json(l);
+    const m = json(l), answer = (result) => back({ jsonrpc: '2.0', id: m.id, result });
+    if (known && m && !Array.isArray(m)) {
+      if (m.method === 'initialize') { hello = m; return answer({ protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: id, version: '1' } }); }
+      if (m.method === 'tools/list') return answer({ tools: only(known) });
+      if (!child && m.method === 'ping') return answer({});
+      if (m.method === 'notifications/initialized') return; // said to the tool when it starts
+    }
     if (readOnly) {
       if (!m || Array.isArray(m)) return; // only what the gatekeeper can read goes through
       if (m.method === 'tools/list') asked.add(m.id);
       if (m.method === 'tools/call' && !safe.has(m.params?.name)) return back({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'omniAI: reviewers can only use read-only tools.' } });
     }
     if (m?.method === 'tools/call' && m.id !== undefined) calls.set(m.id, String(m.params?.name || ''));
-    child.stdin.write(l + '\n');
+    if (!child && m && m.id === undefined) return; // news about something that has not started
+    start(); toTool(l);
   });
-  stdin.on('end', () => { child.stdin.end(); setTimeout(() => { killTree(child); exit(0); }, 2000).unref?.(); });
-  lines(child.stdout, (l) => {
-    const m = json(l); if (!m) return readOnly ? undefined : stdout.write(l + '\n');
-    if (!m.method && calls.has(m.id)) {
-      const name = calls.get(m.id), bad = problem(m); calls.delete(m.id);
-      if (usedFile) try { fs.appendFileSync(usedFile, JSON.stringify({ tool: id, name, problem: bad }) + '\n'); } catch {}
-      return back(withSnapshot(m));
-    }
-    if (!readOnly) return stdout.write(l + '\n');
-    if (asked.has(m.id) && m.result?.tools) { asked.delete(m.id); m.result.tools = m.result.tools.filter((x) => x.annotations?.readOnlyHint === true); for (const x of m.result.tools) safe.add(x.name); }
-    back(m);
-  });
-  child.stdin.on('error', () => {});
-  child.on('error', (e) => { process.stderr.write(`omniAI: ${e.message}\n`); exit(1); }); child.on('exit', (c) => exit(c ?? 1));
-  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { killTree(child, 'SIGKILL'); exit(0); });
+  stdin.on('end', () => { if (!child) return exit(0); child.stdin.end(); setTimeout(() => { killTree(child); exit(0); }, 2000).unref?.(); });
+  function start() {
+    if (child) return;
+    child = launch(t, ['pipe', 'pipe', 'inherit']);
+    child.stdin.on('error', () => {});
+    child.on('error', (e) => { process.stderr.write(`omniAI: ${e.message}\n`); exit(1); }); child.on('exit', (c) => exit(c ?? 1));
+    if (known) child.stdin.write(JSON.stringify({ ...(hello || { jsonrpc: '2.0', method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'omniAI', version: '1' } } }), id: HELLO }) + '\n'); else ready = true;
+    lines(child.stdout, (l) => {
+      const m = json(l); if (!m) return readOnly ? undefined : stdout.write(l + '\n');
+      if (known && m.id === HELLO) {
+        if (m.error) { for (const w of waiting.splice(0)) { const q = json(w); if (q?.id !== undefined) back({ jsonrpc: '2.0', id: q.id, error: m.error }); } return; }
+        ready = true; child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n'); for (const w of waiting.splice(0)) child.stdin.write(w + '\n'); return;
+      }
+      if (!m.method && calls.has(m.id)) {
+        const name = calls.get(m.id), bad = problem(m); calls.delete(m.id);
+        if (usedFile) try { fs.appendFileSync(usedFile, JSON.stringify({ tool: id, name, problem: bad }) + '\n'); } catch {}
+        return back(withSnapshot(m));
+      }
+      if (!readOnly) return stdout.write(l + '\n');
+      if (asked.has(m.id) && m.result?.tools) { asked.delete(m.id); m.result.tools = only(m.result.tools); }
+      back(m);
+    });
+  }
+  if (!known) start();
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { if (child) killTree(child, 'SIGKILL'); exit(0); });
 }
 // What one run of an AI really did with the shared tools, written down by the gatekeeper (so it does not depend on what the AI says).
 function usedTools(temp) {

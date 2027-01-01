@@ -68,9 +68,26 @@ test('a browser tool only counts as working when it really opens a page', async 
   await talk(start.bad, [nav], s.dir); assert.deepStrictEqual(usedTools(s.dir), [{ tool: 'good', name: 'browser_navigate', problem: '' }, { tool: 'good', name: 'browser_snapshot', problem: '' }, { tool: 'bad', name: 'browser_navigate', problem: 'Error: msedge is not found at (address)' }]);
   const link = (f) => withSnapshot({ result: { content: [{ type: 'text', text: `- [Snapshot](${f})` }] } }, s.dir).result.content[0].text; for (const f of ['../shared-tools.json', '.playwright-mcp/../shared-tools.json', '.playwright-mcp/gone.yml']) assert.strictEqual(link(f), `- [Snapshot](${f})`, 'only its own page files');
 });
+test('the same tool is not added twice, and there is one browser tool (v0.8.38)', () => {
+  const s = setup(); s.add(); assert.throws(() => s.add(), /already in the list, as “words”/); assert.strictEqual(s.add({ keys: 'OTHER=1' }).id, 'words-2', 'other keys: another account, so allowed');
+  s.m.add({ text: 'npx -y @playwright/mcp@latest --isolated --browser msedge' }); assert.throws(() => s.m.add({ text: 'npx -y @playwright/mcp@latest --isolated' }), /already have a browser tool, “playwright”/); assert.strictEqual(s.m.list().length, 3);
+});
 test('the browser: your default one if the tool can drive it, else one that is installed', () => {
   const env = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }, brave = 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe', edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
   const pick = (have, id) => pickBrowser({ platform: 'win32', env, exists: (f) => have.includes(f), defaultId: () => id });
   const b = pick([brave, edge], 'BraveHTML.ABC'); assert.strictEqual(b.name, 'Brave'); assert.deepStrictEqual(readPaste(b.command)[0].args.slice(-2), ['--executable-path', brave]);
   assert.match(pick([brave, edge], 'FirefoxURL-1').command, /--isolated --browser msedge$/); assert.match(pick([brave, edge], 'MSEdgeHTM').command, /msedge$/); assert.strictEqual(pick([brave], '').name, 'Brave'); assert.match(pick([], '').command, /--isolated$/);
+});
+
+test('a checked tool starts only when an AI really uses it; its list of tools comes from the last Check', async () => {
+  const s = setup(); s.add(); await s.m.check('words'); assert.ok(!('defs' in s.m.list()[0]), 'not sent to the page'); fs.writeFileSync(s.log, '');
+  const idle = await talk(startOf(s, 'build'), [['tools/list']], s.dir);
+  assert.deepStrictEqual(idle.got[1].result.tools.map((t) => t.name), ['lookup', 'erase']); assert.strictEqual(fs.readFileSync(s.log, 'utf8'), '', 'nothing was started');
+  const used = await talk(startOf(s, 'build'), [['tools/list'], ['tools/call', { name: 'erase' }]], s.dir);
+  assert.strictEqual(used.got[2].result.content[0].text, 'the word is llama'); const seen = s.seen(); assert.match(seen[0], /^start s3cret -$/); assert.deepStrictEqual(seen.slice(1), ['initialize', 'notifications/initialized', 'tools/call erase']);
+});
+test('a reviewer still gets only the read-only tools from a checked tool', async () => {
+  const s = setup(); s.add(); await s.m.check('words'); s.m.set('words', { roles: { review: true } }); fs.writeFileSync(s.log, '');
+  const r = await talk(startOf(s, 'review'), [['tools/list'], ['tools/call', { name: 'erase' }], ['tools/call', { name: 'lookup' }]], s.dir);
+  assert.deepStrictEqual(r.got[1].result.tools.map((t) => t.name), ['lookup']); assert.match(r.got[2].error.message, /read-only/); assert.ok(r.got[3].result); assert.ok(!s.seen().some((x) => /erase/.test(x)));
 });

@@ -2,7 +2,7 @@
 // Repeated problems become one line, most frequent first, so the person's AIs can fix omniAI from what really happened.
 const DAY = 864e5;
 // Something the person or the internet has to fix, not a mistake in omniAI.
-const NOT_OURS = /sign(?:ed)? ?in|log(?:ged)? ?in|unauthori[sz]ed|\b40[13]\b|\b429\b|limit|quota|credits|billing|not installed|stopped by you|ENOTFOUND|ECONNRE|ENETUNREACH|EAI_AGAIN|ETIMEDOUT|getaddrinfo|fetch failed|no longer lets personal|is not open|plus or higher|was closed|out of memory/i;
+const NOT_OURS = /sign(?:ed)? ?in|log(?:ged)? ?in|unauthori[sz]ed|\b40[13]\b|\b429\b|limit|quota|credits|billing|not installed|stopped by you|ENOTFOUND|ECONNRE|ENETUNREACH|EAI_AGAIN|ETIMEDOUT|getaddrinfo|fetch failed|no longer lets personal|is not open|plus or higher|protocol is blocked|was closed|out of memory/i;
 const KINDS = {
   'reply-error': (r, label) => { const m = r.match(/^(\S+) \S+ (.*)$/s); return m && [`${label(m[1])} could not answer`, m[2]]; },
   'task-error': (r, label) => { const m = r.match(/^(\S+) (.*)$/s); return m && [`${label(m[1])} failed in a project task`, m[2]]; },

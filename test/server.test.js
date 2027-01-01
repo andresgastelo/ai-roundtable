@@ -333,6 +333,7 @@ test('Ollama: free models on this computer, with pictures, and found by the Conn
       res.setHeader('content-type', 'application/json');
       if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'gemma3:4b' }, ...(coder ? [{ name: 'qwen2.5-coder:7b' }] : [])] }));
       if (req.url === '/api/ps') return res.end(JSON.stringify({ models: got ? [{ name: got.model, size: 5e9, size_vram: 0 }] : [] }));
+      if (req.url === '/api/show') return res.end(JSON.stringify({ capabilities: /coder/.test(b) ? ['completion', 'tools'] : ['completion', 'vision'] }));
       got = JSON.parse(b);
       if (/EDITME/.test(JSON.stringify(got.messages))) return res.end(JSON.stringify({ message: { content: '<<<FILE hello.txt\nhi from ollama\n>>>\nMade hello.txt.' } }));
       const all = JSON.stringify(got.messages); asks.push(got.messages.at(-1).content);
@@ -387,6 +388,10 @@ test('Ollama: free models on this computer, with pictures, and found by the Conn
     assert.match(live.tail, /Loading qwen2\.5-coder:7b into memory/);
     assert.strictEqual((await slow).text, 'slow reply from qwen2.5-coder:7b');
     assert.strictEqual((await (await fetch(`${b}/api/turn?id=${turnId}`)).json()).done, true);
+    // v0.8.38: a model that can't open pictures gets the file's name, not the picture (Ollama refused the whole message before).
+    await (await fetch(`${b}/api/reply`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify({ provider: 'ollama', message: 'and this?', files: [{ name: 'a.png', type: 'image/png', data: png }] }) })).json();
+    assert.strictEqual(got.messages.at(-1).images, undefined); assert.match(got.messages.at(-1).content, /a\.png, which this model cannot open/);
+    const eyes = (await (await fetch(`${b}/api/providers`)).json()).ollama; assert.deepStrictEqual([eyes.uses, eyes.eyes['gemma3:4b'], eyes.eyes['qwen2.5-coder:7b']], ['qwen2.5-coder:7b', true, false]);
     const st2 = (await (await fetch(`${b}/api/setup`)).json()).ais.ollama;
     assert.deepStrictEqual([st2.lastRun.model, st2.lastRun.gpu], ['qwen2.5-coder:7b', 0]);
   } finally { s3.kill(); stub.close(); }

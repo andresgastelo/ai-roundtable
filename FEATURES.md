@@ -47,6 +47,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 4.2 🛠 Work mode: the AIs edit your project folder, taking turns; each AI commits under its own name (optional push).
 - 4.3 🚀 Build a game or app (as a team): plan → tasks per AI → build → review and fix rounds.
 - 4.3b Command lines found and given to the AIs (Python, PowerShell 7 / Windows PowerShell, cmd, Git Bash / bash / zsh, Node.js), listed in Connect AIs.
+- 4.3j ⚡ Save tokens (v0.8.38): older turns condensed without an AI call, short answers, all at once, at most 1 discussion round, low thinking where listed, shared tools only when the message may need them; estimate shown. Chat search and rename.
 - 4.3i 🌐 One-click web browser tool (v0.8.36): fills in Playwright MCP with --isolated and your default browser (v0.8.37: Brave, Chrome or Edge). "✓ Works" means it opened a page. Under a reply: 🧰 which shared tools were really used (Claude, ChatGPT / Codex).
 - 4.3h 🧰 Shared tools (v0.8.35): local MCP tools added once; per role (chat / build / read-only for reviews); Claude, Codex, Gemini (build only). Tools at a web address: not yet.
 - 4.3g 🧬 Improve omniAI (v0.8.33): problems from its own log (🔎), the next improvement (🧠), and 🤖 Hands-off (plan → build → tests → blind reviews → at most 2 fix rounds, then it stops before Push). Tested with stand-in AIs, not yet with real ones.

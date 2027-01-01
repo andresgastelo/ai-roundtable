@@ -33,7 +33,7 @@ test.before(async () => {
   // A stand-in for Ollama (no file tools: it can only answer with a diff).
   ollama = require('node:http').createServer((req, res) => {
     let b = ''; req.on('data', (c) => (b += c));
-    req.on('end', () => { if (req.url === '/api/chat') { try { ollamaSeen.push(JSON.parse(b).messages.at(-1).content); } catch {} } res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: 'gemma3:4b' }] } : req.url === '/api/ps' ? { models: [] } : { message: { content: Array.isArray(ollamaReply) ? ollamaReply.shift() : ollamaReply } })); });
+    req.on('end', () => { if (req.url === '/api/chat') { try { ollamaSeen.push(JSON.parse(b).messages.at(-1).content); } catch {} } res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(req.url === '/api/show' ? {} : req.url === '/api/tags' ? { models: [{ name: 'gemma3:4b' }] } : req.url === '/api/ps' ? { models: [] } : { message: { content: Array.isArray(ollamaReply) ? ollamaReply.shift() : ollamaReply } })); });
   });
   await new Promise((r) => ollama.listen(0, '127.0.0.1', r));
   const env = { OLLAMA_HOST: `127.0.0.1:${ollama.address().port}`, ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects') };

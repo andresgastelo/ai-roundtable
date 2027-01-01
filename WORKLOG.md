@@ -431,3 +431,10 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Not faults in omniAI: signed-out AIs in the implementer list are already disabled "(not connected)"; "QA-PROMPT" and "MEMORY-OK" are not in omniAI's code (most likely the sandbox project's own saved prompt and memory); Gemini "Runs through Antigravity" appears once Google refuses its own app.
 - Tried here with the real Playwright tool: a missing Edge is reported, a browser given by its path (with a space) works, and opening a page returns its text. NOT verified: Brave on Windows, and the heading question with real accounts.
 - Tests: mcp (+2), ui-safety (+1), selfcheck (+1), more checks in server, process and ui-safety.
+
+## 2027-01-01 — v0.8.38: ⚡ Save tokens, faster, tidier, QA fixes (Claude, cloud session)
+- Measured first. What grows is the chat itself: every AI gets every earlier reply of every other AI, each time. 12 rounds, 5 AIs: 49,030 characters per AI, now 18,711 with the switch on (about 62% less). New chat: 1,870 → 1,653. omniAI's own time was already 10–20 ms, so the waiting is in the AIs; shorter input, shorter answers and answering at the same time are what can help.
+- Shared tools: the browser tool's descriptions are about 5,500 tokens per reply, and starting it took 0.8–1.5 s even when unused. It now starts at the first real call.
+- NOT verified: how much faster real accounts answer, and whether answers stay as good with the switch on. Needs a test with real accounts.
+- From the Windows QA of v0.8.37 (24 pass, 3 fail, 1 blocked): see CHANGELOG. The "example.com has no heading" finding is open: the test page itself may have changed, so the AIs may have been right.
+- Tests: saver (5, new), mcp (+3), lib, e2e (+1), ui-safety (+1). All 232 pass.
