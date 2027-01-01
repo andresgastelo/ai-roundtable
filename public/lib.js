@@ -107,6 +107,22 @@
     return null;
   }
 
+  // Show a team plan's {"tasks":[...]} JSON as a readable checklist (the AIs still get the original text).
+  function planForDisplay(text, labelOf = (x) => x) {
+    const s = String(text);
+    const swap = (block) => {
+      try {
+        const obj = JSON.parse(block.trim());
+        const tasks = Array.isArray(obj?.tasks) ? obj.tasks : null;
+        if (!tasks || !tasks.length) return null;
+        return '**Task list**\n' + tasks.map((t, i) => `${i + 1}. **${labelOf(String(t.who || '?'))}**: ${String(t.task || '').trim()}`).join('\n');
+      } catch { return null; }
+    };
+    let out = s.replace(/```(?:json)?\s*(\{\s*"tasks"[\s\S]*?)```/g, (m, b) => swap(b) ?? m);
+    if (out === s) { const i = s.lastIndexOf('{"tasks"'), j = s.lastIndexOf('}'); if (i >= 0 && j > i) { const r = swap(s.slice(i, j + 1)); if (r) out = s.slice(0, i) + r + s.slice(j + 1); } }
+    return out;
+  }
+
   // "Make a space shooter game!" -> "make-a-space-shooter-game"
   function slugify(text) {
     return String(text).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
@@ -160,7 +176,7 @@
     return { text: 'Installed (sign-in not checked yet)', cls: 'warn' };
   }
 
-  const api = { aiStatus, isPass, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, slugify, fileKind, canRead, KIND_NAMES };
+  const api = { aiStatus, isPass, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

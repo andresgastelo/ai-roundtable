@@ -1,6 +1,6 @@
 # omniAI for companies (Windows)
 
-omniAI's Windows program (`omniAI-windows.exe`) is **not code-signed yet**. Free signing through SignPath Foundation is under review. On PCs with **Smart App Control** (Windows 11) or **App Control for Business / WDAC**, Windows blocks unsigned programs, so we don't recommend deploying the .exe.
+omniAI's Windows program (`omniAI-windows.exe`) is **not code-signed yet**. SignPath Foundation declined free signing for now (the project needs more public visibility); we'll re-apply later. On PCs with **Smart App Control** (Windows 11) or **App Control for Business / WDAC**, Windows blocks unsigned programs, so we don't recommend deploying the .exe.
 
 **The supported way to deploy omniAI today is the Node.js install.** omniAI is plain JavaScript run by **Node.js**, which is signed by the OpenJS Foundation and allowed by Smart App Control and most allow-lists. Nothing unsigned is executed:
 
@@ -41,4 +41,4 @@ Every release has `SHA256SUMS.txt` with the SHA-256 of each file. If you choose 
 
 ## When the program is signed
 
-Once SignPath Foundation approves the project, `omniAI-windows.exe` will be signed (publisher: SignPath Foundation) and tested with Smart App Control on. After that test passes it becomes the recommended download. The Node.js install keeps working either way. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+If a later application to SignPath Foundation is approved, `omniAI-windows.exe` will be signed (publisher: SignPath Foundation) and tested with Smart App Control on. After that test passes it becomes the recommended download. The Node.js install keeps working either way. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).

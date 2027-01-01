@@ -69,7 +69,7 @@ test('Plan → Implement (ChatGPT only) → Review (others, read-only) → appro
   await page.waitForTimeout(300);
   await page.locator('#tbPhases button', { hasText: 'Implement' }).click();
   await page.waitForFunction(() => /Only the implementer works/.test(document.querySelector('#tbHelp').textContent));
-  assert.match(await page.locator('#tbCand').innerText(), /made at 3 Review/);
+  assert.match(await page.locator('#tbCand').innerText(), /not yet \(made when you press 3 Review\)/);
   // Claude set to 🔍 Reviews (found live: reviewers then failed with "Only the implementer works during Implement").
   await page.click('.member[data-id=claude] .seg button[title^="Reviews"]');
   await say('Please EDIT:hello.txt:hello there');
@@ -93,15 +93,19 @@ test('Plan → Implement (ChatGPT only) → Review (others, read-only) → appro
   // Gemini also reviews, so there are two: they review blind (at the same time, without seeing each other).
   await page.click('.member[data-id=gemini] .seg button[title^="Reviews"]');
   await say('Please review this change');
-  assert.match(await page.locator('#log').innerText(), /🔒 Blind reviews: .* each reviewed alone/);
+  assert.match(await page.locator('#log').innerText(), /🔒 Blind reviews: each reviewer works alone/);
+  assert.match(await page.locator('#log').innerText(), /🔒 .* each reviewed alone/);
+  // Still there after the chat is drawn again (Muse, v0.8.18: the note was lost on a re-render).
+  await page.evaluate(() => renderChat());
+  assert.match(await page.locator('#log').innerText(), /🔒 Blind reviews: each reviewer works alone[\s\S]*each reviewed alone/);
   // Each saw only the earlier ChatGPT reply; one-after-another they would have seen 1, 2, 3.
   const seen = (await page.locator('.round').last().locator('.msg .body').allInnerTexts()).map((x) => x.match(/saw (\d+) other/)?.[1]).filter(Boolean);
   assert.ok(seen.length >= 2 && new Set(seen).size === 1, 'no reviewer saw another review: ' + JSON.stringify(seen));
   const reviewers = await page.locator('.round').last().locator('.msg .name').allInnerTexts();
   assert.ok(!reviewers.includes('ChatGPT') && reviewers.includes('Claude'), JSON.stringify(reviewers));
-  await page.waitForFunction(() => /Reviews of this candidate: [1-9]/.test(document.querySelector('#tbHelp').textContent));
+  await page.waitForFunction(() => /Reviewers who checked this candidate: [1-9]/.test(document.querySelector('#tbHelp').textContent));
   // Ship: approve exactly this version, then push.
-  assert.match(await page.locator('#tbShip').innerText(), /\(\d reviews?\)/);
+  assert.match(await page.locator('#tbShip').innerText(), /\(\d reviewers?\)/);
   await page.click('#tbShip');
   await page.waitForSelector('#shipDlg[open]');
   assert.match(await page.locator('#shipGrid').innerText(), /Task branch\s+omniai\/add-a-hello-file/);
@@ -161,12 +165,12 @@ test('💡 Suggest a feature opens a filled-in GitHub form (the user sends it); 
   await page.fill('#sgTitle', 'Voice input');
   await page.fill('#sgProblem', 'I want to talk to my AI team.');
   await page.click('#sgSend');
-  await page.waitForFunction(() => /Opened in your browser/.test(document.getElementById('sgMsg').textContent));
+  await page.waitForFunction(() => /Opened GitHub in a new tab|blocked the new tab/.test(document.getElementById('sgMsg').textContent));
   const u = new URL(await page.locator('#sgMsg a').getAttribute('href'));
   assert.strictEqual(u.origin + u.pathname, 'https://github.com/andresgastelo/ai-roundtable/issues/new');
-  assert.strictEqual(u.searchParams.get('template'), 'feature_request.yml');
+  assert.strictEqual(u.searchParams.get('template'), 'suggestion.md');
   assert.strictEqual(u.searchParams.get('title'), '💡 Voice input');
-  assert.strictEqual(u.searchParams.get('problem'), 'I want to talk to my AI team.');
-  assert.match(u.searchParams.get('idea'), /^_Sent from omniAI \d+\.\d+\.\d+ on (Linux|Mac|Windows)\._$/);
+  assert.strictEqual(u.searchParams.get('body'), `## What do you want to do?\nI want to talk to my AI team.\n\n## Your idea\n(not given)\n\n_Sent from omniAI ${require('../package.json').version} on ${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'Mac' : 'Linux'}._`);
+  assert.ok(fs.existsSync(path.join(__dirname, '..', '.github', 'ISSUE_TEMPLATE', 'suggestion.md')), 'the template the address names exists');
   await page.click('#sgCancel');
 });

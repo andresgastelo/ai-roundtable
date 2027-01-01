@@ -295,7 +295,8 @@ async function status(id) {
     isDirty(t).catch(() => false),
   ]);
   return { task: pub(t), project: { id: p.id, name: p.name, remote: p.remote, path: p.path }, head: headSha, dirty, files, stat,
-    reviewsForCandidate: t.reviews.filter((r) => r.sha && r.sha === t.candidateSha).length };
+    // Count reviewers, not messages: a reviewer who also speaks in the discussion still counts once.
+    reviewsForCandidate: new Set(t.reviews.filter((r) => r.sha && r.sha === t.candidateSha).map((r) => r.by)).size };
 }
 async function diff(id, { max = 200000, against } = {}) {
   const t = getTask(id);

@@ -104,3 +104,14 @@ test('aiStatus: one wording for Connect AIs, the start-up window and diagnostics
   assert.strictEqual(aiStatus('antigravity', { installed: true, signedIn: null }).cls, 'warn', 'can\'t tell is never shown as connected');
   assert.strictEqual(aiStatus('muse', undefined).text, 'Not installed');
 });
+
+test('a team plan shows as a readable task list, not raw JSON (Muse, v0.8.18)', () => {
+  const { planForDisplay } = require('../public/lib.js');
+  const text = 'Plan: simple canvas game.\n```json\n{"tasks":[{"who":"antigravity","task":"Copy rock.png into assets/mine"},{"who":"chatgpt","task":"Write game.js"}]}\n```';
+  const out = planForDisplay(text, (id) => ({ antigravity: 'Antigravity', chatgpt: 'ChatGPT' })[id]);
+  assert.doesNotMatch(out, /"tasks"/);
+  assert.match(out, /\*\*Task list\*\*\n1\. \*\*Antigravity\*\*: Copy rock\.png into assets\/mine\n2\. \*\*ChatGPT\*\*: Write game\.js/);
+  assert.strictEqual(planForDisplay('no plan here'), 'no plan here');
+  assert.match(planForDisplay('x {"tasks":[{"who":"a","task":"t"}]}'), /1\. \*\*a\*\*: t/);
+  assert.strictEqual(planForDisplay('```json\n{"tasks": broken}\n```'), '```json\n{"tasks": broken}\n```');
+});

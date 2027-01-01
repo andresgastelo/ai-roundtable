@@ -2,6 +2,25 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.19 — 2027-01-01
+**Fixes from Muse's v0.8.18 test.**
+- **Opening links works.** "🌐 Open in browser" (Play) and "Open it on GitHub to send" (Suggest a feature) now open the tab from your own click, which browsers allow, and say honestly if the browser blocked it (with a link). On Windows, omniAI no longer cuts web addresses at "&" when it opens your browser.
+- **Suggestions arrive complete on GitHub:** the title, what you want to do, your idea, and (if ticked) the version and computer type. GitHub ignored the old form fields.
+- **The blind-review banner stays visible** above the reviews, and notes like it no longer disappear when the chat is drawn again.
+- **Review count is right:** it counts reviewers, so a reviewer who also joins the discussion counts once. The button shows "(2 reviewers)".
+- **Team plans read as a task list**, not raw JSON.
+- **Export chat** is named after the latest team project in the chat.
+- **Copy diagnostics** keeps "✓ Copied at 10:42" on the button until you click it again.
+- **My own assets:** "1 file" (not "1 files"), and system files like desktop.ini don't count as assets.
+- **Smaller fixes:**
+  - The candidate field says "not yet (made when you press 3 Review)".
+  - A new chat where everyone was only reviewing gets one AI replying again.
+- **Better instructions for the AIs:**
+  - On Windows they call meshy.cmd, which always runs; PowerShell blocks meshy.ps1.
+  - They're told when Python isn't installed (the Microsoft Store "python" stand-in doesn't count).
+  - Games keep libraries like three.js inside the project, so they work offline.
+- **Code signing:** SignPath Foundation declined free signing for now (the project needs more public visibility). The Node.js install stays the official Windows path, and the signing switch stays ready for a later application.
+
 ## 0.8.18 — 2026-12-31
 **Everyone can suggest features; the AI team works on the good ones.**
 - **💡 Suggest a feature** (left side, under Projects). Write your idea and what you want to do; omniAI opens it as a filled-in suggestion on omniAI's GitHub page. You read it there and press Create with your own free GitHub account. omniAI adds only your version and computer type if you tick it, never your chats or files. Suggestions are public, so others can 👍 them.

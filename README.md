@@ -24,7 +24,7 @@ omniAI is built by its users, and AI assistants are welcome contributors too. [R
 
 ### Roadmap
 - Browse GitHub issues and pull requests from the chat and turn them into tasks; merge and clean up from omniAI.
-- Signed Windows program (free signing through SignPath, pending approval) and signed Mac app.
+- Signed Windows program and signed Mac app. SignPath Foundation declined free signing for now (the project needs more public visibility first); we'll apply again as omniAI grows. Until then the Node.js install is the official Windows path.
 - More AIs and local models; translations of the interface.
 - Ideas welcome: [open a feature request](https://github.com/andresgastelo/ai-roundtable/issues/new?template=feature_request.yml).
 
@@ -50,7 +50,7 @@ Download the zip for your computer from the **[Releases page](https://github.com
 
 ### Windows .exe (not recommended yet)
 
-`omniAI-windows-unsigned.zip` / `omniAI-windows.exe` are still on the Releases page, but the program is **not code-signed yet** (free signing through SignPath is pending approval), so **Windows Smart App Control may block it** ("Smart App Control blocked an app that may be unsafe", with no Run anyway button). If that happens, use the Node.js install above instead; your chats carry over. The .exe also updates safely: the new version must start before it replaces the old one, it rolls back by itself if it doesn't come up, and the previous version is kept as `omniAI-windows.exe.old`.
+`omniAI-windows-unsigned.zip` / `omniAI-windows.exe` are still on the Releases page, but the program is **not code-signed** (SignPath Foundation declined free signing for now; we'll re-apply as the project grows), so **Windows Smart App Control may block it** ("Smart App Control blocked an app that may be unsafe", with no Run anyway button). If that happens, use the Node.js install above instead; your chats carry over. The .exe also updates safely: the new version must start before it replaces the old one, it rolls back by itself if it doesn't come up, and the previous version is kept as `omniAI-windows.exe.old`.
 
 omniAI checks for new versions each time it opens and shows a link when one is available.
 

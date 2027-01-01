@@ -122,7 +122,7 @@ test('the AIs are told which command lines this computer has, and about the user
   assert.match(g, /prefer Python or Node\.js/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-assets-'));
   fs.mkdirSync(path.join(dir, 'models')); fs.mkdirSync(path.join(dir, '.secret'));
-  fs.writeFileSync(path.join(dir, 'models', 'llama.glb'), 'x'); fs.writeFileSync(path.join(dir, 'grass.png'), 'x'); fs.writeFileSync(path.join(dir, '.secret', 'k'), 'x');
+  fs.writeFileSync(path.join(dir, 'models', 'llama.glb'), 'x'); fs.writeFileSync(path.join(dir, 'grass.png'), 'x'); fs.writeFileSync(path.join(dir, '.secret', 'k'), 'x'); fs.writeFileSync(path.join(dir, 'desktop.ini'), 'x');
   const inv = assetInventory(dir);
   assert.deepStrictEqual([inv.total, inv.sample.sort()], [2, ['grass.png', 'models/llama.glb']], 'hidden folders are skipped');
   const a = assetsGuide({ assetsDir: dir });

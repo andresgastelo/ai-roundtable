@@ -299,3 +299,10 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Owner: other users should be able to suggest features in omniAI; omniAI passes them to us; we apply them if they make sense.
 - Design (free, no server, no tokens): the suggestion is a prefilled GitHub issue form the user submits with their own account (public, so others can 👍); the owner's 🧬 Improve omniAI lists open `enhancement` issues via the public API and starts a task from one. The issue text is untrusted, so it is prefilled in the input (owner reviews before sending) and framed as an idea to discuss, not instructions.
 - Tests: projects-e2e (suggestions sorted by 👍, PRs excluded, Work on this → task title + prefilled text; Suggest dialog validates and builds the issues/new URL with only version/OS added). Live check: /api/suggestions against GitHub answered (0 open suggestions). npm test 118/118, e2e 31/31, projects-e2e 3/3.
+
+## 2027-01-01 — v0.8.19: Muse v0.8.18 report fixes (Claude, cloud session)
+- Muse report (bufito, Brave, SAC on): main flows pass. Bugs: "Opened in your browser" false and Play "Open in browser" did nothing; Suggest prefilled only the title; blind banner not seen; raw plan JSON in chat; Export named after another chat; no lasting "Copied". Part 1B: team build ChatGPT + Antigravity worked (26 checks); parallel sandbox tasks kept separate; review count inflated after discussion.
+- Causes: the server started the browser (`cmd /c start` cuts at "&" and can silently fail); GitHub issue-form field prefill not honoured; renderChat never drew round.notes; reviewsForCandidate counted messages.
+- Fixed all of the above (see CHANGELOG). The failed runs on the Actions page are old (976a69a, 26a04ec, 460a20f), each followed by a green run; nothing is failing now.
+- Owner: SignPath declined (visibility). Docs updated; switch stays off.
+- Tests: lib (planForDisplay), projects-e2e (blind banner survives re-render, reviewer count label, Suggest body + template exists), context (desktop.ini skipped). npm test 119/119, e2e + projects-e2e 34/34.

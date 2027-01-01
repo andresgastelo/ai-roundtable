@@ -479,8 +479,8 @@
   <h2>💡 Suggest a feature</h2>
   <p class="sub">Your idea goes to the people who make omniAI, on omniAI's public GitHub page. Their AI team reads every suggestion, and the good ones get built. You see it on GitHub before it is sent, and you send it with your own GitHub account (free).</p>
   <div class="field"><label for="sgTitle">Your idea in a few words</label><input id="sgTitle" maxlength="120" placeholder="For example: Export a chat as a PDF"></div>
-  <div class="field"><label for="sgProblem">What do you want to do?</label><div class="help">The situation and who it helps (your business, class, team…).</div><textarea id="sgProblem" maxlength="3000"></textarea></div>
-  <div class="field"><label for="sgIdea">How could it work? (optional)</label><textarea id="sgIdea" maxlength="3000"></textarea></div>
+  <div class="field"><label for="sgProblem">What do you want to do?</label><div class="help">The situation and who it helps (your business, class, team…).</div><textarea id="sgProblem" maxlength="1500"></textarea></div>
+  <div class="field"><label for="sgIdea">How could it work? (optional)</label><textarea id="sgIdea" maxlength="1500"></textarea></div>
   <label class="radio"><input type="checkbox" id="sgInfo" checked> Add my omniAI version and computer type (nothing else: never your chats or files)</label>
   <div class="help">Public: anyone can read it, so leave out private details.</div>
   <div class="help" id="sgMsg"></div>
@@ -821,7 +821,7 @@ function setBody(d, text, { ms, error, onRetry, model } = {}) {
     if (onRetry) { const b = document.createElement('button'); b.type = 'button'; b.textContent = '↻ Retry'; b.onclick = onRetry; tools.appendChild(b); }
     return;
   }
-  body.innerHTML = omni.renderMarkdown(text);
+  body.innerHTML = omni.renderMarkdown(omni.planForDisplay(text, label));
   const copy = document.createElement('button');
   copy.type = 'button'; copy.textContent = 'Copy';
   copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = '✓ Copied'; setTimeout(() => (copy.textContent = 'Copy'), 1200); } catch {} };
@@ -860,6 +860,7 @@ function header(r, round) {
     d.querySelector('.bubble').appendChild(t);
   }
   r.appendChild(d);
+  if (round.blind) { divider(r, '🔒 Blind reviews: each reviewer works alone, at the same time, without seeing the others’ reviews. They see each other’s reviews afterwards.'); r.lastElementChild.classList.add('blind'); }
   if (round.fileNote) divider(r, round.fileNote);
   else if (round.listening?.length) divider(r, '👂 Listening: ' + round.listening.map(label).join(', '));
   if (round.workdir) divider(r, '🛠 Work mode: may edit files in ' + round.workdir);
@@ -927,6 +928,7 @@ function renderChat() {
       const text = round.replies[id];
       if (text != null || round.errors?.[id]) bubble(r, id, text, { ms: round.ms?.[id], model: round.models?.[id], combined: round.kind === 'consolidate' ? 'sum' : round.kind === 'combine', error: round.errors?.[id] });
     }
+    for (const n of round.notes || []) divider(r, n); // notes (blind reviews, usage limits, pushes…) survive a re-render
     if (i === chat.history.length - 1) roundTools(r, i);
   });
 }
@@ -1163,6 +1165,7 @@ async function playRound(message, ids, kind, extra = {}) {
   if (kind === 'user' && settings.userName) round.by = settings.userName;
   if (files.length) { round.files = files.map((f) => f.name); round.thumbs = files.map((f) => f.thumb || ''); }
   if (!wd && kind === 'user' && $('agentic').value !== 'off') round.agentic = $('agentic').value;
+  if (extra.blind) round.blind = true;
   chat.history.push(round);
   const r = document.createElement('div');
   r.className = 'round';
@@ -1307,8 +1310,8 @@ async function sendMessage(msg, files = []) {
   const blind = taskOf() && taskState?.task.phase === 'review' && ids.length > 1;
   const first = await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}), ...(blind ? { blind: true } : {}) });
   if (blind && !stopRequested) {
-    const n = `🔒 Blind reviews: ${ids.map(label).join(', ')} each reviewed alone, without seeing the others.` + (Number($('rounds').value) > 0 ? ' Now they see each other\'s reviews and discuss.' : '');
-    (first.notes ||= []).push(n); divider($('log').lastElementChild, n); saveChats();
+    const n = `🔒 ${ids.map(label).join(', ')} each reviewed alone, without seeing the others.` + (Number($('rounds').value) > 0 ? ' Now they see each other\'s reviews and discuss.' : '');
+    (first.notes ||= []).push(n); divider($('log').querySelectorAll('.round')[current().history.indexOf(first)] || $('log').lastElementChild, n); saveChats();
   }
   if (ids.length > 1 && taskState?.task.phase !== 'implement') {
     // Each round takes the speaking order as it is when the round starts (drag during a round = applies next round).
@@ -1474,7 +1477,7 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   const planRound = await playRound(
     `TEAM PROJECT · PLANNING. You are the team lead. The user's goal: "${goal}". Project folder: ${workdir}. ` +
     `Your team (each can work in the project folder): ${teamList}. Everyone else in the chat is following along. ` +
-    `Make a short plan: the approach (${engine === 'unreal' ? 'this is an Unreal Engine 5 project: keep it in the folder Unreal/ as described in the CREATIVE TOOLS notes, with assets made first and imported, and a level the user can open and play' : 'keep the technology simple: for a game or app, prefer something that runs by opening index.html in a browser (for 3D, three.js loading GLB models from assets/), unless the user asked otherwise'}), ` +
+    `Make a short plan: the approach (${engine === 'unreal' ? 'this is an Unreal Engine 5 project: keep it in the folder Unreal/ as described in the CREATIVE TOOLS notes, with assets made first and imported, and a level the user can open and play' : 'keep the technology simple: for a game or app, prefer something that runs by opening index.html in a browser (for 3D, three.js loading GLB models from assets/), unless the user asked otherwise. Keep libraries inside the project (for example copy three.module.js into vendor/) instead of loading them from the internet, so it works offline and in omniAI\'s ▶ Play'}), ` +
     (access === 'run' && usableTools().length ? `Creative tools the team can run (details in your instructions): ${usableTools().map((t) => toolsAvail[t].label).join(', ')}. Plan where they help, for example a task to make the 3D models with Meshy early on (after checking the user's existing Meshy models), so later tasks can use them. ` : '') +
     (settings.tools.assetsDir ? `The user has their own assets folder (listed in your instructions): build with those first. ` : '') +
     `then split the work into 2 to 6 concrete tasks, in build order, each assigned to one teammate by id, so later tasks build on earlier ones. Spread the work across the team. ` +
@@ -1547,7 +1550,7 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   card.querySelector('span').textContent = workdir;
   const [play, out, folder] = card.querySelectorAll('button');
   play.onclick = () => openPlay(workdir);
-  out.onclick = () => post('/api/play', { workdir, external: true }).catch((e) => alert(e.message));
+  out.onclick = async () => { const w = window.open('about:blank', '_blank'); try { const r = await post('/api/play', { workdir }); if (w) w.location.href = r.url; else openTab(r.url); } catch (e) { w?.close(); alert(e.message); } };
   folder.onclick = () => post('/api/project/open', { workdir, what: 'folder' });
   lastRound().appendChild(card);
   $('log').scrollTop = $('log').scrollHeight;
@@ -1587,7 +1590,16 @@ async function openPlay(workdir, where = '') {
 }
 $('playBtn').onclick = () => openPlay(settings.workdir);
 $('playReload').onclick = () => { if (playing) $('playFrame').src = playing.url + (playing.url.includes('?') ? '&' : '?') + 't=' + Date.now(); };
-$('playOut').onclick = () => playing && post('/api/play', { workdir: playing.workdir, external: true }).catch((e) => alert(e.message));
+// Open links from this page (your click, your browser): reliable, unlike starting a browser from omniAI's server.
+function openTab(url, msgEl) {
+  const w = window.open(url, '_blank', 'noopener');
+  if (msgEl) {
+    msgEl.innerHTML = w === null ? 'Your browser blocked the new tab. <a target="_blank" rel="noopener">Open it here</a>.' : 'Opened in a new tab. Not there? <a target="_blank" rel="noopener">Open it here</a>.';
+    msgEl.querySelector('a').href = url;
+  }
+  return w;
+}
+$('playOut').onclick = () => { if (playing) openTab(playing.url, $('playNote')); };
 $('playClose').onclick = () => { $('playDlg').close(); };
 $('playDlg').addEventListener('close', () => { $('playFrame').src = 'about:blank'; }); // stops the game's sound and loops
 $('gitClose').onclick = () => $('gitDlg').close();
@@ -1697,7 +1709,7 @@ function paintTaskBar() {
   $('tbProj').textContent = p.name;
   $('tbBase').textContent = `${t.base}@${short(t.baseSha)}`;
   $('tbBranch').textContent = t.branch;
-  $('tbCand').textContent = t.candidateSha ? short(t.candidateSha) : t.phase === 'plan' || t.phase === 'implement' ? 'made at 3 Review' : '—';
+  $('tbCand').textContent = t.candidateSha ? short(t.candidateSha) : t.phase === 'plan' || t.phase === 'implement' ? 'not yet (made when you press 3 Review)' : '—';
   $('tbCand').title = 'The candidate is one clean commit of all the implementer\'s work. Reviews and Push are tied to it.';
   $('tbFiles').textContent = `📄 ${files.length} changed file${files.length === 1 ? '' : 's'}${dirty ? ' (unsaved)' : ''}`;
   $('tbFiles').title = stat || 'No changes yet';
@@ -1754,11 +1766,11 @@ function paintTaskBar() {
   $('tbShip').style.display = t.phase === 'review' || t.phase === 'ship' ? '' : 'none';
   // Push waits for reviews: with none yet, the button says so and asks before opening.
   const nRev = taskState.reviewsForCandidate || 0;
-  $('tbShip').textContent = nRev ? `🚀 Push / Open PR (${nRev} review${nRev === 1 ? '' : 's'})` : '🚀 Push / Open PR (no reviews yet)';
+  $('tbShip').textContent = nRev ? `🚀 Push / Open PR (${nRev} reviewer${nRev === 1 ? '' : 's'})` : '🚀 Push / Open PR (no reviews yet)';
   $('tbShip').classList.toggle('primary', nRev > 0);
   $('tbShip').onclick = () => { if (!nRev && !confirm('No AI has reviewed this candidate yet.\n\nAsk your reviewers first (send a message in Review). Open Push anyway?')) return; openShip(); };
   $('tbHelp').textContent = PHASE_HELP[t.phase] + (t.phase === 'implement' ? ` Implementer: ${t.implementer ? label(t.implementer) : 'not chosen'}.` : '') +
-    (t.phase === 'review' ? ` Reviews of this candidate: ${taskState.reviewsForCandidate}.` : '') + (t.pr ? ` · Pull request: ${t.pr.url}` : '') + (t.approval ? ` · ✓ Approved ${short(t.approval.sha)}` : '');
+    (t.phase === 'review' ? ` Reviewers who checked this candidate: ${taskState.reviewsForCandidate}.` : '') + (t.pr ? ` · Pull request: ${t.pr.url}` : '') + (t.approval ? ` · ✓ Approved ${short(t.approval.sha)}` : '');
   const pp = t.pendingPatch;
   if (pp) {
     const box = document.createElement('div'); box.className = 'patchbox';
@@ -1874,7 +1886,7 @@ async function checkAssets() {
   try {
     const r = await post('/api/assets/check', { dir });
     const kinds = Object.entries(r.counts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([e, n]) => `${n} ${e}`).join(', ');
-    $('assetsMsg').textContent = `✓ ${r.total} files${kinds ? ` (${kinds})` : ''}. The AIs will see this list in Work mode.`;
+    $('assetsMsg').textContent = r.total ? `✓ ${r.total} file${r.total === 1 ? '' : 's'}${kinds ? ` (${kinds})` : ''}. The AIs will see this list in Work mode.` : '✗ No models, pictures, sounds or other asset files found in that folder.';
   } catch (e) { $('assetsMsg').textContent = '✗ ' + e.message; }
 }
 $('assetsDir').addEventListener('change', checkAssets);
@@ -1992,7 +2004,13 @@ $('chatFiles').onclick = async () => {
 $('consolidate').addEventListener('change', () => { const v = $('consolidate').checked; if (current()) { current().consolidate = v; saveChats(); } settings.consolidate = v; store('omniai-settings', settings); });
 $('stop').addEventListener('click', () => { for (const t of activeTurns) post('/api/turn/stop', { turnId: t }).catch(() => {}); });
 $('stop').onclick = () => { stopRequested = true; $('stop').disabled = true; };
-$('newChat').onclick = () => { if (busy) return; currentId = null; saveChats(); renderChats(); renderChat(); $('input').focus(); };
+$('newChat').onclick = () => {
+  if (busy) return;
+  currentId = null;
+  // A new chat where everyone only reviews would start with nobody answering: the first AI replies again.
+  if (!repliers().length && connected().length) { const first = connected().find((id) => baseOf(id) !== 'ollama') || connected()[0]; roles[first] = 'reply'; store('omniai-roles', roles); }
+  saveChats(); renderChats(); renderChat(); $('input').focus();
+};
 $('export').onclick = () => {
   const chat = current();
   if (!chat) return alert('Open a chat first.');
@@ -2000,7 +2018,9 @@ $('export').onclick = () => {
   const md = omni.chatToMarkdown(chat, labels, { DISCUSS, COMBINE_PREFIX: COMBINE });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-  a.download = (chat.title.replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'chat') + ' - ' + new Date().toISOString().slice(0, 10) + '.md';
+  // Named after what the chat is about now: the latest team project goal, else the chat's title.
+  const goal = [...chat.history].reverse().find((r) => r.team?.goal)?.team.goal;
+  a.download = ((goal || chat.title).replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'chat') + ' - ' + new Date().toISOString().slice(0, 10) + '.md';
   a.click();
   URL.revokeObjectURL(a.href);
 };
@@ -2143,11 +2163,14 @@ $('impClose').onclick = () => $('improveDlg').close();
 $('suggestBtn').onclick = () => { $('sgMsg').textContent = ''; $('suggestDlg').showModal(); $('sgTitle').focus(); };
 $('sgCancel').onclick = () => $('suggestDlg').close();
 $('sgSend').onclick = async () => {
+  // The tab is opened right away (during your click, so the browser allows it), then pointed at GitHub.
+  const w = $('sgTitle').value.trim() && $('sgProblem').value.trim() ? window.open('about:blank', '_blank') : null;
   try {
     const r = await post('/api/suggest', { title: $('sgTitle').value, problem: $('sgProblem').value, idea: $('sgIdea').value, includeInfo: $('sgInfo').checked });
-    $('sgMsg').innerHTML = '✓ Opened in your browser: check it and press <b>Create</b> on GitHub (sign in there if it asks). Didn’t open? <a target="_blank">Open it here</a>.';
+    if (w) w.location.href = r.url;
+    $('sgMsg').innerHTML = (w ? '✓ Opened GitHub in a new tab: check it and press <b>Create</b> (sign in there if it asks).' : 'Your browser blocked the new tab.') + ' <a target="_blank" rel="noopener">Open it here</a>.';
     $('sgMsg').querySelector('a').href = r.url;
-  } catch (e) { $('sgMsg').textContent = '✗ ' + e.message; }
+  } catch (e) { w?.close(); $('sgMsg').textContent = '✗ ' + e.message; }
 };
 
 $('cloneBtn').onclick = async () => {
@@ -2178,7 +2201,8 @@ $('closeSettings').onclick = () => {
 $('diag').onclick = async () => {
   const btn = $('diag'), label0 = '📋 Copy diagnostics';
   btn.disabled = true; btn.textContent = '⏳ Collecting (checks each AI, a few seconds)…';
-  const done = (msg) => { btn.disabled = false; btn.textContent = msg; clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = label0; }, 6000); };
+  // The result stays on the button until the next click (a quick "Copied" was easy to miss).
+  const done = (msg) => { btn.disabled = false; btn.textContent = msg; };
   let d;
   try { d = await (await fetch('/api/diagnostics')).json(); } catch { return done('✗ omniAI did not answer: is it still running?'); }
   const text = `omniAI diagnostics\nversion ${d.version} · ${d.platform} · packaged ${d.packaged} · node ${d.node}\ninstalled as: ${d.install || '?'} · ${d.lastUpdate || ''}\n` +
@@ -2189,7 +2213,7 @@ $('diag').onclick = async () => {
     const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
     try { ok = document.execCommand('copy'); } catch {} ta.remove();
   }
-  if (ok) done('✓ Copied: paste it to whoever is helping you'); else { done(label0); alert(text); }
+  if (ok) done(`✓ Copied at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}: paste it to whoever is helping you`); else { done(label0); alert(text); }
 };
 
 async function loadTools() { try { toolsAvail = await (await fetch('/api/tools')).json(); } catch {} }

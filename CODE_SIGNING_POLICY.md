@@ -2,7 +2,7 @@
 
 omniAI's Windows program (`omniAI-windows.exe`) is to be signed so that Windows (Smart App Control, SmartScreen) can verify where it comes from.
 
-**Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).** _(Applies once SignPath Foundation has approved this project; until then releases are unsigned and the recommended Windows install is the Node.js install, see README.)_
+**Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).** _(Status, 2027-01-01: SignPath Foundation declined this project for now because it needs more public visibility. Releases stay unsigned, the signing switch stays off, and the official Windows install is the Node.js install (see README). The wiring below stays ready for a later re-application.)_
 
 **Maintainers, turning signing on (after SignPath approves):**
 1. The owner adds the repository secrets `SIGNPATH_API_TOKEN` and `SIGNPATH_ORGANIZATION_ID` (Settings → Secrets and variables → Actions). Nothing changes yet.

@@ -553,14 +553,17 @@ async function findCommandLines() {
     return { id: c.id, label: c.label, cmd: c.cmd, version: firstLine(r.out), run: c.run.replace('<path>', c.cmd) };
   }));
   const list = found.filter(Boolean).filter((c, i, a) => !(c.id === 'python' && a.some((x) => x.id === 'py')));
+  // Windows' "python" that only opens the Microsoft Store: say so, so nobody tries to use it.
+  const storeStub = IS_WIN && !list.some((c) => c.id === 'py' || c.id === 'python') && onPath('python');
   list.push({ id: 'node', label: 'Node.js', cmd: 'node', version: process.version, run: 'node tools/script.js' });
-  cmdLines = { at: Date.now(), os: IS_WIN ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux', list };
+  cmdLines = { at: Date.now(), os: IS_WIN ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux', list, noPython: !list.some((c) => /^py/.test(c.id)), storeStub };
   return cmdLines;
 }
 function commandLineGuide() {
   if (!cmdLines) return '';
   const l = cmdLines.list.map((c) => `${c.label}${c.version ? ` (${c.version})` : ''}: \`${c.run}\``).join('; ');
   return `\n\nCOMMAND LINES on the user's computer (${cmdLines.os}): ${l}. ` +
+    (cmdLines.noPython ? `Python is NOT installed${cmdLines.storeStub ? ' ("python" here only opens the Microsoft Store: do not use it)' : ''}: write helper scripts for Node.js instead, or ask the user to install Python from python.org. ` : '') +
     `Use the language the project already uses; for helper scripts prefer Python or Node.js (they run the same on every computer) and keep them in tools/ so the user can run them again. ` +
     `Your own command tool may run a different shell from these (for example PowerShell on Windows): write commands for the shell you are actually in, and call the others by the commands above. Tell the user the exact command to run anything you made.`;
 }
@@ -573,7 +576,7 @@ function assetInventory(dir, max = 150) {
     let ents = [];
     try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of ents) {
-      if (e.name.startsWith('.')) continue;
+      if (e.name.startsWith('.') || /^(desktop\.ini|thumbs\.db)$/i.test(e.name) || /\.(ini|db|tmp|lnk|url|log)$/i.test(e.name)) continue; // system files are not assets
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p, depth + 1);
       else if (e.isFile()) { const ext = path.extname(e.name).toLowerCase() || '(none)'; counts[ext] = (counts[ext] || 0) + 1; files.push(path.relative(dir, p).split(path.sep).join('/')); }
@@ -605,7 +608,8 @@ function toolGuide(tools = {}) {
   const parts = [];
   if (tools.meshy && TOOLS.meshy.find()) {
     const cap = Math.min(Math.max(Number(tools.meshyCredits) || 30, 5), 500);
-    const m = q(TOOLS.meshy.find());
+    // Windows: PowerShell refuses npm's meshy.ps1 (script policy), so the AIs get the .cmd that always runs.
+    const m = q(IS_WIN ? (resolveCommand(MESHY()) || 'meshy.cmd').replace(/\.ps1$/i, '.cmd') : TOOLS.meshy.find());
     const ask = tools.meshyMode === 'ask';
     parts.push(`- Meshy (3D models from text or an image, using the user's Meshy account and credits). Always add \`--workspace .\` so files stay in the project.\n` +
       `  · The user's existing Meshy models (made earlier on meshy.ai or here; free to reuse): list them with \`${m} tasks list --page-size 30 --format json\` (each has an id, its prompt and preview), and save one with \`${m} download <task-id> -o assets/models/<name>/ --workspace .\`. Check these before making anything new.\n` +
@@ -1425,11 +1429,13 @@ function openTerminal(command) {
 // omniAI adds only what the user ticks (version and computer type), never chats or files.
 function suggestionUrl({ title = '', problem = '', idea = '', includeInfo = true } = {}) {
   title = String(title).replace(/\s+/g, ' ').trim().slice(0, 120);
-  problem = String(problem).trim().slice(0, 3000);
-  idea = String(idea).trim().slice(0, 3000);
+  problem = String(problem).trim().slice(0, 1500); // the whole suggestion travels in the address, which has a size limit
+  idea = String(idea).trim().slice(0, 1500);
   if (!title || !problem) throw new BadRequest('Give your suggestion a short title and say what you want to do.');
-  if (includeInfo) idea += `${idea ? '\n\n' : ''}_Sent from omniAI ${VERSION} on ${IS_WIN ? 'Windows' : process.platform === 'darwin' ? 'Mac' : 'Linux'}._`;
-  const q = new URLSearchParams({ template: 'feature_request.yml', title: `💡 ${title}`, problem, idea });
+  // A plain (Markdown) template filled with "body": GitHub ignored form field names in the address (Muse, v0.8.18).
+  const body = `## What do you want to do?\n${problem}\n\n## Your idea\n${idea || '(not given)'}` +
+    (includeInfo ? `\n\n_Sent from omniAI ${VERSION} on ${IS_WIN ? 'Windows' : process.platform === 'darwin' ? 'Mac' : 'Linux'}._` : '');
+  const q = new URLSearchParams({ template: 'suggestion.md', title: `💡 ${title}`, body, labels: 'enhancement' });
   return `https://github.com/${REPO}/issues/new?${q}`;
 }
 // Open suggestions from users, most 👍 first. OMNI_SUGGESTIONS_FEED (tests only): a stand-in for GitHub's answer.
@@ -1941,9 +1947,7 @@ const server = http
         return send(res, 200, { port, url: `http://localhost:${port}` });
       }
       if (req.method === 'POST' && req.url === '/api/suggest') {
-        const url = suggestionUrl(await readBody(req));
-        if (process.env.OPEN_BROWSER !== '0') openBrowser(url);
-        return send(res, 200, { url });
+        return send(res, 200, { url: suggestionUrl(await readBody(req)) }); // the page opens it (a click in your browser)
       }
       if (req.method === 'GET' && req.url === '/api/suggestions') return send(res, 200, { suggestions: await listSuggestions(), all: `https://github.com/${REPO}/issues?q=is%3Aopen+label%3Aenhancement` });
       if (req.method === 'POST' && req.url === '/api/self/project') {
@@ -2195,8 +2199,10 @@ const server = http
   })
   ;
 function openBrowser(url) {
-  const cmd = process.platform === 'win32' ? 'cmd' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-  const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+  // Windows: rundll32 hands the address to the default browser as-is. "cmd /c start" cut addresses at "&".
+  const web = /^https?:\/\//i.test(url), sys = process.env.SystemRoot || 'C:\\Windows';
+  const cmd = process.platform === 'win32' ? (web ? path.join(sys, 'System32', 'rundll32.exe') : path.join(sys, 'explorer.exe')) : process.platform === 'darwin' ? 'open' : 'xdg-open';
+  const args = process.platform === 'win32' ? (web ? ['url.dll,FileProtocolHandler', url] : [url]) : [url];
   try { spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref(); } catch {}
 }
 
