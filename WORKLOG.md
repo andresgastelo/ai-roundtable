@@ -438,3 +438,11 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - NOT verified: how much faster real accounts answer, and whether answers stay as good with the switch on. Needs a test with real accounts.
 - From the Windows QA of v0.8.37 (24 pass, 3 fail, 1 blocked): see CHANGELOG. The "example.com has no heading" finding is open: the test page itself may have changed, so the AIs may have been right.
 - Tests: saver (5, new), mcp (+3), lib, e2e (+1), ui-safety (+1). All 232 pass.
+
+## 2027-01-01 — v0.8.39: releases itself, works in a browser, teaches, gives homework (Claude, cloud session)
+- Asked by the owner: omniAI must fix what testers find and push its own updates; "go on linkedin, take control of my computer and look for jobs"; courses without a separate feature; homework from the AIs on what to test and improve.
+- Tried live on Linux: the real Playwright tool, a real Chromium and a local job form, with a stand-in AI that really uses the tools. "Don't": nothing was sent. "Allow": sent once. The password box was refused. This run also found a bug (the first message of a new chat went to everyone); fixed.
+- Release steps: tested with a stand-in GitHub (every refusal, failed tests, failed publishing, going on afterwards). The calls that only read were checked against the real GitHub.
+- NOT verified: a complete release by omniAI itself with real AIs; the browser on Windows; Claude, ChatGPT and Codex with real accounts in the browser; real job sites. Websites that block automated browsers may refuse it. Limits: a click on a link can still have an effect on a badly made site; links with words like delete or unsubscribe do ask.
+- Not done: programs other than the browser, and making music (needs a free local model, like the video part).
+- Tests: operator (9), release (5), teach (3), e2e (+1), projects-e2e (+1).

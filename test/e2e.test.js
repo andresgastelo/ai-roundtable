@@ -578,6 +578,18 @@ test('one omniAI tab at a time: an older tab covers itself and can take over aga
   } finally { await ctx.close(); }
 });
 
+test('🖥 Do it for me: typing it opens the dialog with a LinkedIn warning; only that AI gets it; Turn off goes back to normal', { skip }, async () => {
+  let asks = []; const answers = []; await page.route('**/api/operator', (r) => r.fulfill({ json: { open: true, asks } })); await page.route('**/api/operator/*', (r) => { answers.push([r.request().url().split('/').pop(), r.request().postDataJSON()]); r.fulfill({ json: { ok: true } }); });
+  await page.click('#newChat'); await page.fill('#input', 'go on linkedin, take control of my computer and look for jobs'); await page.press('#input', 'Enter'); await page.waitForSelector('#opDlg[open]');
+  assert.match(await page.textContent('#opRules'), /LinkedIn.*rules/); assert.match(await page.textContent('#opFiles'), /CV/); await page.click('#opCancel'); assert.match(await page.inputValue('#input'), /go on linkedin/, 'the message comes back');
+  calls.length = 0; await page.press('#input', 'Enter'); await page.waitForSelector('#opDlg[open]'); await page.selectOption('#opWho', 'claude'); await page.click('#opStart'); await page.waitForTimeout(200); await idle();
+  assert.deepStrictEqual(calls.map((c) => [c.provider, c.operate]), [['claude', true]]); assert.match(await page.textContent('#opText'), /Claude works in the browser/); await say('continue'); assert.deepStrictEqual(calls.map((c) => [c.provider, c.operate]), [['claude', true]]);
+  // A question from omniAI shows what was filled in, as text.
+  asks = [{ id: 'abc123', title: 'Click button “Send”', site: 'jobs.example.org', filled: [{ name: 'Name', value: '<b>Sam</b>' }], key: '' }]; await page.evaluate(() => { window.stopAsks = watchAsks(); }); await page.waitForSelector('#opAsk:not([hidden])'); assert.match(await page.innerText('#opAsk'), /Send[\s\S]*jobs\.example\.org[\s\S]*<b>Sam<\/b>/);
+  asks = []; await page.getByText('✓ Allow this step').click(); await page.waitForSelector('#opAsk', { state: 'hidden' }); assert.deepStrictEqual(answers.at(-1), ['answer', { id: 'abc123', allow: true, always: false }]); await page.evaluate(() => window.stopAsks());
+  await page.click('#opOff'); await say('hello'); assert.ok(calls.length > 1 && calls.every((c) => c.operate === false)); await page.unroute('**/api/operator'); await page.unroute('**/api/operator/*');
+});
+
 test('⚡ Save tokens: sets and restores your own choices, is sent with each message; chats can be renamed and searched', { skip }, async () => {
   await page.click('#newChat'); await page.selectOption('#mode', 'roundrobin'); await page.selectOption('#rounds', '2');
   await page.check('#save'); assert.deepStrictEqual([await page.inputValue('#mode'), await page.inputValue('#rounds')], ['parallel', '1']);

@@ -124,6 +124,8 @@ If an AI has an API key, omniAI uses the key. To force a choice, set `CLAUDE_MOD
 - **🚀 Build a game or app:** one goal, and the AIs plan, build, review and fix it together in a project folder. Then press **▶ Play** to play it or try it inside omniAI (3D models from Meshy load too).
 - **Model and thinking level** per AI: click the model name under each AI.
 - **More accounts:** Connect AIs > More accounts adds someone else's Claude, ChatGPT or Gemini (a family member, a coworker, another company). Each keeps its own sign-in in `~/.omniAI/accounts` and shows up as its own AI, e.g. "Claude (Brother)". Antigravity and Muse support one account for now.
+- **🖥 Do it for me:** type "go to … and …" and one AI works in a browser window while you watch. Nothing is sent, bought or posted until you click Allow.
+- **📚 Ask to be taught:** "teach me Python" gets you a course, one lesson at a time, with exercises and quizzes.
 - **⚡ Save tokens:** one switch that makes your plan limits last longer in long chats and brings answers sooner. Code and files are never shortened.
 - **🧰 Shared tools (MCP):** add a tool once in Connect AIs, and Claude, ChatGPT / Codex and Gemini (when it builds) can use it. You choose whether for chat, building or read-only in reviews. Its keys stay on your computer.
 - **🧬 Improve omniAI:** omniAI lists problems it noticed in its own log, and your AIs can fix them or find the next improvement: plan, build, test and review, hands-off if you like. Only you push.

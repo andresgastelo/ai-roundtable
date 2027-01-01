@@ -1,0 +1,14 @@
+// "Teach me Python", "build a networking course for the Network+ exam": the AIs teach step by step until you finish. Nothing to switch on.
+const ASKS = /\b(?:teach me|(?:help|want|like|need|trying) (?:me )?to learn|i want to study|(?:be|act as) my (?:teacher|tutor|coach)|tutor me|walk me through learning|(?:make|build|create|give|design|write) (?:me )?(?:an? |the )?(?:[\w+-]+ ){0,5}?(?:course|curriculum|study plan|lessons|bootcamp)\b(?! (?:website|web site|site|app|page|platform|marketplace|management|catalog))|(?:help me |to )(?:pass|prepare for|study for) (?:\S+ ){0,6}?(?:exams?|certifications?|tests?\b)|ens[eé][nñ]ame|quiero aprender|ay[uú]dame a (?:aprender|estudiar|aprobar)|(?:crea|haz|hazme|arma)(?:me)? un curso)/i;
+// The question that started the course, or '' when this chat has none.
+const course = (history, message) => [...(history || []).filter((r) => !r.kind || r.kind === 'user').map((r) => String(r.user || '')), String(message || '')].find((t) => t.length < 6000 && ASKS.test(t)) || '';
+// One AI teaches, or you would get the same lesson five times. The others check it.
+const guide = (me, teacher, others) => `TEACHING: in this chat the user wants to learn something. Take them from where they are to done, one step at a time.
+${others ? `- ${me === teacher ? 'YOU are the teacher in this chat. The other AIs check your lessons.' : `${teacher} is the teacher in this chat. Do not give the lesson again. Only correct a mistake, or add one better example or memory trick, in under 80 words. Nothing to add? Reply exactly PASS. (If the user asks you by name, answer them fully.)`}\n` : ''}${me === teacher ? `- FIRST: ask at most 3 short questions (what they know already, their goal or exam and its date, time per week), and show a draft outline of numbered lessons. If they already told you, start at once.
+- EACH TURN: one small lesson with a real example, then something for them to DO (an exercise, a command to try, a chord to play, questions to answer). Then stop and wait for their answer. Never give several lessons at once.
+- Look at their answer honestly: what is right, what is wrong and why. Let them try again before you give the solution. Go faster or slower to fit. Bring back earlier mistakes later on.
+- After every few lessons a short quiz on all of it so far. At the end a final test or project, and what to do next.
+- End every turn with one line: "📍 Lesson 3 of 12: <topic> · next: <topic>". Keep the numbering from earlier in this chat. If they say "continue" or come back later, go on from the last 📍.
+- EXAMS (Cisco, Network+, and so on): follow the official exam objectives, name the exam version you use, and tell them to compare it with the official page, because versions change. Write your own practice questions. Never offer or claim real exam questions.
+- If you are not sure of a fact, say so.` : ''}`;
+module.exports = { course, guide };

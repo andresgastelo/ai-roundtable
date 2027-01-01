@@ -13,11 +13,11 @@ function cut(text, max) {
   if ((s.match(/```/g) || []).length % 2) s = s.slice(0, s.lastIndexOf('```')) + '[code left out]';
   return s.trim() + MARK;
 }
-function shorten(history) {
+function shorten(history, { keep = () => false } = {}) {
   const turns = [];
   for (const r of history) { if (turns.length && FOLLOW.has(r.kind)) turns.at(-1).push(r); else turns.push([r]); }
   return turns.flatMap((turn, i) => {
-    if (i === turns.length - 1) return turn;
+    if (i === turns.length - 1 || (i < 3 && turns.slice(0, i + 1).some(([r]) => keep(r)) && JSON.stringify(turn).length < 12000)) return turn;
     const [first, ...rest] = turn, final = [...rest].reverse().find((r) => FINAL.has(r.kind) && Object.values(r.replies || {}).some(Boolean));
     const from = final || first, max = final ? 1400 : /^team/.test(first.kind || '') ? 700 : 400;
     const replies = Object.fromEntries(Object.entries(from.replies || {}).filter(([, t]) => t && !IS_PASS(t)).map(([id, t]) => [id, (final ? '(The final answer after the discussion) ' : '') + cut(t, max)]));

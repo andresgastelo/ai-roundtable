@@ -3,6 +3,7 @@
 // - keys you give a tool stay in omniAI's data folder: not in the AI apps' settings, command lines or environment;
 // - reviewers get only what the tool itself marks as read-only, the same for every AI;
 // - Windows .cmd programs (npx) start the same way everywhere.
+const { createGuard, askUser, ALLOWED, REFUSED } = require('./operator.js');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -70,26 +71,32 @@ function createMcp({ file, self, dir, log = () => {}, refresh = false }) {
     return view(row || t);
   }
   // How to give the tools to one run of an AI app. Returns { args, env, names }.
-  function forApp(app, role, temp) {
+  // extra: omniAI's own browser for 🖥 Do it for me; then only that one is given. Its description is a file of its own.
+  function forApp(app, role, temp, extra = null) {
+    if (extra) return give(app, [extra.row], role, temp, extra.file);
     const list = ['claude', 'chatgpt', 'gemini'].includes(app) && (app !== 'gemini' || role === 'build') ? all().filter((t) => t.on && ID.test(t.id) && t.roles[role]) : [], names = list.map((t) => t.id);
     if (!list.length) return { args: [], env: {}, names };
     // Tools change with their updates: read the list again in the background now and then (the gatekeeper answers from it).
     if (refresh) for (const t of list) if (!t.defs || Date.now() - (t.at || 0) > 3 * 864e5) { if (Date.now() - (asking.get(t.id) || 0) > 36e5) { asking.set(t.id, Date.now()); check(t.id, true).catch((e) => log('mcp-refresh-failed', t.id, String(e.message).slice(0, 120))); } }
-    const browser = list.some((t) => (t.tools || []).some((x) => x.name === 'browser_navigate'));
+    return give(app, list, role, temp, file);
+  }
+  function give(app, list, role, temp, file) {
+    const names = list.map((t) => t.id), browser = list.some((t) => (t.tools || []).some((x) => x.name === 'browser_navigate'));
     const usedFile = app === 'gemini' ? [] : [path.join(temp, 'tools-used.jsonl')]; // Gemini's settings file is shared between runs
     const start = (t) => ({ command: self[0], args: [...self.slice(1), '--mcp-run', t.id, role, file, ...usedFile] });
     if (app === 'claude') {
       const f = path.join(temp, 'mcp-config.json'); fs.writeFileSync(f, JSON.stringify({ mcpServers: Object.fromEntries(list.map((t) => [t.id, start(t)])) }), { mode: 0o600 });
       // Claude Code loads tools in the background and hides them behind a search; here they must be ready at the first word.
-      return { names, browser, args: ['--mcp-config', f, '--allowedTools', names.map((n) => `mcp__${n}`).join(',')], env: { MCP_CONNECTION_NONBLOCKING: '0', ENABLE_TOOL_SEARCH: 'false' } };
+      return { names, browser, args: ['--mcp-config', f, '--allowedTools', names.map((n) => `mcp__${n}`).join(',')], env: { MCP_CONNECTION_NONBLOCKING: '0', ENABLE_TOOL_SEARCH: 'false', ...(list.some((t) => t.guard) ? { MCP_TOOL_TIMEOUT: '900000' } : {}) } };
     }
-    if (app === 'chatgpt') return { names, browser, env: {}, args: list.flatMap((t) => { const s = start(t), k = `mcp_servers.${t.id}`; return ['-c', `${k}.command=${JSON.stringify(s.command)}`, '-c', `${k}.args=[${s.args.map((a) => JSON.stringify(a)).join(',')}]`, '-c', `${k}.default_tools_approval_mode="approve"`, '-c', `${k}.startup_timeout_sec=60`]; }) };
+    if (app === 'chatgpt') return { names, browser, env: {}, args: list.flatMap((t) => { const s = start(t), k = `mcp_servers.${t.id}`; return ['-c', `${k}.command=${JSON.stringify(s.command)}`, '-c', `${k}.args=[${s.args.map((a) => JSON.stringify(a)).join(',')}]`, '-c', `${k}.default_tools_approval_mode="approve"`, '-c', `${k}.startup_timeout_sec=60`, ...(t.guard ? ['-c', `${k}.tool_timeout_sec=900`] : [])]; }) };
     // Gemini CLI offers shared tools only outside its plan mode, so only when it builds (seen with 0.74.1). It reads this file only from a folder nobody else can write to. A file set by your IT team stays in charge.
     if (process.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH) return { args: [], env: {}, names: [] };
     const f = path.join(dir, `gemini-tools-${role}.json`); fs.writeFileSync(f, JSON.stringify({ mcpServers: Object.fromEntries(list.map((t) => [t.id, { ...start(t), trust: true }])) }), { mode: 0o600 });
     return { names, browser, args: [], env: { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: f } };
   }
-  return { list: () => all().map(view), add, set, remove, check, forApp };
+  const probe = (t) => ask(t, 120000, true); // starts a tool that is not in the list, and returns what it can do
+  return { probe, list: () => all().map(view), add, set, remove, check, forApp };
 }
 
 function launch(t, stdio) {
@@ -138,13 +145,14 @@ function ask(t, timeoutMs = 90000, quick = false) { // the first time, npx downl
   });
 }
 
-// The gatekeeper between an AI app and a tool.
+// The gatekeeper between an AI app and a tool. A tool with "guard" (🖥 Do it for me) also has every step checked, and asks you where needed.
 function gate(id, role, file, usedFile = '', { stdin = process.stdin, stdout = process.stdout, exit = process.exit } = {}) {
   const t = readJson(file, [], { ok: Array.isArray }).find((x) => x.id === id);
   if (!t || !t.on || !ROLES.includes(role) || !t.roles[role]) { process.stderr.write('omniAI: this tool is turned off.\n'); return exit(1); }
   const asked = new Set(), safe = new Set(), calls = new Map(), waiting = [], readOnly = role === 'review', known = Array.isArray(t.defs) && t.defs.length ? t.defs : null;
-  const back = (m) => stdout.write(JSON.stringify(m) + '\n'), only = (tools) => { if (!readOnly) return tools; const ok = tools.filter((x) => x.annotations?.readOnlyHint === true); for (const x of ok) safe.add(x.name); return ok; };
+  const back = (m) => stdout.write(JSON.stringify(m) + '\n'), only = (tools) => { if (t.guard) return tools.filter((x) => ALLOWED.has(x.name)); if (!readOnly) return tools; const ok = tools.filter((x) => x.annotations?.readOnlyHint === true); for (const x of ok) safe.add(x.name); return ok; };
   let child = null, hello = null, ready = false;
+  const guard = t.guard ? createGuard({ allowLocal: t.allowLocal === true }) : null;
   const HELLO = 'omniai-hello', toTool = (l) => { if (ready) child.stdin.write(l + '\n'); else waiting.push(l); };
   // The list of tools is known from the last Check, so the tool itself starts only when the AI really uses it. Most replies never do, and starting one takes a second or more.
   lines(stdin, (l) => {
@@ -160,10 +168,24 @@ function gate(id, role, file, usedFile = '', { stdin = process.stdin, stdout = p
       if (m.method === 'tools/list') asked.add(m.id);
       if (m.method === 'tools/call' && !safe.has(m.params?.name)) return back({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'omniAI: reviewers can only use read-only tools.' } });
     }
+    if (guard) {
+      if (!m || Array.isArray(m)) return;
+      if (m.method === 'tools/list') asked.add(m.id);
+      if (m.method === 'tools/call') { queue = queue.then(() => guarded(m, l)).catch((e) => back({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'omniAI: ' + e.message } })); return; }
+    }
     if (m?.method === 'tools/call' && m.id !== undefined) calls.set(m.id, String(m.params?.name || ''));
     if (!child && m && m.id === undefined) return; // news about something that has not started
     start(); toTool(l);
   });
+  // One step at a time, so a decision is always about the page as it is now.
+  let queue = Promise.resolve(); const done = new Map();
+  async function guarded(m, l) {
+    const name = String(m.params?.name || ''), no = (text) => { if (usedFile) try { fs.appendFileSync(usedFile, JSON.stringify({ tool: id, name, problem: 'held back by omniAI' }) + '\n'); } catch {} back({ jsonrpc: '2.0', id: m.id, result: { isError: true, content: [{ type: 'text', text: 'omniAI: ' + text }] } }); };
+    const v = guard.check(name, m.params?.arguments || {});
+    if (v?.no) return no(v.no);
+    if (v?.ask) { const a = await askUser(t.guard, v.ask); if (REFUSED[a]) return no(REFUSED[a]); if (a === 'always') guard.allow(v.ask.key); }
+    const over = new Promise((r) => done.set(m.id, r)); calls.set(m.id, name); start(); toTool(l); await over;
+  }
   stdin.on('end', () => { if (!child) return exit(0); child.stdin.end(); setTimeout(() => { killTree(child); exit(0); }, 2000).unref?.(); });
   function start() {
     if (child) return;
@@ -180,9 +202,9 @@ function gate(id, role, file, usedFile = '', { stdin = process.stdin, stdout = p
       if (!m.method && calls.has(m.id)) {
         const name = calls.get(m.id), bad = problem(m); calls.delete(m.id);
         if (usedFile) try { fs.appendFileSync(usedFile, JSON.stringify({ tool: id, name, problem: bad }) + '\n'); } catch {}
-        return back(withSnapshot(m));
+        const out = withSnapshot(m); if (guard) guard.saw((out.result?.content || []).map((c) => c.text || '')); back(out); done.get(m.id)?.(); done.delete(m.id); return;
       }
-      if (!readOnly) return stdout.write(l + '\n');
+      if (!readOnly && !guard) return stdout.write(l + '\n');
       if (asked.has(m.id) && m.result?.tools) { asked.delete(m.id); m.result.tools = only(m.result.tools); }
       back(m);
     });

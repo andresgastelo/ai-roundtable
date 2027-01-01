@@ -341,10 +341,24 @@ test('🤖 Improve omniAI, hands-off: a problem from its own log is planned, bui
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'improve-auto.png') });
   await page.waitForFunction(() => !autoTask && /Nothing was pushed/.test(current().history.at(-1)?.notes?.join() || ''), null, { timeout: 60000 });
   const end = await page.evaluate(() => current().history.at(-1).notes.join()); assert.match(end, /✅ Ready for you to try: tests passed, (\d) of \1 reviewers? says? ready/);
-  const h = await page.evaluate(() => current().history.map((r) => [r.order, r.blind])); assert.strictEqual(h.length, 3, 'plan, build, review: ' + JSON.stringify(h)); assert.deepStrictEqual(h[1][0], ['antigravity']); assert.ok(!h[2][0].includes('antigravity'));
-  const st = await page.evaluate(() => fetch('/api/task?id=' + current().taskId).then((r) => r.json())); assert.deepStrictEqual(st.files.map((f) => f.file), ['fixed.txt']); assert.ok(!st.task.approval);
+  const h = await page.evaluate(() => current().history.map((r) => [r.order, r.blind])); assert.strictEqual(h.length, 5, 'plan, build, review, homework, its summary: ' + JSON.stringify(h)); assert.match(await page.evaluate(() => current().history.at(-2).user), /HOMEWORK[\s\S]*TEST[\s\S]*IMPROVE/); assert.strictEqual(h[4][0].length, 1, 'one AI sums it up'); assert.deepStrictEqual(h[1][0], ['antigravity']); assert.ok(!h[2][0].includes('antigravity'));
+  const st = await page.evaluate(() => fetch('/api/task?id=' + current().taskId).then((r) => r.json())); assert.deepStrictEqual(st.files.map((f) => f.file).filter((f) => f !== 'package.json'), ['fixed.txt']); assert.ok(!st.task.approval);
   assert.strictEqual(g(path.join(home, 'ai-roundtable.git'), 'for-each-ref'), before, 'nothing was pushed');
   await page.waitForTimeout(300); if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'improve-done.png') });
+});
+
+test('🚀 hands-off with "release it by itself": from a pasted report to the released version; only with the switch and a GitHub sign-in that may', { skip }, async () => {
+  const asked = []; let may = false, n = 0;
+  await page.route('**/api/self/release', (r) => r.fulfill({ json: may ? { ok: true } : { ok: false, why: 'GitHub is not signed in on this computer.' } }));
+  await page.route('**/api/task/release/*', (r) => { const what = r.request().url().split('/').pop(); asked.push([what, r.request().postDataJSON()]); r.fulfill({ json: what === 'bump' ? { version: '9.9.9' } : what === 'check' ? { problems: [], care: [] } : what === 'status' ? { release: { version: '9.9.9', stage: n++ ? 'done' : 'tests', url: 'https://example.org/v9.9.9' } } : { ok: true } }); });
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close())); await page.click('#improve'); await page.uncheck('#impAuto'); await page.check('#impAuto');
+  await page.waitForFunction(() => /not signed in/.test(document.getElementById('impRelWhy').textContent)); assert.ok(await page.isDisabled('#impRelease'));
+  may = true; await page.uncheck('#impAuto'); await page.check('#impAuto'); await page.waitForFunction(() => !document.getElementById('impRelease').disabled); assert.ok(!(await page.isChecked('#impRelease')), 'off until you switch it on'); await page.check('#impRelease');
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'improve-release.png') });
+  await page.fill('#impTitle', ''); await page.fill('#impReport', '1. The button is broken. EDIT:report.txt:fixed'); await page.click('#impStart');
+  await page.waitForFunction(() => !autoTask && /is released/.test(current().history.at(-1)?.notes?.join() || ''), null, { timeout: 60000 });
+  assert.match(await page.evaluate(() => current().history.at(-1).notes.join()), /Version 9\.9\.9 is released: https:\/\/example\.org\/v9\.9\.9/); assert.deepStrictEqual(asked.find((x) => x[0] === 'start')[1].auto, true); assert.match(await page.evaluate(() => current().history[1].user), /version 9\.9\.9[\s\S]*CHANGELOG/);
+  await page.unroute('**/api/self/release'); await page.unroute('**/api/task/release/*');
 });
 
 test('🤖 hands-off never starts by itself on a public suggestion: you read it first', { skip }, async () => {
@@ -357,7 +371,7 @@ test('🤖 hands-off: reviewers who are not happy get at most 2 rounds of fixes,
   const start = async () => { await page.click('#improve'); await page.locator('#impProblems .sugg', { hasText: 'boom' }).waitFor(); await page.check('#impAuto'); await page.locator('#impProblems .sugg', { hasText: 'boom' }).getByText('Fix this').click(); await page.waitForFunction(() => autoTask, null, { timeout: 30000 }); };
   fs.writeFileSync(path.join(home, 'verdict'), 'You must fix the name.'); await start();
   await page.waitForFunction(() => !autoTask, null, { timeout: 60000 });
-  const r = await page.evaluate(() => [current().history.length, current().history.at(-1).notes.join()]); assert.strictEqual(r[0], 7, 'plan, build, review, then twice fix and review'); assert.match(r[1], /⚠ Built, but look at it[\s\S]*0 of \d reviewers? say ready/);
+  const r = await page.evaluate(() => [current().history.length, current().history.at(-1).notes.join()]); assert.strictEqual(r[0], 9, 'plan, build, review, then twice fix and review, then the homework and its summary'); assert.match(r[1], /⚠ Built, but look at it[\s\S]*0 of \d reviewers? say ready/);
   await start(); await page.click('#autoStop'); await page.waitForFunction(() => !autoTask, null, { timeout: 30000 });
   assert.match(await page.evaluate(() => current().history.at(-1).notes.join()), /Stopped by you/); assert.ok(!(await page.isVisible('#autoBar'))); fs.rmSync(path.join(home, 'verdict'));
 });

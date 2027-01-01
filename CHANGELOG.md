@@ -2,6 +2,19 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.39 — 2027-01-01
+**omniAI can release its own updates, work in a browser for you, and teach you until you finish.**
+- **🖥 Do it for me (new).** Type what you want, for example "go to Indeed and look for cook jobs that fit my CV". One of your AIs (Claude, ChatGPT or Codex) does it in a browser window while you watch.
+  - You sign in yourself in that window. The AI can't fill in passwords, card numbers or codes.
+  - **Nothing is sent without you.** Before every step that could send, submit, buy, post or delete, omniAI asks you and shows what was filled in. That check is in omniAI, not in the AI, and it does not believe what the AI calls a button.
+  - It works on websites only: not in other programs, not on addresses of your own computer or home network. It uses its own browser profile.
+  - LinkedIn's rules don't allow automated tools. omniAI tells you before it starts.
+- **Ask to be taught.** "Teach me Python", "build a networking course for the Network+ exam": one AI becomes the teacher, makes a plan, gives one lesson at a time with something to do, checks your answers and quizzes you until you finish. The others correct it. Nothing to switch on.
+- **🧬 Improve omniAI: paste a test report** and your AIs check every point, fix the real faults, test and review.
+- **🚀 It can release the update by itself (owner only, off until you switch it on).** Needed each time: the tests passed on exactly that version, every reviewer says ready, no passwords in it, then all tests on GitHub, including Windows install, update and going back. A change to the parts that keep updates and sign-ins safe always waits for your click. There is also a 🚀 Release button for doing it by hand.
+- **📝 Homework:** after working on omniAI, the AIs agree on a list of what you should test and what to improve next.
+- An AI that has nothing to add shows "✓ Nothing to add" instead of "PASS".
+
 ## 0.8.38 — 2027-01-01
 **⚡ Save tokens, faster replies, a tidier screen, and fixes from a full test of 0.8.37 on a real Windows PC.**
 - **⚡ Save tokens (new switch above the chat).** Your plan limits last longer. The AIs get older questions in short form, answer briefly and all at once, discuss at most one round, think less where the app allows it, and get shared tools only when your message may need them. The newest question always goes complete, and code and files are never shortened. Your saved chat does not change. Turning it off puts your own choices back.

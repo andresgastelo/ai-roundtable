@@ -19,6 +19,10 @@ These rules apply to every AI, whichever tool you are running in.
 - `npm test` passes. Add a test for every new feature and every bug you fix.
 - For a change users will notice: bump `version` in package.json (semantic versioning) and add a line to `CHANGELOG.md`.
 
+## Who may push
+- In a user's project: only the user's own click in omniAI.
+- omniAI's own code: the owner's click, or `worker/release.js` when the owner switched on "release the update by itself". Never weaken a check in `release.js`, `publish.js`, `operator.js` or `gitsafe.js` to get something through.
+
 ## Before you stop (or every ~30 minutes on long work)
 1. Rewrite `HANDOFF.md` so it is true right now (template below).
 2. Make sure your `WORKLOG.md` entry is complete.

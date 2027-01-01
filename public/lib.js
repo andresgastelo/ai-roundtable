@@ -78,6 +78,15 @@
 
   // "Make me a 3D model of a llama for 3D printing, 12 cm tall" -> what to make. null = an ordinary message.
   // Only a request that starts with making one; questions ("how do I make…?") and apps about 3D go to the AIs.
+  // 🖥 "go on LinkedIn and look for jobs", "take control of my computer and…", "book a table on the website": work in a browser.
+  function doIntent(text) {
+    const t = String(text).replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 3000 || /(^|\s)@[a-z]/i.test(t) || /^(?:how|what|why|when|who|which|is|are|does|do i|can i|should|c[oó]mo|qu[eé]|por qu[eé])\b/i.test(t)) return null;
+    const control = /\b(?:take|get|have|use) (?:over |full )?(?:control (?:of|over) )?(?:my|the) (?:computer|pc|laptop|browser|screen|mouse)\b|\bcontrol my (?:computer|pc|laptop|browser|screen)\b|\b(?:toma(?:r)? el )?control(?:a|ar)? (?:de )?mi (?:computadora|ordenador|pc|navegador|laptop)\b/i.test(t);
+    const jobs = /\b(?:apply (?:for|to) (?:(?:\w+|the|some|these|those|\d+) ){0,4}(?:jobs?|positions?|roles?|internships?)|(?:look|search|hunt) for (?:(?:\w+) ){0,4}(?:jobs?|internships?)|find me (?:(?:\w+) ){0,4}(?:jobs?|internships?)|b[uú]sca(?:me)? (?:(?:\w+) ){0,3}(?:trabajos?|empleos?)|postula(?:me)? a )/i.test(t);
+    const go = /^(?:(?:please|now|ok|hey),? )*(?:(?:can|could|would) you )?(?:please )?(?:go (?:on|to|onto|into)|open|log ?in ?to|visit|navigate to|entra (?:a|en)|ve a|abre)\b.{0,60}?\b(?:linkedin|indeed|glassdoor|facebook|instagram|twitter|amazon|ebay|craigslist|gmail|outlook|youtube|airbnb|booking|(?:https?:\/\/\S+)|(?:[\w-]+\.(?:com|org|net|io|co|pe|es|gov|edu|app|dev))|web ?site|website)\b.*?(?:\band\b|,|\by\b|\bto\b.+\bto\b)/i.test(t);
+    return control || jobs || go ? { kind: 'do', rules: /linkedin/i.test(t) } : null;
+  }
   function makeIntent(text) {
     const t = String(text).replace(/\s+/g, ' ').trim();
     if (!t || t.length > 900 || /(^|\s)@[a-z]/i.test(t)) return null;
@@ -276,7 +285,7 @@ function chatTitle(text) {
     if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon['’]?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
     return clean || /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapproved?\b|\bship it\b/.test(s);
   }
-  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
+  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, doIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

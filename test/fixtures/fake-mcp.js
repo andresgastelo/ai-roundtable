@@ -10,6 +10,7 @@ process.stdin.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\n')) >=
     : web === 'missing' && m.method === 'tools/call' ? { isError: true, content: [{ type: 'text', text: '### Error\nError: msedge is not found at https://x.dev/a' }] }
     : web && m.params?.name === 'browser_navigate' ? (fs.mkdirSync('.playwright-mcp', { recursive: true }), fs.writeFileSync(fsx.join('.playwright-mcp', 'page-1.yml'), page), { content: [{ type: 'text', text: '### Snapshot\n- [Snapshot](.playwright-mcp/page-1.yml)' }] })
     : web && m.method === 'tools/call' ? { content: [{ type: 'text', text: page }] }
+    : process.env.FAKE_PAGE && m.method === 'tools/call' ? { content: [{ type: 'text', text: process.env.FAKE_PAGE }] }
     : m.method === 'tools/list' ? { tools: [{ name: 'lookup', description: 'Look up the word', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } }, { name: 'erase', description: 'Erase it', inputSchema: { type: 'object', properties: {} } }] }
     : m.method === 'tools/call' ? { content: [{ type: 'text', text: 'the word is llama' }] } : null;
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, ...(r ? { result: r } : { error: { code: -32601, message: 'unknown' } }) }) + '\n'); } });

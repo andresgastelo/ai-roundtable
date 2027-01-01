@@ -218,7 +218,9 @@
   form { max-width:920px; margin:0 auto; background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:10px 10px 10px 16px; display:flex; gap:10px; align-items:flex-end; box-shadow:0 10px 30px rgba(0,0,0,.25); transition:border-color .2s; }
   form:focus-within { border-color:#3a4260; }
   textarea#input { flex:1; resize:none; min-height:26px; max-height:200px; background:none; border:none; outline:none; padding:6px 0; line-height:1.5; }
-  #attach, #makeBtn { width:42px; height:42px; padding:0; border-radius:12px; font-size:18px; }
+  #opBanner { background:rgba(90,160,255,.1); border-bottom:1px solid rgba(90,160,255,.35); } #opBanner #opText { flex:1; }
+  #opAsk { max-width:920px; margin:0 auto 10px; background:var(--panel); border:1px solid var(--warn); border-radius:14px; padding:12px 14px; font-size:13.5px; } #opAsk .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; } #opAsk dl { margin:8px 0 0; max-height:180px; overflow:auto; display:grid; grid-template-columns:minmax(80px,max-content) 1fr; gap:3px 12px; font-size:12.5px; } #opAsk dt { color:var(--muted); } #opAsk dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  #attach, #makeBtn, #opBtn { width:42px; height:42px; padding:0; border-radius:12px; font-size:18px; }
   form.dropping { border-color:var(--accent2); }
   .attachments { max-width:920px; margin:0 auto 8px; display:flex; gap:8px; flex-wrap:wrap; }
   .attachments:empty { display:none; }
@@ -386,14 +388,17 @@
   <div id="teamBanner" class="banner" role="status"><span>🚀</span><div class="steps-line" id="teamSteps"></div></div>
   <div id="limitBanner" class="banner" role="status"><span id="limitText"></span><button id="limitBilling" type="button">💳 Get more usage</button></div>
   <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="playBtn" type="button" title="Play the game or try the app the AIs are building, right here">▶ Play</button><button id="gitBtn" type="button">🌿 History</button><button id="tryBtn" type="button" style="display:none">▶ Try changed omniAI</button><button id="loopBtn" type="button">🔁 Keep improving</button><button id="workOff" type="button">Turn off</button></div>
+  <div id="opBanner" class="banner" role="status"><span>🖥</span><span id="opText"></span><button type="button" class="small" id="opShow">Open the window</button><button type="button" class="small" id="opOff">Turn off</button></div>
   <div id="autoBar" role="status" hidden><span></span> <button type="button" class="small" id="autoOpen">Open</button> <button type="button" class="small" id="autoStop">■ Stop</button></div>
   <div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
   <div class="composer">
+    <div id="opAsk" role="alertdialog" aria-label="Your OK is needed" hidden></div>
     <div class="attachments" id="attachments" aria-label="Attached files"></div>
     <form id="f">
       <input type="file" id="fileInput" multiple hidden>
       <button id="attach" type="button" title="Attach files or pictures (you can also paste or drop them here)" aria-label="Attach files">📎</button>
       <button id="makeBtn" type="button" title="Make a picture, a 3D model or a video. You can also just type: draw me…, make me a 3D model of…, generate a video of…" aria-label="Make a picture, 3D model or video">🎨</button>
+      <button id="opBtn" type="button" title="Do it for me: one AI works in a browser window while you watch. You can also just type: go on … and …" aria-label="Do it for me in a browser">🖥</button>
       <textarea id="input" rows="1" aria-label="Message to the AIs" placeholder="Ask your AI team anything…"></textarea>
       <button id="teamBtn" type="button" title="Give the whole AI team one goal (a game, an app…) and let them plan, build, review and fix it together" aria-label="Build a game or app"><span aria-hidden="true">🚀</span><span class="tx"> Build a game or app</span></button>
       <button id="stop" type="button" title="Stop">■ Stop</button>
@@ -553,10 +558,14 @@
 <dialog id="improveDlg" aria-label="Improve omniAI">
   <h2>🧬 Improve omniAI</h2>
   <p class="sub">Your AI team works on a safe copy of omniAI's own code: <b>1 Plan</b> (everyone discusses) → <b>2 Implement</b> (one AI makes it; Antigravity when connected) → <b>3 Review</b> (the others check on their own; omniAI runs the tests) → <b>▶ Try this version</b> → <b>🚀 Push / Open PR</b>. The omniAI you use doesn't change until you publish and update.</p>
-  <div class="field"><label for="impTitle">Fix something or add something</label><div class="help">Then paste a test report (for example from Muse) or describe it in the chat.</div>
-    <div class="row"><input id="impTitle" maxlength="120" value="Fixes from the test report"><button type="button" class="primary" id="impStart">Start</button></div></div>
+  <div class="field"><label for="impTitle">Fix something or add something</label><div class="help">A short title. Describe it below, or in the chat after Start.</div>
+    <div class="row"><input id="impTitle" maxlength="120" value="Fixes from the test report"></div></div>
+  <div class="field"><label for="impReport">Test report or list of wishes (optional)</label><div class="help">Paste it here, for example a report from Muse. Your AIs check each point in the code and fix what is real, worst first.</div>
+    <textarea id="impReport" maxlength="60000" rows="3"></textarea></div>
   <div class="field"><label class="radio"><input type="checkbox" id="impAuto"> 🤖 Hands-off: plan, build, test and review without asking me</label>
-    <div class="help" id="impAutoHelp">For 🧠 and 🔎 below. It stops before Push: you try the new version and decide. It uses several turns of your AI plans. Keep this page open while it works; ■ Stop works at any time.</div></div>
+    <label class="radio" id="impRelRow" style="margin-left:22px"><input type="checkbox" id="impRelease"> 🚀 And release the update by itself when every check passes</label><div class="help" id="impRelWhy" style="margin-left:22px"></div>
+    <div class="help" id="impAutoHelp">Also for 🧠 and 🔎 below. Without 🚀 it stops before Push: you try the new version and decide. It uses several turns of your AI plans. Keep this page open while it works; ■ Stop works at any time.</div>
+    <div style="margin-top:10px"><button type="button" class="primary" id="impStart">Start</button></div></div>
   <div class="field"><label>🧠 Let your AIs find the next improvement</label><div class="help">They read omniAI's own code and the problems below, each propose what helps people most, and pick one small step.</div>
     <div class="row"><button type="button" id="impAsk">🧠 Find the next improvement</button></div></div>
   <div class="field"><label>🔎 Problems omniAI noticed on this computer</label><div class="help">From its own log, last 14 days. It stays here until you click Fix this; then your AIs see the lines below, without your name or folders.</div>
@@ -564,6 +573,20 @@
   <div class="field"><label>💡 Suggestions from users <a href="#" class="small" id="impAll" target="_blank">all on GitHub</a></label><div class="help">Most 👍 first. "Work on this" starts a task and puts the suggestion in the chat. You read it first, also with Hands-off on, because anyone can write one.</div>
     <div id="impList" class="muted small">Loading…</div></div>
   <div class="dlgfoot"><span></span><button type="button" id="impClose">Close</button></div>
+</dialog>
+<dialog id="opDlg" aria-label="Do it for me in a browser">
+  <h2>🖥 Do it for me</h2>
+  <p class="sub">One of your AIs works in a browser window on this computer while you watch: looking things up, filling in forms, searching for jobs.</p>
+  <div class="field"><label for="opWhat">What should it do?</label><textarea id="opWhat" maxlength="3000" placeholder="e.g. Look for cook jobs in Lima posted this week, compare them with my CV and prepare the 3 best applications"></textarea>
+    <div class="help" id="opFiles"></div></div>
+  <div class="field"><label for="opWho">Who does it?</label><select id="opWho"></select></div>
+  <ul class="small muted" style="margin:0 0 12px; padding-left:18px; line-height:1.7">
+    <li><b>You sign in yourself</b> in that window. Your AIs never get a password, and omniAI stops them from filling one in.</li>
+    <li><b>Nothing is sent without you.</b> Before every step that sends, submits, buys, posts or deletes, omniAI asks you and shows what was filled in.</li>
+    <li>It is a separate browser with its own sign-ins, and it stays open. It works in websites, not in other programs on your computer.</li>
+    <li>What is on those pages goes to the AI you choose, like a chat message.</li></ul>
+  <p class="help" id="opRules" style="color:var(--warn)"></p>
+  <div class="dlgfoot"><span class="small muted" id="opSay" role="status"></span><span style="display:flex; gap:8px; flex:none"><button type="button" id="opAskOnly">Just answer in chat</button><button type="button" id="opCancel">Cancel</button><button type="button" class="primary" id="opStart">Start</button></span></div>
 </dialog>
 <dialog id="makeDlg" aria-label="Make a picture, 3D model or video">
   <h2>🎨 Make</h2>
@@ -842,7 +865,7 @@ function setSave(on) {
 // Room settings: number of discussion rounds and "last one sums up" belong to the chat too.
 function applyRoom() {
   const c = current();
-  paintBrief(); paintPrompt(); paintSpent();
+  paintBrief(); paintPrompt(); paintSpent(); paintDoBar();
   $('save').checked = !!settings.save;
   $('rounds').value = String(Math.min(settings.save ? 1 : 3, c?.rounds ?? settings.rounds ?? 1));
   $('consolidate').checked = !!(c?.consolidate ?? settings.consolidate);
@@ -954,6 +977,7 @@ function renderTeam() {
 function renderWhoReplies() {
   const r = repliers(), l = connected().filter((id) => roleOf(id) === 'listen'), v = connected().filter((id) => roleOf(id) === 'review');
   const el = $('whoReplies');
+  const op = !taskOf() && current()?.operator; if (op) { el.innerHTML = '🖥 Working in the browser: <b></b>'; el.querySelector('b').textContent = label(op); return; }
   if (!connected().length) { el.innerHTML = 'No AI connected yet. Click <b>🔌 Connect AIs</b> to start.'; return; }
   el.innerHTML = '';
   const part = (title, ids) => { const s = document.createElement('span'); s.innerHTML = `${title} <b></b>`; s.querySelector('b').textContent = ids.length ? ids.map(label).join(', ') : 'nobody'; el.appendChild(s); };
@@ -990,6 +1014,7 @@ function setBody(d, text, { ms, error, onRetry, model, used } = {}) {
     return;
   }
   if (/^\W*pass\W*$/i.test(text)) body.innerHTML = '<span class="muted">👍 Nothing new to add.</span>'; // the word the AIs use in a discussion
+  else if (omni.isPass(text)) body.innerHTML = '<span class="muted">✓ Nothing to add</span>';
   else body.innerHTML = omni.renderMarkdown(omni.planForDisplay(text, label));
   const copy = document.createElement('button');
   copy.type = 'button'; copy.textContent = 'Copy';
@@ -1215,16 +1240,16 @@ async function askInner(id, message, prior, sameRoundReplies, roundWorkdir = '',
   const turnId = newTurnId();
   activeTurns.add(turnId);
   delete usedBy[id];
-  const unwatch = watchTurn(turnId, b);
+  const operate = !!operateNow && operateNow === id, unwatch = watchTurn(turnId, b), unasked = operate ? watchAsks() : () => {}; operateNow = '';
   let res;
   try {
   const taskId = taskOf();
   res = await fetch(taskId ? '/api/task/turn' : '/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ save: !!settings.save, provider: id, turnId, taskId, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, brief: current()?.brief || '', userName: settings.userName || '', workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: effortOf(id, $('agentic').value !== 'off' || !!roundWorkdir), tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
+    body: JSON.stringify({ save: !!settings.save, operate, provider: id, turnId, taskId, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, brief: current()?.brief || '', userName: settings.userName || '', workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: effortOf(id, $('agentic').value !== 'off' || !!roundWorkdir), tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
   });
-  } finally { activeTurns.delete(turnId); unwatch(); }
+  } finally { activeTurns.delete(turnId); unwatch(); unasked(); }
   const j = await res.json();
   if (res.status === 429 && j.limit) throw Object.assign(new Error(j.error), { limit: true, retryAt: j.retryAt });
   if (j.stopped) throw Object.assign(new Error('Stopped by you.'), { stopped: true });
@@ -1375,6 +1400,7 @@ function ensureChat(message) {
   let chat = current();
   if (!chat) {
     chat = { id: 'c' + Date.now(), title: omni.chatTitle(omni.splitPrompt(message).typed), created: Date.now(), history: [], order: roomOrder().slice(), rounds: Number($('rounds').value), consolidate: $('consolidate').checked, agentic: $('agentic').value, ...(pendingBrief ? { brief: pendingBrief } : {}), ...(pendingPrompt?.text ? { prompt: pendingPrompt } : {}) }; pendingBrief = ''; pendingPrompt = null;
+    if (nextOperator) { chat.operator = nextOperator; nextOperator = ''; }
     chats.push(chat); currentId = chat.id; saveChats(); renderChats(); paintAgentic();
   }
   return chat;
@@ -1407,7 +1433,7 @@ async function playRound(message, ids, kind, extra = {}) {
     const sameRound = mode === 'roundrobin'
       ? Object.fromEntries(ids.slice(0, ids.indexOf(id)).filter((x) => round.replies[x]).map((x) => [x, round.replies[x]]))
       : {};
-    setBody(b, null);
+    setBody(b, null); operateNow = round.operate || '';
     const t0 = performance.now();
     try {
       const got = await askThroughLimits(id, b, round, r, (who) => ask(who, message, prior, sameRound, round.workdir || '', round.access || 'edit', files, b));
@@ -1461,7 +1487,7 @@ function retryLater(round, id) {
     const r = $('log').querySelectorAll('.round')[i], b = [...r.querySelectorAll('.msg.err')].find((x) => x.classList.contains(id)) || bubble(r, id, null);
     setBody(b, null);
     const same = Object.fromEntries((round.order || []).slice(0, (round.order || []).indexOf(id)).filter((x) => round.replies[x]).map((x) => [x, round.replies[x]]));
-    const t0 = performance.now();
+    const t0 = performance.now(); operateNow = round.operate || '';
     try {
       round.replies[id] = await ask(id, round.user, chat.history.slice(0, i), round.blind ? {} : same, round.workdir || '', round.access || 'edit', [], b);
       delete round.errors[id]; (round.ms ||= {})[id] = Math.round(performance.now() - t0);
@@ -1552,7 +1578,9 @@ async function sendMessage(msg, files = []) {
   if (allOff) return; // said once is enough
   if (taskOf() && !taskState) await refreshTask(); // just opened: the task's step decides who may answer
   if (taskOf() && !taskState) return giveBack(msg, files), alert('This task could not be opened, so nothing was sent. Try again.');
-  let ids = ordered(mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers());
+  const operator = !taskOf() && !mentioned.length && (current() ? current().operator : nextOperator); // 🖥 this chat's messages go to the AI at the browser
+  if (operator && !connected().includes(operator)) return giveBack(msg, files), alert(`${label(operator)} is not connected. Connect it, or press Turn off next to 🖥.`);
+  let ids = operator ? [operator] : ordered(mentioned.length ? mentioned.filter((id) => roleOf(id) !== 'off') : repliers());
   // Projects mode: Implement has one driver (the implementer); Review is everyone else, in speaking order.
   if (taskOf() && taskState) {
     const t = taskState.task;
@@ -1567,7 +1595,7 @@ async function sendMessage(msg, files = []) {
   }
   // Attached files: the AIs that can read them answer; the others listen this turn (unless you @mentioned them).
   let fileNote = '';
-  if (files.length && !mentioned.length) {
+  if (files.length && !mentioned.length && !operator) {
     const kinds = [...new Set(files.map((f) => omni.fileKind(f.name, f.type)))].filter((k) => k !== 'text' && k !== 'office');
     if (kinds.length) {
       const able = (id) => kinds.some((k) => omni.canRead(baseOf(id), providers[id]?.mode, k, eyesOf(id)));
@@ -1586,7 +1614,7 @@ async function sendMessage(msg, files = []) {
   if (!ids.length) return giveBack(msg, files), alert(mentioned.length ? 'None of the AIs you @mentioned can reply.' : 'No AI is set to 💬 Replies. Change one in Your AI team (right), or @mention one.');
   const reviewing = taskOf() ? [] : reviewers().filter((id) => !ids.includes(id)), listening = present().filter((id) => !ids.includes(id) && !reviewing.includes(id));
   const blind = taskOf() && taskState?.task.phase === 'review' && ids.length > 1;
-  const firstRound = await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(reviewing.length ? { reviewing } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}), ...(blind ? { blind: true } : {}) });
+  const firstRound = await playRound(msg, ids, 'user', { ...(listening.length ? { listening } : {}), ...(reviewing.length ? { reviewing } : {}), ...(files.length ? { files } : {}), ...(fileNote ? { fileNote } : {}), ...(blind ? { blind: true } : {}), ...(operator ? { operate: operator } : {}) });
   if (blind && !stopRequested) {
     const n = `🔒 ${ids.map(label).join(', ')} each reviewed alone, without seeing the others.` + (Number($('rounds').value) > 0 ? ' Now they see each other\'s reviews and discuss.' : '');
     (firstRound.notes ||= []).push(n); divider($('log').querySelectorAll('.round')[current().history.indexOf(firstRound)] || $('log').lastElementChild, n); saveChats();
@@ -1909,6 +1937,8 @@ $('f').addEventListener('submit', (e) => {
   // "Make me a 3D model of…": show what it costs first. Cancel gives the message back; or the AIs answer it as usual.
   const want = !taskOf() && files.every((f) => MAKE_PIC.test(f.type)) && omni.makeIntent(msg);
   if (want) return openMake(want, msg, files);
+  const act = !taskOf() && !current()?.operator && omni.doIntent(msg);
+  if (act) return openDo(msg, files);
   msg = omni.withPrompt(activePrompt(), msg);
   runTurn(() => sendMessage(msg, files));
 });
@@ -1965,6 +1995,51 @@ $('f').addEventListener('drop', (e) => { e.preventDefault(); $('f').classList.re
 const MAKE_PIC = /^image\/(png|jpe?g|webp)$/;
 const MAKE_USES = { game: 'a game or Blender', print: '3D printing', cad: 'CAD' };
 let making = null; // what the window is about: { msg, files, credits }
+// ---------- 🖥 Do it for me: one AI works in a browser window; omniAI asks you before every step that counts ----------
+let doing = { files: [] }, operateNow = '';
+const operators = () => present().filter((id) => ['claude', 'chatgpt'].includes(baseOf(id)) && providers[id]?.mode === 'account');
+function openDo(msg = '', files = []) {
+  doing = { msg, files };
+  const who = ordered(operators()); $('opWho').innerHTML = ''; for (const id of who) $('opWho').add(new Option(label(id), id));
+  $('opWhat').value = msg; $('opAskOnly').style.display = msg ? '' : 'none'; $('opStart').disabled = !who.length;
+  $('opSay').textContent = who.length ? '' : 'This needs Claude or ChatGPT / Codex, connected and switched on in Your AI team.'; paintDo(); $('opDlg').showModal(); $('opWhat').focus();
+}
+function paintDo() {
+  const t = $('opWhat').value, job = /\b(?:jobs?|apply|cv|resume|résumé|trabajo|empleo|postula)/i.test(t);
+  $('opFiles').textContent = doing.files.length ? '📎 ' + doing.files.map((f) => f.name).join(', ') : job ? 'Tip: attach your CV with 📎 first, so the AI uses real facts about you.' : '';
+  $('opRules').textContent = /linkedin/i.test(t) ? '⚠ LinkedIn’s rules don’t allow automated tools, and it can restrict an account that uses one. Your choice. Safer: let it search other job sites or the companies’ own pages, and press the last button on LinkedIn yourself.' : '';
+}
+$('opWhat').addEventListener('input', paintDo);
+$('opBtn').onclick = () => { if (busy) return; if (taskOf()) return alert('Start a normal chat for this: ＋ New chat.'); const files = pendingFiles, t = $('input').value.trim(); pendingFiles = []; paintAttachments(); $('input').value = ''; autosize(); openDo(t, files); };
+const closeDo = (back) => { $('opDlg').close(); if (back) giveBack($('opWhat').value.trim(), doing.files); };
+$('opCancel').onclick = () => closeDo(true); $('opDlg').addEventListener('cancel', (e) => { e.preventDefault(); closeDo(true); });
+$('opAskOnly').onclick = () => { closeDo(false); const { msg, files } = doing; runTurn(() => sendMessage(omni.withPrompt(activePrompt(), msg), files)); };
+$('opStart').onclick = async () => {
+  const msg = $('opWhat').value.trim(), who = $('opWho').value; if (!msg || !who) return $('opWhat').focus();
+  $('opStart').disabled = true; $('opSay').textContent = 'Opening the browser window…';
+  try { await post('/api/operator/open', {}); } catch (e) { $('opSay').textContent = e.message; return; } finally { $('opStart').disabled = false; }
+  closeDo(false); nextOperator = who; if (current()) { current().operator = who; saveChats(); } paintDoBar();
+  runTurn(() => sendMessage(omni.withPrompt(activePrompt(), msg), doing.files));
+};
+let nextOperator = ''; // for a chat that starts with this message
+function paintDoBar() { renderWhoReplies(); const id = !taskOf() && (current()?.operator || (!current() && nextOperator)); $('opBanner').classList.toggle('show', !!id); $('opText').textContent = id ? `${label(id)} works in the browser window for this chat. Your messages go to it; @name asks another AI.` : ''; }
+$('opShow').onclick = () => post('/api/operator/open', {}).catch((e) => alert(e.message));
+$('opOff').onclick = () => { if (blockedByTurn()) return; nextOperator = ''; if (current()) { delete current().operator; saveChats(); } paintDoBar(); };
+// While it works: shows each question from omniAI above the message box until you answer.
+function watchAsks() {
+  let alive = true, shown = ''; const title = document.title;
+  const paint = (a) => {
+    const box = $('opAsk'); if ((a?.id || '') === shown) return; shown = a?.id || ''; box.hidden = !a; box.textContent = ''; document.title = a ? '❗ Your OK is needed · omniAI' : title; if (!a) return;
+    const el = (tag, text, to = box) => { const x = document.createElement(tag); x.textContent = text; to.appendChild(x); return x; };
+    el('b', `${a.title}?`); el('div', `On ${a.site || 'this page'}. Look at the browser window if you are not sure.`).className = 'small muted';
+    if (a.filled?.length) { const d = el('dl', ''); for (const f of a.filled) { el('dt', f.name, d); el('dd', f.value, d); } }
+    const row = el('div', ''); row.className = 'row';
+    const btn = (text, allow, always, cls) => { const b = el('button', text, row); b.type = 'button'; if (cls) b.className = cls; b.onclick = async () => { for (const x of row.children) x.disabled = true; try { await post('/api/operator/answer', { id: a.id, allow, always }); } catch (e) { alert(e.message); } paint(null); }; return b; };
+    btn('✓ Allow this step', true, false, 'primary'); if (a.key) btn('Allow this button for now', true, true).title = 'The same button on this site, until the AI finishes this reply'; btn('✕ Don’t', false, false); box.scrollIntoView({ block: 'nearest' });
+  };
+  (async () => { while (alive) { try { const j = await (await fetch('/api/operator')).json(); if (alive) paint(j.asks[0]); } catch {} await new Promise((r) => setTimeout(r, 700)); } })();
+  return () => { alive = false; paint(null); };
+}
 function openMake(want = {}, msg = '', files = []) {
   if (!$('makeDlg').open) making = { msg, files: files.slice(0, 1), all: files, credits: 0, kind: want.kind || '3d' };
   making.shape = want.tall ? 'tall' : want.wide ? 'wide' : ''; $('mkShape').value = making.shape || (making.kind === 'video' ? 'wide' : 'square'); $('mkSize').value = want.small ? '-small' : ''; $('mkWeb').open = false;
@@ -2228,7 +2303,7 @@ function paintTaskBar() {
   bar.innerHTML = `
     <div class="row"><span class="title"></span><span class="pill" id="tbProj"></span>
       <div class="phases" id="tbPhases" role="group" aria-label="Phase"></div>
-      <button type="button" class="primary small" id="tbShip">🚀 Push / Open PR</button>
+      <button type="button" class="primary small" id="tbShip">🚀 Push / Open PR</button><button type="button" class="small" id="tbRelease" style="display:none" title="For the owner of omniAI: push, run all tests on GitHub, and publish this as an update for everyone">🚀 Release</button>
     </div>
     <div class="row">
       <label class="small">Implementer <select id="tbImpl"></select></label>
@@ -2356,6 +2431,7 @@ function paintTaskBar() {
   // Push waits for reviews: with none yet, the button says so and asks before opening.
   const nRev = taskState.reviewsForCandidate || 0;
   $('tbShip').textContent = nRev ? `🚀 Push / Open PR (${nRev} reviewer${nRev === 1 ? '' : 's'})` : '🚀 Push / Open PR (no reviews yet)';
+  $('tbRelease').style.display = chatIsSelf() && (t.phase === 'review' || t.phase === 'ship') ? '' : 'none'; $('tbRelease').onclick = () => releaseByHand(t);
   $('tbShip').classList.toggle('primary', nRev > 0);
   $('tbShip').onclick = () => { if (!nRev && !confirm('No AI has reviewed this candidate yet.\n\nAsk your reviewers first (send a message in Review). Open Push anyway?')) return; openShip(); };
   $('tbHelp').textContent = (t.recovered ? `⚠ omniAI closed ${t.recovered.by ? `during ${label(t.recovered.by)}'s turn` : 'with unsaved changes in this task'}; the work so far was saved as checkpoint ${short(t.recovered.sha) || '(nothing had changed)'}. ` : '') +
@@ -2609,6 +2685,15 @@ $('projNewBtn').onclick = async () => {
 $('projClone').onclick = async () => { $('projMsg').textContent = 'Downloading…'; try { await post('/api/projects/clone', { repo: $('projRepo').value }); $('projRepo').value = ''; $('projMsg').textContent = '✓ Downloaded and added.'; paintProjects(); } catch (e) { $('projMsg').textContent = e.message; paintGithub(); } };
 
 // Push / Open PR dialog: shows exactly what will be pushed; you approve that; omniAI re-checks it before pushing.
+const chatIsSelf = () => !!current()?.omniSelf;
+async function releaseByHand(t) {
+  let c; try { const m = await (await fetch('/api/self/release')).json(); if (!m.ok) return alert(m.why); c = await post('/api/task/release/check', { id: t.id }); } catch (e) { return alert(e.message); }
+  if (c.problems.length) return alert('It can’t be released yet:\n\n• ' + c.problems.join('\n• '));
+  if (!confirm(`Release version ${c.version} of omniAI to everyone who uses it?\n\n${c.files} changed file${c.files === 1 ? '' : 's'}. GitHub runs all tests first, also on Windows; if one fails, nobody gets it.${c.care.length ? '\n\n⚠ Look at this first:\n• ' + c.care.join('\n• ') : ''}`)) return;
+  const chat = current(), b = $('autoBar'), say = (x) => { b.hidden = false; b.firstElementChild.textContent = x; }; $('autoOpen').onclick = () => openTask(t); $('autoStop').disabled = true;
+  try { await post('/api/task/release/start', { id: t.id }); say('🚀 Releasing…'); const r = await watchRelease(t.id, say), end = r.stage === 'done' ? `🚀 Version ${r.version} is released: ${r.url}` : `⚠ Not released: ${r.error}${r.link ? ' ' + r.link : ''}`; const last = chat.history.at(-1); if (last) { (last.notes ||= []).push(end); saveChats(); } if (current()?.id === chat.id) renderChat(); else alert(end); } catch (e) { alert(e.message); }
+  b.hidden = true; $('autoStop').disabled = false;
+}
 let shipShown = null;
 async function openShip() {
   $('shipMsg').textContent = ''; $('shipSecretsOk').checked = false;
@@ -2972,8 +3057,8 @@ async function keepImproving(cycles) {
 // 1 Plan (everyone discusses, e.g. a pasted test report) → 2 Implement (one AI, Antigravity by default) →
 // 3 Review (blind) + tests → ▶ Try this version → 🚀 Push / Open PR. Your running omniAI never changes until you update.
 const OMNI_BRIEF = "This task changes omniAI's own code. Read AGENTS.md and HANDOFF.md first and follow their rules (engineering standards, logs). Keep changes small and focused; run `npm test` before you finish; add the change to CHANGELOG.md and a WORKLOG.md entry; never commit secrets.";
-// 🤖 Hands-off: plan → build → tests → blind reviews → at most 2 rounds of fixes. It never pushes: that stays your click.
-async function improveHandsOff(t, chat, impl, goal) {
+// 🤖 Hands-off: plan → build → tests → blind reviews → at most 2 rounds of fixes. It pushes and releases only if you switched that on, and only when every check passed.
+async function improveHandsOff(t, chat, impl, goal, { many = false, release = false } = {}) {
   const others = connected().filter((id) => id !== impl && baseOf(id) !== 'ollama' && providers[id]?.mode === 'account').slice(0, 3);
   parRunning = true; parStopped = false; autoTask = t.id; $('autoStop').disabled = false;
   const t0 = Date.now(); let now = '';
@@ -2995,7 +3080,9 @@ async function improveHandsOff(t, chat, impl, goal) {
     const plan = await parAll(t, chat, team, goal, team);
     halt(); if (!plan.res.some((x) => x.text)) throw new Error('none of your AIs answered. ' + (plan.res[0].error || '').slice(0, 200));
     await post('/api/task/set', { id: t.id, phase: 'implement' });
-    await build('Now make it. Weigh the plans above, take the smallest change that really solves it, add or update a test for it, and say in one line what you chose and why. Leave everything else for later.', `${label(impl)} is building, then omniAI runs the tests…`);
+    let version = ''; try { version = (await post('/api/task/release/bump', { id: t.id })).version; } catch {}
+    const papers = version ? ` This will be version ${version}; package.json already says so, leave that. Add a part "## ${version} — ${new Date().toISOString().slice(0, 10)}" at the top of CHANGELOG.md that tells users in plain words what changed.` : '';
+    await build((many ? 'Now make it. Weigh the plans above and fix the real faults the team agreed on, worst first, at most about 6, each as small as it can be and with a test that fails without it. Say in one line each what you fixed, and list what you left for later.' : 'Now make it. Weigh the plans above, take the smallest change that really solves it, add or update a test for it, and say in one line what you chose and why. Leave everything else for later.') + papers, `${label(impl)} is building, then omniAI runs the tests…`);
     let ready = 0, res = [];
     for (let round = 0; ; round++) {
       halt(); await post('/api/task/set', { id: t.id, phase: 'review' });
@@ -3003,25 +3090,32 @@ async function improveHandsOff(t, chat, impl, goal) {
       say(`${others.map(label).join(', ')} are reviewing, each alone…`);
       ({ res, ready } = await parAll(t, chat, others, 'Please review this change. Say what must be fixed before shipping, or "ready to ship".', team));
       const answered = res.filter((x) => x.text).length;
-      if (round >= 2 || !answered || ready === answered) break;
+      let gaps = []; if (release) try { gaps = (await post('/api/task/release/check', { id: t.id })).problems; } catch {}
+      if (round >= 2 || !answered || (ready === answered && !gaps.length)) break;
       await post('/api/task/set', { id: t.id, phase: 'implement' });
-      await build('Fix what the reviews above say must be fixed, if they are right. If one is wrong, say why and leave it.', `${label(impl)} is fixing what the reviews found (round ${round + 1} of 2)…`);
+      await build('Fix what the reviews above say must be fixed, if they are right. If one is wrong, say why and leave it.' + (gaps.length ? ` omniAI itself also found: ${gaps.join(' ')}` : ''), `${label(impl)} is fixing what the reviews found (round ${round + 1} of 2)…`);
     }
     halt();
     const st = await (await fetch('/api/task?id=' + encodeURIComponent(t.id))).json(), tests = st.task?.tests || st.tests, answered = res.filter((x) => x.text).length;
     const good = tests?.passed && answered && ready === answered;
-    end = `${good ? '✅ Ready for you to try' : '⚠ Built, but look at it before you use it'}: ${tests ? (tests.passed ? 'tests passed' : 'tests FAILED') : 'no tests ran'}, ${answered ? `${ready} of ${answered} reviewer${answered === 1 ? '' : 's'} say${ready === 1 ? 's' : ''} ready` : 'nobody reviewed it'}. Nothing was pushed. Press ▶ Try this version, then 🚀 Push / Open PR if you like it.`;
+    if (good && release) {
+      await post('/api/task/release/start', { id: t.id, auto: true }); $('autoStop').disabled = true;
+      const r = await watchRelease(t.id, say);
+      end = r.stage === 'done' ? `🚀 Version ${r.version} is released: ${r.url} omniAI offers the update to everyone; press Update now when you see it.` : `⚠ Built, tested and reviewed, but not released: ${r.error} ${r.pr ? r.pr + ' ' : ''}Press 🚀 Release in the task bar to try again or to decide yourself.`;
+    } else end = `${good ? '✅ Ready for you to try' : '⚠ Built, but look at it before you use it'}: ${tests ? (tests.passed ? 'tests passed' : 'tests FAILED') : 'no tests ran'}, ${answered ? `${ready} of ${answered} reviewer${answered === 1 ? '' : 's'} say${ready === 1 ? 's' : ''} ready` : 'nobody reviewed it'}. Nothing was pushed. Press ▶ Try this version, then 🚀 Push / Open PR if you like it.`;
   } catch (e) { end = parStopped ? '■ Stopped by you. What was made so far is kept in this task; nothing was pushed.' : `⚠ It could not finish: ${e.message} What was made so far is kept in this task; nothing was pushed.`; }
+  if (!parStopped && chat.history.length > 2) { const team = [impl, ...others]; say('the team is writing your homework…'); $('autoStop').disabled = false; try { await homework(chat, team, others[0] || impl, `The result: ${end}`); } catch {} }
   clearInterval(tick); parRunning = false; autoTask = ''; $('autoBar').hidden = true;
   const last = chat.history.at(-1);
   if (last) { (last.notes ||= []).push('🤖 ' + end); saveChats(); }
   if (current()?.id === chat.id) { renderChat(); await refreshTask(); $('log').scrollTop = $('log').scrollHeight; } else divider($('log'), `🤖 ${t.title}: ${end} Open it from your chats.`);
 }
 // strangers: the text comes from someone else (a public suggestion), so a person reads it before any AI changes or runs anything.
-async function startImprove(title, firstMessage = '', { strangers = false } = {}) {
+async function startImprove(title, firstMessage = '', { strangers = false, many = false } = {}) {
   if (blockedByTurn()) return;
   const auto = $('impAuto').checked && !!firstMessage && !strangers;
   if (auto && parRunning) return alert('Your AIs are already working on something by themselves. Wait until that is done, or stop it first.');
+  const release = auto && $('impRelease').checked && !$('impRelease').disabled;
   $('improveDlg').close();
   divider($('log'), '🧬 Getting omniAI’s code and making a task (first time: a minute or two)…');
   const n = $('log').lastElementChild;
@@ -3035,8 +3129,8 @@ async function startImprove(title, firstMessage = '', { strangers = false } = {}
     if (chat && !chat.brief) { chat.brief = OMNI_BRIEF; chat.omniSelf = true; saveChats(); }
     if (auto) {
       if (!impl) throw new Error('Hands-off needs an AI that can change files: connect Antigravity, ChatGPT or Claude in 🔌 Connect AIs.');
-      divider($('log'), `🤖 Hands-off on a safe copy (branch ${t.branch}): plan → ${label(impl)} builds → tests → reviews. The omniAI you use doesn't change, and nothing is pushed without you.`);
-      return void improveHandsOff(t, chat, impl, firstMessage);
+      divider($('log'), `🤖 Hands-off on a safe copy (branch ${t.branch}): plan → ${label(impl)} builds → tests → reviews. ${release ? 'If every check passes, omniAI releases it by itself: you switched that on.' : "The omniAI you use doesn't change, and nothing is pushed without you."}`);
+      return void improveHandsOff(t, chat, impl, firstMessage, { many, release });
     }
     divider($('log'), `🧬 Improving omniAI on a safe copy (branch ${t.branch}). Step 1 Plan: ${firstMessage ? 'the suggestion is in the box below: add your thoughts and press Enter' : 'paste the test report and press Enter'}; everyone discusses it and agrees on what to do. Then press 2 Implement${impl ? ` (${label(impl)} implements)` : ''}, then 3 Review. ▶ Try this version runs the changed omniAI next to this one.`);
     $('input').placeholder = 'Paste the test report here (for example from Muse). The AIs discuss it and agree on the fixes.';
@@ -3069,7 +3163,7 @@ $('impAsk').onclick = () => startImprove('The next improvement', `What should om
   window.addEventListener('unhandledrejection', (e) => note(e.reason?.message || e.reason, String(e.reason?.stack || '').match(/:(\d+):\d+\)?\s*$/m)?.[1] ? `line ${String(e.reason.stack).match(/:(\d+):\d+/)[1]}` : 'a background step')); }
 $('improve').onclick = async () => {
   if (blockedByTurn()) return;
-  $('improveDlg').showModal(); paintProblems();
+  $('improveDlg').showModal(); paintProblems(); paintRelease();
   $('impList').textContent = 'Loading suggestions from GitHub…';
   try {
     const r = await (await fetch('/api/suggestions')).json();
@@ -3089,7 +3183,32 @@ $('improve').onclick = async () => {
     }
   } catch (e) { $('impList').textContent = 'Could not load suggestions: ' + e.message; }
 };
-$('impStart').onclick = () => { const t = $('impTitle').value.trim(); if (t) startImprove(t); };
+$('impStart').onclick = () => {
+  const r = $('impReport').value.trim(), t = $('impTitle').value.trim() || (r ? 'Fixes from the test report' : ''); if (!t) return $('impTitle').focus();
+  $('impReport').value = '';
+  startImprove(t, r ? `Here is a test report or wish list for omniAI from the user. Check every point in the code first: is it real, and where is it (file and line)? Say so when a point is wrong, already fixed or not omniAI's fault. Then agree on what goes into this version: the real faults, worst first, at most about 6. List the rest for later.\n\n${r}` : $('impAuto').checked ? t : '', { many: !!r });
+};
+// Only the owner (someone whose GitHub sign-in may change omniAI) sees a working switch. It is remembered on this computer.
+async function paintRelease() {
+  const on = $('impAuto').checked; $('impRelRow').style.display = $('impRelWhy').style.display = on ? '' : 'none'; if (!on) return;
+  $('impRelease').disabled = true; $('impRelWhy').textContent = 'Looking at your GitHub sign-in…'; let m; try { m = await (await fetch('/api/self/release')).json(); } catch { m = { ok: false, why: 'omniAI did not answer.' }; }
+  $('impRelease').disabled = !m.ok; $('impRelease').checked = m.ok && !!settings.selfRelease;
+  $('impRelWhy').textContent = m.ok ? 'Everyone who uses omniAI gets it. Needed each time: tests passed on exactly this version, every reviewer says ready, no passwords in it, then all tests on GitHub, with Windows install, update and going back. A change to the safety parts themselves always waits for your click.' : m.why;
+}
+$('impAuto').addEventListener('change', paintRelease);
+$('impRelease').addEventListener('change', () => { settings.selfRelease = $('impRelease').checked; store('omniai-settings', settings); });
+const REL_SAYS = { checking: 'checking the change', push: 'pushing to GitHub', tests: 'GitHub runs all tests', merge: 'adding it to omniAI', publish: 'testing on Windows and publishing (10 to 20 minutes)' };
+async function watchRelease(id, say) {
+  for (;;) { await new Promise((r) => setTimeout(r, 2500)); let r; try { r = (await post('/api/task/release/status', { id })).release; } catch { continue; } if (r?.stage === 'done' || r?.stage === 'failed') return r; say(`🚀 Version ${r?.version || ''}: ${REL_SAYS[r?.stage] || 'starting'}…`); }
+}
+// 📝 Homework: what the team wants a person to test, and what it would improve next. A plain chat question; it can't change the task.
+async function homework(chat, team, lead, about) {
+  const ask1 = async (id, message) => { const t0 = Date.now(), turnId = newTurnId(); parTurns.add(turnId); try { const r = await fetch('/api/reply', { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify({ save: true, provider: id, turnId, history: chat.history.slice(), message, present: team, instructions: settings.instructions, userName: settings.userName || '', model: modelChoice[id]?.model || '', chatId: chat.id }) }); const j = await r.json(); return { text: r.ok ? j.text : null, error: r.ok ? '' : j.error, ms: Date.now() - t0 }; } catch (e) { return { text: null, error: e.message, ms: 0 }; } finally { parTurns.delete(turnId); } };
+  const add = (user, ids, res, kind) => parRecord(chat, { user, kind, replies: Object.fromEntries(ids.map((id, i) => [id, res[i].text])), ms: Object.fromEntries(ids.map((id, i) => [id, res[i].ms])), errors: Object.fromEntries(ids.map((id, i) => [id, res[i].error]).filter((x) => x[1])), order: ids, team: { label: kind === 'consolidate' ? '📝 Homework: what the team agreed on' : '📝 Homework: each AI’s own list' } });
+  const q = `HOMEWORK FOR THE USER. ${about}\nFrom what you saw in this work, give two short lists. A) TEST: what a person should try by hand on a real computer, because the automatic tests can't show it: the exact steps, and what should happen. At most 5, riskiest first. B) IMPROVE: what omniAI should improve next, and who it helps. At most 3. Only what you have a reason for; say the reason.`;
+  const own = await Promise.all(team.map((id) => ask1(id, q))); if (!own.some((x) => x.text)) return; add(q, team, own, 'user'); if (parStopped || team.length < 2) return;
+  const m = 'Merge the homework lists above into one. First "✅ TEST THIS": numbered steps with what should happen, most important first, no doubles. Then "💡 IMPROVE NEXT": the ideas, and for each which AIs agree. Last, where you disagreed. Write for someone who does not program.'; add(m, [lead], [await ask1(lead, m)], 'consolidate');
+}
 $('impClose').onclick = () => $('improveDlg').close();
 $('suggestBtn').onclick = () => { $('sgMsg').textContent = ''; $('suggestDlg').showModal(); $('sgTitle').focus(); };
 $('sgCancel').onclick = () => $('suggestDlg').close();
