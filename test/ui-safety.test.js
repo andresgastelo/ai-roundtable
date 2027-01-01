@@ -8,15 +8,15 @@ const fs = require('node:fs');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch {}
 const skip = !chromium ? 'playwright not installed' : process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
-const PORT = 4020 + Math.floor(Math.random() * 30), base = `http://localhost:${PORT}`;
-let server, browser, ctx, page, pid, A, B;
+const PORT = 4060 + Math.floor(Math.random() * 30), base = `http://localhost:${PORT}`;
+let homeDir, server, browser, ctx, page, pid, A, B;
 const calls = [], alerts = [];
 let hold = null; // a promise the next replies wait for
 const api = async (url, body) => { const r = await fetch(base + url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify(body) }); const j = await r.json(); assert.ok(r.ok, JSON.stringify(j)); return j; };
 
 test.before(async () => {
   if (skip) return;
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-ui-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-ui-')); homeDir = home;
   const repo = path.join(home, 'repo'); fs.mkdirSync(repo);
   const g = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: repo, stdio: 'pipe' });
   g('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(repo, 'a.txt'), '1\n'); g('add', '-A'); g('commit', '-qm', 'start');
@@ -111,4 +111,45 @@ test('a second tab takes over: the old one can not overwrite its chats', { skip 
   const titles = await two.evaluate(() => JSON.parse(localStorage.getItem('omniai-chats')).map((c) => c.title));
   assert.ok(titles.includes('new tab chat'), titles.join());
   await two.close();
+});
+
+test('the task bar starts short; ⋯ More shows the rest and is remembered', { skip }, async () => {
+  await page.reload(); await page.waitForSelector('.member .seg');
+  await openTask(B); await page.waitForSelector('#tbMore');
+  assert.ok(!(await page.isVisible('#tbSync'))); assert.ok(await page.isVisible('#tbRunTests'));
+  const h = (await (await page.$('#taskBar')).boundingBox()).height;
+  assert.ok(h < 180, `task bar is ${h}px high`);
+  await page.click('#tbMore'); assert.ok(await page.isVisible('#tbSync'));
+  await page.reload(); await page.waitForSelector('#tbMore'); assert.ok(await page.isVisible('#tbSync'));
+  await page.click('#tbMore');
+});
+
+test('phone: everything can be reached, and the message box stays on screen', { skip }, async () => {
+  const shot = async (n) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, n + '.png') }); };
+  await shot('desktop-task');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.body.classList.add('team-hidden')); await page.waitForTimeout(300); await shot('phone-task');
+  const box = await (await page.$('#send')).boundingBox();
+  assert.ok(box.y + box.height <= 844 && box.x + box.width <= 390, JSON.stringify(box));
+  assert.ok((await (await page.$('#log')).boundingBox()).height > 200, 'room for the messages');
+  assert.ok(!(await page.isVisible('#settingsBtn')));
+  await page.click('#menuBtn'); await page.waitForTimeout(250); await shot('phone-menu');
+  await page.click('#settingsBtn'); await page.waitForSelector('#settings[open]');
+  assert.ok(!(await page.evaluate(() => document.body.classList.contains('menu-open'))), 'the menu closes by itself');
+  const over = await page.$eval('#settings', (d) => d.scrollWidth - d.clientWidth); assert.ok(over <= 1, `Settings is ${over}px too wide`);
+  await shot('phone-settings'); await page.evaluate(() => document.querySelector('#settings').close());
+  await page.click('#menuBtn'); await page.click('#newChat');
+  await page.click('#optBtn'); assert.ok(await page.isVisible('#rounds')); await page.click('#optBtn');
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
+test('two seats signed in to the same account are pointed out', { skip }, async () => {
+  const a = await api('/api/accounts/add', { provider: 'claude', name: 'Brother' });
+  const dir = path.join(homeDir, 'omni-data', 'accounts', a.id.replace(':', '-'));
+  fs.writeFileSync(path.join(dir, 'signed-in'), 'me@example.com');
+  await page.evaluate(() => document.body.classList.remove('team-hidden'));
+  await page.click('#addAcct'); await page.waitForSelector('.card.account');
+  assert.match(await page.textContent('.card.account'), /same account as Claude \(me@example\.com\)/);
+  fs.writeFileSync(path.join(dir, 'signed-in'), 'bro@example.com');
+  await page.click('#refresh'); await page.waitForFunction(() => /Signed in as bro@example\.com/.test(document.querySelector('.card.account')?.textContent || ''));
 });

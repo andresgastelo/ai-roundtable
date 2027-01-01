@@ -1387,7 +1387,11 @@ const SETUP = {
     logout: () => `${CLI.claude()} auth logout`,
     status: async (env) => {
       const r = await check(CLI.claude(), ['auth', 'status'], env);
-      try { return JSON.parse(r.out.slice(r.out.indexOf('{'))).loggedIn === true; } catch { return r.code === 0 ? null : false; }
+      try {
+        const j = JSON.parse(r.out.slice(r.out.indexOf('{')));
+        whoIs.set(env?.CLAUDE_CONFIG_DIR || '', j.loggedIn === true && typeof j.email === 'string' ? j.email.slice(0, 100) : '');
+        return j.loggedIn === true;
+      } catch { return r.code === 0 ? null : false; }
     },
   },
   chatgpt: {
@@ -1472,6 +1476,9 @@ async function check(cmd, args, extraEnv = {}) {
   catch { return { code: -1, out: '' }; }
 }
 
+// Which account Claude says it is signed in to, shown only on this computer's Connect AIs page (never logged or sent),
+// so two seats that are really the same account can be noticed.
+const whoIs = new Map();
 async function setupStatus() {
   refreshWinPath();
   await ollamaStatus(true);
@@ -1500,8 +1507,11 @@ async function setupStatus() {
   const accounts = await Promise.all(loadAccounts().map(async (a) => {
     const p = participant(a.id);
     const installed = onPath(CLI[a.provider]());
-    return { id: a.id, provider: a.provider, name: a.name, label: p.label, installed, signedIn: installed ? await SETUP[a.provider].status(p.env).catch(() => null) : false, canSignOut: !!SETUP[a.provider].logout };
+    const signedIn = installed ? await SETUP[a.provider].status(p.env).catch(() => null) : false;
+    return { id: a.id, provider: a.provider, name: a.name, label: p.label, installed, signedIn, canSignOut: !!SETUP[a.provider].logout, email: a.provider === 'claude' ? whoIs.get(p.env.CLAUDE_CONFIG_DIR) || '' : '' };
   }));
+  const seen = new Map([[whoIs.get('') || '', 'Claude']]);
+  for (const a of accounts) { if (!a.email) continue; if (seen.has(a.email)) a.sameAs = seen.get(a.email); else seen.set(a.email, a.label); }
   return { npm: onPath('npm'), platform: process.platform, ais: Object.fromEntries(entries), accounts, multiAccount: Object.keys(ACCOUNT_ENV), tools: await toolsStatus(), commandLines: await findCommandLines() };
 }
 

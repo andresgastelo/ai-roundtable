@@ -371,3 +371,8 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Server/workers: restore resets baseSha to the merge-base and squash refuses a non-ancestor base; tests/reviews bound to the commit at start; per-task lock; pushurl mismatch refused; scanChange with fixed prefixes, --text, no cap, errors block; aiEnv in Work/Agent mode with a non-empty dummy GH token (gh falls back to the keyring when it is empty: read in gh's source, not tested with a real sign-in); store.js; runSafe finishes 2 s after exit; stopAll on SIGINT/SIGTERM/SIGHUP and before an update restart; source update probes before switching and resets --keep on failure; utf8 stream decoding; CRLF edits; Play stream errors; x-frame-options and Host check first.
 - Page: see CHANGELOG. Not done yet: phone layout and a lighter task bar (next), pre-push hooks, orphans after a hard crash.
 - Tests: safety.test.js (8), ui-safety.test.js (6), lib (+2), projects (+2). All 167 pass (34 + 14 + 119, run in three groups).
+
+## 2027-01-01 — v0.8.29: phone layout, short task bar, several accounts (Claude, cloud session)
+- Found while testing: refreshTask redrew the bar while the Tests box had focus, which lost text and clicks. It now waits.
+- Seen once, not explained: one e2e run failed two tests (team project folder, update banner). Eight later runs of the same file passed, six of them three at a time.
+- Tests: ui-safety (+3). Checked with screenshots at 390x844 and 1280x720.

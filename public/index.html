@@ -22,6 +22,7 @@
          display:flex; overflow:hidden; -webkit-font-smoothing:antialiased; }
   button, select, input, textarea { font:inherit; color:inherit; }
   select { max-width:100%; }
+  #taskBar input:not([type=checkbox]), .proj input { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:5px 8px; }
   button { cursor:pointer; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:7px 12px; font-size:13px; transition:background .15s, border-color .15s, transform .05s; }
   button:hover { border-color:#38405a; background:#222839; }
   button:active { transform:translateY(1px); }
@@ -287,7 +288,19 @@
   .field .radio input[type=checkbox] { width:auto; margin:0 8px 0 0; vertical-align:-2px; }
   .field .radio input[type=number] { display:inline-block; padding:4px 8px; }
   .row2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-  @media (max-width: 820px) { aside { display:none; } .steps { grid-template-columns:1fr; } .member .st { display:none; } }
+  #menuBtn, #optBtn { display:none; } #shade { display:none; }
+  @media (max-width: 820px) {
+    aside:not(.teampanel) { position:fixed; left:0; top:0; bottom:0; z-index:60; width:min(84vw,300px); transform:translateX(-102%); visibility:hidden; transition:transform .18s, visibility .18s; box-shadow:8px 0 24px rgba(0,0,0,.45); }
+    body.menu-open aside:not(.teampanel) { transform:none; visibility:visible; }
+    body.menu-open #shade { display:block; position:fixed; inset:0; z-index:55; background:rgba(0,0,0,.5); }
+    .phonebar { display:flex; gap:8px; align-items:center; } #menuBtn, #optBtn { display:inline-block; }
+    .topbar { padding:8px 12px; gap:8px; } .optrow { display:none; gap:10px 14px; } body.opts-open .optrow { display:flex; max-height:40vh; overflow-y:auto; }
+    #taskBar { padding:8px 12px; max-height:38vh; overflow-y:auto; } #log { padding-left:12px; padding-right:12px; }
+    .composer { padding:8px 12px 12px; } #teamBtn { width:42px; overflow:hidden; white-space:nowrap; padding-left:11px; padding-right:0; }
+    #teamShow { top:0; transform:none; writing-mode:horizontal-tb; right:8px; top:8px; padding:7px 10px; border-radius:10px; border-right:1px solid var(--line); box-shadow:none; }
+    dialog { max-width:calc(100vw - 16px); }
+  }
+  @media (max-width: 820px) { .steps { grid-template-columns:1fr; } .member .st { display:none; } }
   details.pp { margin-top: 6px; } details.pp summary { cursor: pointer; } details.pp div { white-space: pre-wrap; margin-top: 4px; }
   .outtable { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 13px; } .outtable th, .outtable td { border-bottom: 1px solid var(--line, #ddd); padding: 4px 6px; text-align: left; }
 </style>
@@ -308,8 +321,10 @@
   </div>
 </aside>
 
+<div id="shade"></div>
 <div class="col">
   <div class="topbar">
+    <div class="phonebar"><button id="menuBtn" type="button" aria-expanded="false" aria-label="Menu: chats, projects and settings">☰ Menu</button><button id="optBtn" type="button" aria-expanded="false">⚙ Chat options</button></div>
     <div class="optrow">
       <label title="Take turns: each AI reads the answers before it. All at once: faster, they answer independently.">How they answer
         <select id="mode">
@@ -375,6 +390,7 @@
   <div class="tphead"><span>Your AI team</span><button type="button" id="teamHide" class="ghost small" title="Put the team panel away (the 👥 tab on the right brings it back)">Hide ⟩</button></div>
   <div class="small muted tphint">Drag to change who speaks first. Each AI: 💬 replies · 👂 listens · 🔍 reviews · ✕ off.</div>
   <div id="team" class="teamlist"></div>
+  <button type="button" id="addAcct" class="ghost small" title="A second account of yours, or a family member's or coworker's, as its own AI in this chat">＋ Add another account</button>
 </aside>
 
 <div class="usagetip" id="usageTip" role="tooltip"></div>
@@ -1823,10 +1839,17 @@ async function refreshTask() {
   const id = taskOf();
   if (!id) { taskState = null; $('taskBar').classList.remove('show'); paintPrompt(); return; }
   try { const got = await (await fetch('/api/task?id=' + encodeURIComponent(id))).json(); if (taskOf() !== id) return; taskState = got; } catch { return; }
+  // You are typing or clicking in the bar right now: drawing it again would lose that, so wait a moment.
+  if (barFor === id && (barDown || document.activeElement?.id === 'tbCmd')) { clearTimeout(barLater); barLater = setTimeout(refreshTask, 600); return; }
   if (taskState.error) { $('taskBar').innerHTML = `<div class="row">${escHtml(taskState.error)}</div>`; $('taskBar').classList.add('show'); taskState = null; return; }
   paintTaskBar();
 }
+let tbMoreOpen = !!localStorage.getItem('omniTaskMore'); // the less-used task controls, folded away until you want them
+let barFor = '', barDown = false, barLater = 0; // which task the bar shows; a mouse button is down on it; a repaint is waiting
+$('taskBar').addEventListener('mousedown', () => { barDown = true; });
+document.addEventListener('mouseup', () => setTimeout(() => { barDown = false; }));
 function paintTaskBar() {
+  barFor = taskOf();
   paintPrompt();
   const { task: t, project: p, files, stat, dirty } = taskState;
   const bar = $('taskBar');
@@ -1834,26 +1857,32 @@ function paintTaskBar() {
   const phaseIdx = ['plan', 'implement', 'review', 'ship'].indexOf(t.phase);
   bar.innerHTML = `
     <div class="row"><span class="title"></span><span class="pill" id="tbProj"></span>
-      <span>base <code id="tbBase"></code></span><span>branch <code id="tbBranch"></code></span>
-      <span>candidate <code id="tbCand"></code></span>
-      <button type="button" class="ghost small" id="tbFiles"></button><button type="button" class="ghost small" id="tbPlay" title="Play or try this task's version of the game or app">▶ Play</button><button type="button" class="ghost small" id="tbTry" style="display:none" title="Start this task's changed omniAI next to the one you are using, to try the fixes">▶ Try this version of omniAI</button>
-      <span class="pill" id="tbTests"></span><button type="button" class="ghost small" id="tbRunTests">▶ Run tests</button><a href="#" class="small" id="tbLog" style="display:none">log</a>
+      <div class="phases" id="tbPhases" role="group" aria-label="Phase"></div>
+      <button type="button" class="primary small" id="tbShip">🚀 Push / Open PR</button>
     </div>
-    <div class="row"><div class="phases" id="tbPhases" role="group" aria-label="Phase"></div>
+    <div class="row">
       <label class="small">Implementer <select id="tbImpl"></select></label>
       <label class="small">Tests <input id="tbCmd" autocomplete="off" spellcheck="false" style="width:150px" placeholder="e.g. npm test"></label>
-      <label class="small" title="Most time one implementer turn may take, fix rounds included. When it is used up, omniAI stops starting fix rounds.">⏱ <select id="tbBudget" aria-label="Time limit"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
-      <label class="small" title="This task's code only goes to AIs on this computer (Ollama), never to an online service."><input type="checkbox" id="tbPrivate"> 🔒 Local only</label>
-      <button type="button" class="ghost small" id="tbReplay" title="Run this task again from the same starting point with another AI, to compare how they do">🔁 Replay</button>
+      <button type="button" class="ghost small" id="tbRunTests">▶ Run tests</button><span class="pill" id="tbTests"></span><a href="#" class="small" id="tbLog" style="display:none">log</a>
+      <button type="button" class="ghost small" id="tbFiles"></button><button type="button" class="ghost small" id="tbPlay" title="Play or try this task's version of the game or app">▶ Play</button><button type="button" class="ghost small" id="tbTry" style="display:none" title="Start this task's changed omniAI next to the one you are using, to try the fixes">▶ Try this version of omniAI</button>
+      <button type="button" class="ghost small" id="tbMore" aria-controls="tbMoreBox">⋯ More</button>
+    </div>
+    <div class="row small" id="tbMoreBox">
+      <span class="muted">base <code id="tbBase"></code></span><span class="muted">branch <code id="tbBranch"></code></span><span class="muted">candidate <code id="tbCand"></code></span>
       <label class="small" title="After each implementer turn omniAI runs the tests itself. If they fail, it sends the end of the output back to the implementer to fix, at most this many times.">Fix rounds <select id="tbFix"><option value="0">0 (off)</option><option>1</option><option>2</option><option>3</option><option>5</option></select></label>
+      <label class="small" title="Most time one implementer turn may take, fix rounds included. When it is used up, omniAI stops starting fix rounds.">⏱ Time limit <select id="tbBudget" aria-label="Time limit"><option value="0">no limit</option><option value="5">5 min</option><option value="10">10 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="60">60 min</option></select></label>
+      <label class="small" title="This task's code only goes to AIs on this computer (Ollama), never to an online service."><input type="checkbox" id="tbPrivate"> 🔒 Local only</label>
       <select id="tbRestore" aria-label="Go back to a checkpoint" class="small" title="Go back to a checkpoint"><option value="">⏪ Restore…</option></select>
       <button type="button" class="ghost small" id="tbSave">💾 Checkpoint</button>
       <button type="button" class="ghost small" id="tbSync" title="Bring the latest base branch into this task (a merge in the task's own copy). On a conflict nothing changes.">⟳ Update from base</button>
+      <button type="button" class="ghost small" id="tbReplay" title="Run this task again from the same starting point with another AI, to compare how they do">🔁 Replay</button>
       <button type="button" class="ghost small" id="tbMem" title="Facts about this project every AI gets with each task. Only facts omniAI checked or you confirmed are used.">🧠 Memory</button>
-      <button type="button" class="primary small" id="tbShip">🚀 Push / Open PR</button>
     </div>
     <div class="row small muted" id="tbHelp"></div>
     <div id="tbPatch"></div>`;
+  const more = $('tbMore'), paintMore = () => { $('tbMoreBox').style.display = tbMoreOpen ? '' : 'none'; more.setAttribute('aria-expanded', String(tbMoreOpen)); more.textContent = (tbMoreOpen ? '⋯ Less' : '⋯ More') + (!tbMoreOpen && t.private ? ' · 🔒 local only' : ''); };
+  more.onclick = () => { tbMoreOpen = !tbMoreOpen; try { localStorage.setItem('omniTaskMore', tbMoreOpen ? '1' : ''); } catch {} paintMore(); };
+  paintMore();
   bar.querySelector('.title').textContent = '🛠 ' + t.title;
   $('tbProj').textContent = p.name;
   $('tbBase').textContent = `${t.base}@${short(t.baseSha)}`;
@@ -2816,9 +2845,12 @@ function accountCard(a) {
   const act = async (action) => {
     const r = await post('/api/setup/action', { id: a.id, action }).catch((e) => ({ error: e.message }));
     if (r.error) msg.textContent = r.error;
-    else if (r.opened) msg.textContent = `${action === 'login' ? `Sign in with ${a.name}’s account (not yours). ` : ''}${r.hint || ''} Then click "Check again".`;
+    else if (r.opened) msg.textContent = `${action === 'login' ? `Sign in with the “${a.name}” account. If your browser picks another one by itself, open the sign-in link in a private window. ` : ''}${r.hint || ''} Then click "Check again".`;
     else { msg.innerHTML = 'Could not open a terminal window. Open one yourself and run: <code></code>'; msg.querySelector('code').textContent = r.command; }
   };
+  if (a.sameAs) { card.querySelector('.badge').className = 'badge warn'; msg.textContent = `⚠ This is the same account as ${a.sameAs} (${a.email}), so it shares one limit. To use the other account: Sign out here, then sign in with a private browser window.`; }
+  else if (a.email) msg.textContent = `Signed in as ${a.email}`;
+  else if (a.provider === 'gemini') msg.textContent = 'Only for work or school Google Cloud accounts: Google no longer lets personal accounts use the Gemini app.';
   if (a.installed) {
     btn(a.signedIn === true ? 'Sign in again' : 'Sign in', () => act('login'), a.signedIn !== true);
     if (a.canSignOut && a.signedIn === true) btn('Sign out', () => act('logout'));
@@ -2833,7 +2865,7 @@ function accountCard(a) {
 function renderAccounts(s) {
   const box = document.createElement('div');
   box.className = 'accounts';
-  box.innerHTML = '<h3>👥 More accounts</h3><p class="sub">Add someone else’s account to the same chat: a family member’s Claude, a coworker’s ChatGPT, another company’s Gemini. Each account signs in separately and appears as its own AI, like <b>Claude (Brother)</b>.</p>';
+  box.innerHTML = '<h3>👥 More accounts</h3><p class="sub">Use several accounts together in the same chat: a second one of yours, your brother’s Claude, a coworker’s ChatGPT. Each signs in separately, keeps its own plan and limits, and appears as its own AI, like <b>Claude (Brother)</b>. People should sign in to their own account themselves; each company’s own rules for its accounts apply.</p>';
   for (const a of s.accounts || []) box.appendChild(accountCard(a));
   const ready = (s.multiAccount || []).filter((id) => s.ais[id]?.installed);
   const form = document.createElement('div');
@@ -2857,6 +2889,7 @@ function renderAccounts(s) {
   box.appendChild(form);
   $('cards').appendChild(box);
 }
+$('addAcct').onclick = async () => { $('setup').showModal(); await loadSetup(); const f = document.querySelector('.addacct'); f?.scrollIntoView({ block: 'center' }); ($('acctName') || f)?.focus?.(); };
 $('connect').onclick = () => { $('setup').showModal(); loadSetup(); };
 $('refresh').onclick = loadSetup;
 $('closeSetup').onclick = async () => { $('setup').close(); await loadProviders(); if (!current()?.history.length) renderChat(); };
@@ -2923,6 +2956,15 @@ function showUpdateProblem(text) {
   $('teamShow').onclick = () => set(false);
 }
 
+// Phones and narrow windows: the left side is a drawer, and the chat options fold away.
+{
+  const menu = (open) => { document.body.classList.toggle('menu-open', open); $('menuBtn').setAttribute('aria-expanded', String(open)); };
+  $('menuBtn').onclick = () => menu(!document.body.classList.contains('menu-open'));
+  $('shade').onclick = () => menu(false);
+  document.querySelector('aside').addEventListener('click', (e) => { if (e.target.closest('button') && !e.target.closest('.x')) menu(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu(false); });
+  $('optBtn').onclick = () => { const o = document.body.classList.toggle('opts-open'); $('optBtn').setAttribute('aria-expanded', String(o)); };
+}
 // One omniAI tab at a time: two tabs would overwrite each other's chats. The newest tab wins; older tabs
 // cover themselves and offer "Use this tab instead".
 const TAB_ID = Math.random().toString(36).slice(2);

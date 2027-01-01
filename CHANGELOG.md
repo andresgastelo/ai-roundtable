@@ -2,6 +2,13 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.29 — 2027-01-01
+**Easier to use: phone-size screens, a calmer task bar, and several accounts together.**
+- **Small windows and phone-size screens work:** ☰ Menu opens your chats, Projects, Settings and Connect AIs. ⚙ Chat options and the task bar fold away, so there is room for the messages.
+- **Shorter task bar:** it shows the steps, implementer, tests and push. Everything else is under "⋯ More", which stays open if you open it.
+- **Several accounts together:** "＋ Add another account" is now under Your AI team, for a second account of yours or a family member's. Claude accounts show which email they are signed in with, and omniAI tells you if two of them are really the same account.
+- The task bar no longer redraws while you are typing or clicking in it.
+
 ## 0.8.28 — 2027-01-01
 **Safety release, after a full review of the app.**
 

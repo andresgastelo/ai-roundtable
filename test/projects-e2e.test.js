@@ -61,6 +61,7 @@ test.before(async () => {
   page.on('dialog', (d) => d.accept());
   await page.goto(`http://localhost:${PORT}/`);
   await page.waitForSelector('.member .seg');
+  await page.evaluate(() => { tbMoreOpen = true; }); // these tests use the controls under ⋯ More
 });
 test.after(async () => { await browser?.close(); server?.kill(); ollamaStub?.close(); });
 const idle = () => page.waitForFunction(() => !document.querySelector('#send').disabled, null, { timeout: 30000 });
