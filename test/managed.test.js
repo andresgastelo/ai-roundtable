@@ -8,7 +8,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 test('OMNI_UPDATES=off: no update offered, Update now refused, the app says IT manages updates', async () => {
-  const port = 3700 + Math.floor(Math.random() * 200);
+  const port = require('./fixtures/port.js')();
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-managed-'));
   const s = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { stdio: 'ignore',
     env: { ...process.env, PORT: String(port), OPEN_BROWSER: '0', OMNI_STRICT_PORT: '1', OMNI_DATA_DIR: data, OMNI_UPDATES: 'off', OMNI_UPDATE_FEED: 'http://127.0.0.1:9/never' } });

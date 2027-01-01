@@ -7,7 +7,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 
 const skip = process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
-const PORT = 6100 + Math.floor(Math.random() * 90); // with +100 and +200 below: no overlap with the other test files, and no port that fetch refuses (4045, 6000, 6566…)
+const PORT = require('./fixtures/port.js')();
 const base = `http://localhost:${PORT}`;
 let server;
 let home;
@@ -260,7 +260,7 @@ test('Gemini app refused for a personal account: clear message, and Gemini answe
 
 test('Muse Code: sign-in state from `muse usage`, and replies through `muse exec --prompt-file`', { skip }, async () => {
   // A second omniAI with the Muse stand-in installed (the main test server has no Muse).
-  const port = PORT + 100;
+  const port = require('./fixtures/port.js')();
   const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, USERPROFILE: home,
     PORT: String(port), OPEN_BROWSER: '0', MUSE_CLI: 'muse-code', OMNI_DATA_DIR: path.join(home, 'omni-data-muse') };
   delete env.MUSE_CLI_COMMAND; delete env.META_API_KEY;
@@ -340,7 +340,7 @@ test('Ollama: free models on this computer, with pictures, and found by the Conn
     });
   });
   await new Promise((r) => stub.listen(0, '127.0.0.1', r));
-  const port = PORT + 200;
+  const port = require('./fixtures/port.js')();
   const env = { ...process.env, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, USERPROFILE: home,
     PORT: String(port), OPEN_BROWSER: '0', OLLAMA_HOST: `127.0.0.1:${stub.address().port}`, OMNI_DATA_DIR: path.join(home, 'omni-data-ollama') };
   const s3 = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env, stdio: 'ignore' });

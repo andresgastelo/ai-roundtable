@@ -9,7 +9,7 @@ const { startComfy } = require('./fixtures/fake-comfy.js');
 let chromium, comfy;
 try { ({ chromium } = require('playwright')); } catch {}
 const skip = !chromium ? 'playwright not installed' : process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
-const PORT = 4100 + Math.floor(Math.random() * 30), base = `http://localhost:${PORT}`;
+const PORT = require('./fixtures/port.js')(), base = `http://localhost:${PORT}`;
 let home, server, browser, page;
 const asked = [], alerts = [];
 const paid = () => fs.readFileSync(path.join(home, 'calls'), 'utf8').split('\n').filter((l) => /-to-3d","create/.test(l)).length;

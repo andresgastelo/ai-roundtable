@@ -408,9 +408,21 @@
   <div id="cards"></div>
   <div id="nodeNote" class="tips" style="display:none">To install Claude, ChatGPT or Gemini you first need <b>Node.js</b> (free): <a href="https://nodejs.org" target="_blank" style="color:var(--accent2)">nodejs.org</a>. Install it, then quit and reopen omniAI.</div>
   <div class="dlgfoot">
-    <button id="refresh" type="button">↻ Check again</button>
+    <span><button id="refresh" type="button">↻ Check again</button> <button id="mcpBtn" type="button" title="Add a tool once, for all your AIs">🧰 Shared tools</button></span>
     <button id="closeSetup" class="primary" type="button">Done</button>
   </div>
+</dialog>
+
+<dialog id="mcpDlg" aria-label="Shared tools">
+  <h2>🧰 Shared tools</h2>
+  <p class="sub">Add a tool once and your AIs can use it: a database, your notes, a browser, a design app… Many apps offer one; look for “MCP” in their instructions. Works with <b>Claude</b> and <b>ChatGPT / Codex</b>, and with <b>Gemini</b> when it builds. Antigravity, Muse and Ollama can't use them through omniAI yet.</p>
+  <div id="mcpList"></div>
+  <div class="field"><label for="mcpText">＋ Add a tool</label>
+    <div class="help">Paste what its instructions give you: the text with <code>mcpServers</code>, or one command like <code>npx -y name-of-the-tool</code>. ⚠ A tool is a program that runs on your computer, so add only ones you trust.</div>
+    <textarea id="mcpText" maxlength="8000" spellcheck="false" style="height:64px; min-height:44px"></textarea></div>
+  <div class="field"><label for="mcpKeys">Keys it needs (optional)</label><div class="help">One per line: NAME=value. They are saved on this computer and go only to this tool, not into the chat.</div>
+    <textarea id="mcpKeys" maxlength="8000" spellcheck="false" autocomplete="off" style="height:44px; min-height:44px; -webkit-text-security:disc"></textarea></div>
+  <div class="dlgfoot"><span class="small muted" id="mcpMsg" role="status"></span><span><button type="button" id="mcpClose">Close</button> <button type="button" class="primary" id="mcpAdd">Add</button></span></div>
 </dialog>
 
 <dialog id="modelDlg">
@@ -3058,6 +3070,37 @@ $('diag').onclick = async () => {
   if (ok) done(`✓ Copied at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}: paste it to whoever is helping you`); else { done(label0); alert(text); }
 };
 
+// 🧰 Shared tools (MCP): one list for every AI that can use them.
+function paintMcp(tools) {
+  const box = $('mcpList'); box.innerHTML = '';
+  for (const t of tools) {
+    const row = document.createElement('div'); row.className = 'sugg';
+    row.innerHTML = '<div><b></b><div class="meta"></div><div class="meta"></div><div class="meta roles"></div></div><div><button type="button" class="small">✓ Check</button> <button type="button" class="small">Remove</button></div>';
+    row.querySelector('b').textContent = t.id; const [line, can, roles] = row.querySelectorAll('.meta');
+    line.textContent = `${t.line.slice(0, 160)}${t.keys.length ? ` · keys: ${t.keys.join(', ')}` : ''}`;
+    can.textContent = t.tools ? `✓ Works. It can: ${t.tools.slice(0, 8).map((x) => x.name + (x.readOnly ? ' (read-only)' : '')).join(', ')}${t.tools.length > 8 ? ` and ${t.tools.length - 8} more` : ''}` : 'Not checked yet.';
+    const tick = (label, on, body, tip) => { const l = document.createElement('label'); l.style.marginRight = '12px'; l.title = tip; const c = document.createElement('input'); c.type = 'checkbox'; c.checked = on; c.onchange = () => mcpDo('set', { id: t.id, ...body(c.checked) }); l.append(c, ' ' + label); roles.appendChild(l); };
+    tick('On', t.on, (v) => ({ on: v }), 'Use this tool at all');
+    tick('Chat and planning', t.roles.chat, (v) => ({ roles: { chat: v } }), 'AIs may use it while they talk with you');
+    tick('Building', t.roles.build, (v) => ({ roles: { build: v } }), 'The AI that changes files may use it');
+    tick('Reviews (read-only parts)', t.roles.review, (v) => ({ roles: { review: v } }), 'Reviewers get only what the tool marks as read-only');
+    const [check, del] = row.querySelectorAll('button');
+    check.onclick = () => mcpDo('check', { id: t.id }, `Starting ${t.id}… the first time can take a minute, because it may download itself.`);
+    del.onclick = () => { if (confirm(`Remove ${t.id} and its keys from omniAI?`)) mcpDo('remove', { id: t.id }); };
+    box.appendChild(row);
+  }
+}
+async function mcpDo(what, body, wait = '') {
+  $('mcpMsg').textContent = wait;
+  try { const r = await post('/api/mcp/' + what, body); paintMcp(r.tools); $('mcpMsg').textContent = what === 'check' ? '✓ It works.' : ''; return r; }
+  catch (e) { $('mcpMsg').textContent = '✗ ' + e.message; }
+}
+$('mcpBtn').onclick = async () => { $('mcpMsg').textContent = ''; $('mcpDlg').showModal(); paintMcp((await (await fetch('/api/mcp')).json()).tools); };
+$('mcpClose').onclick = () => $('mcpDlg').close();
+$('mcpAdd').onclick = async () => {
+  const r = await mcpDo('add', { text: $('mcpText').value, keys: $('mcpKeys').value }); if (!r) return;
+  $('mcpText').value = $('mcpKeys').value = ''; for (const t of r.done) await mcpDo('check', { id: t.id }, `Starting ${t.id}… the first time can take a minute, because it may download itself.`);
+};
 async function loadTools() { try { toolsAvail = await (await fetch('/api/tools')).json(); } catch {} }
 
 async function loadProviders() {

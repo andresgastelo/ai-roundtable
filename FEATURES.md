@@ -47,6 +47,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 4.2 🛠 Work mode: the AIs edit your project folder, taking turns; each AI commits under its own name (optional push).
 - 4.3 🚀 Build a game or app (as a team): plan → tasks per AI → build → review and fix rounds.
 - 4.3b Command lines found and given to the AIs (Python, PowerShell 7 / Windows PowerShell, cmd, Git Bash / bash / zsh, Node.js), listed in Connect AIs.
+- 4.3h 🧰 Shared tools (v0.8.35): local MCP tools added once; per role (chat / build / read-only for reviews); Claude, Codex, Gemini (build only). Tools at a web address: not yet.
 - 4.3g 🧬 Improve omniAI (v0.8.33): problems from its own log (🔎), the next improvement (🧠), and 🤖 Hands-off (plan → build → tests → blind reviews → at most 2 fix rounds, then it stops before Push). Tested with stand-in AIs, not yet with real ones.
 - 4.3f 🖼 Make a picture from the chat (v0.8.32): your ChatGPT plan through the Codex app, or free with ComfyUI (Z-Image Turbo or your own workflow); AIs grade it; then "Make it 3D" or "Bring it to life". Not yet run with a real ChatGPT sign-in.
 - 4.3e 🎬 Make a video from the chat (v0.8.31): free through ComfyUI (Wan 2.2 5B built in, or your own workflows), AIs grade stills. Not yet run with the real model on a graphics card.

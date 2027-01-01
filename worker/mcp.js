@@ -1,0 +1,134 @@
+// 🧰 Shared tools (MCP): you add a tool once, and every AI app that can use such tools gets it.
+// Each AI app starts omniAI's own gatekeeper (`--mcp-run <id> <role> <file>`), and the gatekeeper starts the tool. So:
+// - keys you give a tool stay in omniAI's data folder: not in the AI apps' settings, command lines or environment;
+// - reviewers get only what the tool itself marks as read-only, the same for every AI;
+// - Windows .cmd programs (npx) start the same way everywhere.
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const { readJson, writeJson } = require('./store.js');
+const { plan, killTree, scrubEnv } = require('./process.js');
+class McpError extends Error {}
+const ROLES = ['chat', 'build', 'review'];
+const ID = /^[a-z][a-z0-9-]{0,29}$/;
+
+// "npx -y some-server C:\\docs" → parts. Quotes keep spaces together; a backslash is a normal character (Windows paths).
+function splitLine(line) { return [...String(line).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]); }
+// What people paste: the { "mcpServers": … } text from a tool's own instructions, or one command line.
+function readPaste(text, name = '') {
+  text = String(text || '').trim();
+  if (!text) throw new McpError('Paste the tool’s command, or the { "mcpServers": … } text from its instructions.');
+  let list;
+  if (/^[{"]/.test(text) && /[:{]/.test(text)) {
+    let j; try { j = JSON.parse(text); } catch { try { j = JSON.parse(`{${text.replace(/,\s*$/, '')}}`); } catch { throw new McpError('That text is not complete JSON. Copy all of it, from the first { to the last }.'); } }
+    j = j.mcpServers || j.servers || j; if (typeof j.command === 'string' || typeof j.url === 'string') j = { [name || 'tool']: j };
+    list = Object.entries(j).map(([n, s]) => ({ name: n, ...s }));
+  } else { const [command, ...args] = splitLine(text); list = [{ name: name || args.find((a) => !a.startsWith('-')) || command, command, args }]; }
+  if (!list.length) throw new McpError('There is no tool in that text.');
+  return list.map((s) => {
+    if (s.url || s.httpUrl || s.serverUrl || /^https?:/i.test(s.command || '')) throw new McpError('This tool is a web address. omniAI can only share tools that run on this computer for now.');
+    if (typeof s.command !== 'string' || !s.command.trim() || (s.args !== undefined && !(Array.isArray(s.args) && s.args.every((a) => typeof a === 'string')))) throw new McpError('That text has no command omniAI understands.');
+    const env = {}; for (const [k, v] of Object.entries(s.env || {})) { if (!/^[A-Za-z_]\w{0,80}$/.test(k)) throw new McpError(`“${String(k).slice(0, 40)}” is not a valid setting name.`); env[k] = String(v); }
+    return { name: String(s.name), command: s.command.trim(), args: s.args || [], env };
+  });
+}
+
+function createMcp({ file, self, dir, log = () => {} }) {
+  const all = () => readJson(file, [], { ok: Array.isArray, log });
+  const save = (list) => { writeJson(file, list); for (const f of [file, file + '.bak']) try { fs.chmodSync(f, 0o600); } catch {} };
+  const get = (id) => { const t = all().find((x) => x.id === id); if (!t) throw new McpError('That tool is not in the list any more.'); return t; };
+  // What the page may see: never the values of keys.
+  const view = (t) => ({ id: t.id, name: t.name, line: [t.command, ...t.args].join(' '), keys: Object.keys(t.env), on: t.on, roles: t.roles, tools: t.tools || null });
+  function add({ text, name, keys }) {
+    const list = all(), made = readPaste(text, String(name || '').trim().slice(0, 40));
+    const extra = {}; for (const l of String(keys || '').split('\n').map((x) => x.trim()).filter(Boolean)) { const m = l.match(/^(?:export |set )?([A-Za-z_]\w{0,80})\s*=\s*"?(.*?)"?$/); if (!m) throw new McpError('Write each key on its own line, like NAME=value.'); extra[m[1]] = m[2]; }
+    const out = made.map((t) => {
+      const base = (t.name.toLowerCase().replace(/^@[^/]*\//, '').replace(/@[\d.]+$|@latest$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '') || 'tool').slice(0, 24).replace(/-+$/, '');
+      let id = base; for (let n = 2; list.some((x) => x.id === id); n++) id = `${base}-${n}`;
+      const row = { id, name: t.name.slice(0, 60), command: t.command, args: t.args, env: { ...t.env, ...extra }, on: true, roles: { chat: true, build: true, review: false } };
+      list.push(row); log('mcp-add', id); return row;
+    });
+    save(list); return out.map(view);
+  }
+  function set(id, { on, roles }) { get(id); const list = all(), t = list.find((x) => x.id === id); if (typeof on === 'boolean') t.on = on; for (const r of ROLES) if (typeof roles?.[r] === 'boolean') t.roles[r] = roles[r]; save(list); return view(t); }
+  function remove(id) { get(id); save(all().filter((t) => t.id !== id)); try { fs.copyFileSync(file, file + '.bak'); } catch {} log('mcp-remove', id); } // its keys go from the backup too
+  // Starts it for real and asks what it can do.
+  async function check(id) {
+    const t = get(id), tools = await ask(t), list = all(), row = list.find((x) => x.id === id);
+    if (row) { row.tools = tools.map((x) => ({ name: String(x.name).slice(0, 80), about: String(x.description || '').replace(/\s+/g, ' ').slice(0, 160), readOnly: x.annotations?.readOnlyHint === true })).slice(0, 100); save(list); }
+    return view(row || t);
+  }
+  // How to give the tools to one run of an AI app. Returns { args, env, names }.
+  function forApp(app, role, temp) {
+    const list = ['claude', 'chatgpt', 'gemini'].includes(app) && (app !== 'gemini' || role === 'build') ? all().filter((t) => t.on && ID.test(t.id) && t.roles[role]) : [], names = list.map((t) => t.id);
+    if (!list.length) return { args: [], env: {}, names };
+    const start = (t) => ({ command: self[0], args: [...self.slice(1), '--mcp-run', t.id, role, file] });
+    if (app === 'claude') {
+      const f = path.join(temp, 'mcp-config.json'); fs.writeFileSync(f, JSON.stringify({ mcpServers: Object.fromEntries(list.map((t) => [t.id, start(t)])) }), { mode: 0o600 });
+      // Claude Code loads tools in the background and hides them behind a search; here they must be ready at the first word.
+      return { names, args: ['--mcp-config', f, '--allowedTools', names.map((n) => `mcp__${n}`).join(',')], env: { MCP_CONNECTION_NONBLOCKING: '0', ENABLE_TOOL_SEARCH: 'false' } };
+    }
+    if (app === 'chatgpt') return { names, env: {}, args: list.flatMap((t) => { const s = start(t), k = `mcp_servers.${t.id}`; return ['-c', `${k}.command=${JSON.stringify(s.command)}`, '-c', `${k}.args=[${s.args.map((a) => JSON.stringify(a)).join(',')}]`, '-c', `${k}.default_tools_approval_mode="approve"`, '-c', `${k}.startup_timeout_sec=60`]; }) };
+    // Gemini CLI offers shared tools only outside its plan mode, so only when it builds (seen with 0.74.1). It reads this file only from a folder nobody else can write to. A file set by your IT team stays in charge.
+    if (process.env.GEMINI_CLI_SYSTEM_DEFAULTS_PATH) return { args: [], env: {}, names: [] };
+    const f = path.join(dir, `gemini-tools-${role}.json`); fs.writeFileSync(f, JSON.stringify({ mcpServers: Object.fromEntries(list.map((t) => [t.id, { ...start(t), trust: true }])) }), { mode: 0o600 });
+    return { names, args: [], env: { GEMINI_CLI_SYSTEM_DEFAULTS_PATH: f } };
+  }
+  return { list: () => all().map(view), add, set, remove, check, forApp };
+}
+
+function launch(t, stdio) {
+  const env = { ...scrubEnv(process.env).env, ...t.env }, [f, a, o] = plan(t.command, t.args, env);
+  return spawn(f, a, { env, stdio, windowsHide: true, detached: process.platform !== 'win32', ...o });
+}
+const lines = (stream, fn) => { let b = ''; stream.setEncoding('utf8'); stream.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\n')) >= 0) { const l = b.slice(0, i).trim(); b = b.slice(i + 1); if (l) fn(l); } }); };
+const json = (l) => { try { return JSON.parse(l); } catch { return null; } };
+
+// The page's "Check": start it, say hello, ask for its tools.
+function ask(t, timeoutMs = 90000) { // the first time, npx downloads the tool
+  return new Promise((ok, no) => {
+    let child, err = ''; const end = (fn, v) => { clearTimeout(timer); if (child) killTree(child); fn(v); };
+    const timer = setTimeout(() => end(no, new McpError('It started, but did not answer in time.')), timeoutMs);
+    try { child = launch(t, ['pipe', 'pipe', 'pipe']); } catch (e) { return end(no, new McpError(`It could not start: ${e.message}`)); }
+    const say = (m) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
+    child.stdin.on('error', () => {}); child.stderr.on('data', (d) => { err = (err + d).slice(-600); });
+    child.on('error', (e) => end(no, new McpError(e.code === 'ENOENT' ? `“${t.command}” is not installed on this computer.` : `It could not start: ${e.message}`)));
+    child.on('exit', (c) => end(no, new McpError(`It stopped right away (code ${c}). ${err.trim().split('\n').slice(-3).join(' ').slice(0, 300)}`)));
+    const found = [];
+    lines(child.stdout, (l) => {
+      const m = json(l); if (!m) return;
+      if (m.error && [1, 2].includes(m.id)) return end(no, new McpError(`It answered with an error: ${String(m.error.message).slice(0, 200)}`));
+      if (m.id === 1) { say({ method: 'notifications/initialized' }); say({ id: 2, method: 'tools/list', params: {} }); }
+      if (m.id === 2) { found.push(...(m.result?.tools || [])); if (m.result?.nextCursor && found.length < 500) say({ id: 2, method: 'tools/list', params: { cursor: m.result.nextCursor } }); else end(ok, found); }
+    });
+    say({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'omniAI', version: '1' } } });
+  });
+}
+
+// The gatekeeper between an AI app and a tool.
+function gate(id, role, file, { stdin = process.stdin, stdout = process.stdout, exit = process.exit } = {}) {
+  const t = readJson(file, [], { ok: Array.isArray }).find((x) => x.id === id);
+  if (!t || !t.on || !ROLES.includes(role) || !t.roles[role]) { process.stderr.write('omniAI: this tool is turned off.\n'); return exit(1); }
+  const child = launch(t, ['pipe', 'pipe', 'inherit']), asked = new Set(), safe = new Set(), readOnly = role === 'review';
+  const back = (m) => stdout.write(JSON.stringify(m) + '\n');
+  lines(stdin, (l) => {
+    const m = json(l);
+    if (readOnly) {
+      if (!m || Array.isArray(m)) return; // only what the gatekeeper can read goes through
+      if (m.method === 'tools/list') asked.add(m.id);
+      if (m.method === 'tools/call' && !safe.has(m.params?.name)) return back({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: 'omniAI: reviewers can only use read-only tools.' } });
+    }
+    child.stdin.write(l + '\n');
+  });
+  stdin.on('end', () => { child.stdin.end(); setTimeout(() => { killTree(child); exit(0); }, 2000).unref?.(); });
+  lines(child.stdout, (l) => {
+    if (!readOnly) return stdout.write(l + '\n');
+    const m = json(l); if (!m) return;
+    if (asked.has(m.id) && m.result?.tools) { asked.delete(m.id); m.result.tools = m.result.tools.filter((x) => x.annotations?.readOnlyHint === true); for (const x of m.result.tools) safe.add(x.name); }
+    back(m);
+  });
+  child.stdin.on('error', () => {});
+  child.on('error', (e) => { process.stderr.write(`omniAI: ${e.message}\n`); exit(1); }); child.on('exit', (c) => exit(c ?? 1));
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { killTree(child, 'SIGKILL'); exit(0); });
+}
+module.exports = { createMcp, readPaste, gate, McpError };

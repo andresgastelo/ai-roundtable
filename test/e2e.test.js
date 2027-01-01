@@ -10,7 +10,7 @@ const fs = require('node:fs');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch {}
 const skip = !chromium ? 'playwright not installed' : process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
-const PORT = 3990 + Math.floor(Math.random() * 9);
+const PORT = require('./fixtures/port.js')();
 let server, browser, page;
 const calls = [];
 let failNext = null;

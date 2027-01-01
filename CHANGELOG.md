@@ -2,6 +2,16 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.35 — 2027-01-01
+**🧰 Shared tools: add a tool once, and your AIs can use it.** Open 🔌 Connect AIs › 🧰 Shared tools.
+- Works with any tool that speaks **MCP** and runs on your computer (many apps offer one: databases, notes, browsers, design apps). Paste the text from its instructions, or its command.
+- omniAI starts it, checks it, and shows what it can do.
+- **Who can use it:** Claude and ChatGPT / Codex; Gemini when it builds. Not Antigravity, Muse or Ollama yet.
+- **You choose when:** in chat and planning, while building, or in reviews. Reviewers only get the parts a tool marks as read-only. omniAI enforces that itself, the same for every AI.
+- **Keys stay with the tool:** saved on your computer, never shown on the page, and not given to the AI apps.
+- Tools at a web address are not supported yet.
+- Tested with the real Claude Code, Codex and Gemini apps against stand-in AI servers.
+
 ## 0.8.34 — 2027-01-01
 **Safety: two gaps from the full review are closed.**
 - **Hidden programs in a project can't use your GitHub sign-in through omniAI.** Git can start small programs ("hooks") from a project's folder, and an AI could have written one. omniAI now runs git without them, for saving, pushing and updating. They still run when you use git yourself. If you relied on a hook to check your code, put that command in the task's **Tests** box.

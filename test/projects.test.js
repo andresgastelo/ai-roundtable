@@ -8,7 +8,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 
 const skip = process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
-const PORT = 4300 + Math.floor(Math.random() * 90);
+const PORT = require('./fixtures/port.js')();
 const base = `http://localhost:${PORT}`;
 let server, home, bare, checkout, checkout2, ollama, ollamaReply = '';
 const ollamaSeen = [];

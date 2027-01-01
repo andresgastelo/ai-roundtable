@@ -411,3 +411,11 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - The second publish stopped in the Windows update check ("old program did not start") with no reason shown. The same check passed on Linux with packaged programs. Suspected, not proven: its random port. It now asks the system for a free port and prints why a program did not start.
 - Not closed: other settings in .git/config that can start programs (credential helper, sshCommand, filters). An AI without a sandbox runs as the user anyway, so this can only be reduced, not removed.
 - Tests: gitsafe (3, new), process (+2), projects (+1). All 210 pass. gitsafe, process and selfcheck also run on Windows in CI.
+
+## 2027-01-01 — v0.8.35: shared tools for all AIs (Claude, cloud session)
+- Top-10 #8. Checked first with the real apps (Claude Code 2.1.358, codex-cli 0.180.0, Gemini CLI 0.74.1) against local stand-in model servers that ask for a tool.
+- Result through omniAI's gatekeeper, reading / changing tool: Claude chat ✓/✓, build ✓/✓, review ✓/blocked. Codex the same. Gemini build ✓/✓; in plan mode it offers no tools, so it gets none there.
+- NOT verified: with real accounts and real models, a real third-party tool, and the real apps on Windows (the gatekeeper itself is tested on Windows in CI).
+- An AI that is not sandboxed runs as the user and could read shared-tools.json from disk, so the keys are kept out of its way, not out of its reach.
+- Tests: mcp (6, new), ui-safety (+1).
+- Found while testing: a server left over from a stopped test run held port 3996, so the next run tested that old server and failed (about 1 run in 9). The tests now ask the system for a free port (test/fixtures/port.js). The app was not affected.

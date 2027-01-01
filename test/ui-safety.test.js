@@ -8,7 +8,7 @@ const fs = require('node:fs');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch {}
 const skip = !chromium ? 'playwright not installed' : process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
-const PORT = 4060 + Math.floor(Math.random() * 30), base = `http://localhost:${PORT}`;
+const PORT = require('./fixtures/port.js')(), base = `http://localhost:${PORT}`;
 let homeDir, server, browser, ctx, page, pid, A, B;
 const calls = [], alerts = [];
 let hold = null; // a promise the next replies wait for
@@ -152,4 +152,20 @@ test('two seats signed in to the same account are pointed out', { skip }, async 
   assert.match(await page.textContent('.card.account'), /same account as Claude \(me@example\.com\)/);
   fs.writeFileSync(path.join(dir, 'signed-in'), 'bro@example.com');
   await page.click('#refresh'); await page.waitForFunction(() => /Signed in as bro@example\.com/.test(document.querySelector('.card.account')?.textContent || ''));
+});
+
+test('🧰 a shared tool: paste it, omniAI checks it, and the AIs that can use it get it, without its key', { skip }, async () => {
+  const log = path.join(homeDir, 'mcp.log'), before = alerts.length;
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close())); await page.click('#connect'); await page.click('#mcpBtn');
+  await page.fill('#mcpText', 'https://example.com/mcp'); await page.click('#mcpAdd'); await page.waitForFunction(() => /web address/.test($('mcpMsg').textContent));
+  await page.fill('#mcpText', JSON.stringify({ mcpServers: { Words: { command: process.execPath, args: [path.join(__dirname, 'fixtures', 'fake-mcp.js'), log] } } })); await page.fill('#mcpKeys', 'MY_TOKEN=s3cret'); await page.click('#mcpAdd');
+  await page.waitForFunction(() => /It can: lookup \(read-only\), erase/.test($('mcpList').textContent)); assert.ok(!(await page.content()).includes('s3cret')); assert.match(await page.textContent('#mcpList'), /keys: MY_TOKEN/); assert.strictEqual(await page.inputValue('#mcpKeys'), '');
+  assert.match(fs.readFileSync(log, 'utf8'), /^start s3cret/); if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'shared-tools.png') });
+  const ask = (provider) => api('/api/reply', { provider, message: 'what is the word?' }), read = (f) => fs.readFileSync(path.join(homeDir, f), 'utf8');
+  await ask('claude'); assert.match(read('claude.args'), /--mcp-config \S+ --allowedTools mcp__words/); assert.match(read('claude.prompt'), /shared tools \(MCP\): words\./); assert.ok(!/Do not use tools/.test(read('claude.prompt')));
+  await ask('chatgpt'); assert.match(read('codex.args'), /mcp_servers\.words\.command=/); assert.ok(!(read('codex.args') + read('claude.args') + read('codex.prompt')).includes('s3cret'));
+  await page.locator('#mcpList').getByRole('checkbox', { name: 'On', exact: true }).uncheck(); await page.waitForFunction(() => !$('mcpList').querySelector('input').checked);
+  await ask('claude'); assert.ok(!/mcp-config \S*json/.test(read('claude.args'))); assert.match(read('claude.prompt'), /Do not use tools/);
+  await page.locator('#mcpList').getByText('Remove').click(); await page.waitForFunction(() => !$('mcpList').children.length); assert.strictEqual(alerts.length, before + 1, 'it asks first');
+  assert.strictEqual((await fetch(`${base}/api/mcp/add`, { method: 'POST', body: '{"text":"x"}' })).status, 403, 'other websites can not add a program'); await page.click('#mcpClose');
 });
