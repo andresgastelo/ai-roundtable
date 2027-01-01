@@ -137,7 +137,11 @@
     return { list: out, average: scored.length ? Math.round(scored.reduce((a, g) => a + g.score, 0) / scored.length * 10) / 10 : null };
   }
 
-  // Chats whose title or messages contain every word you typed, in any order; accents and capitals don't matter.
+// What is read aloud: the words, without code, tables' lines, addresses and marks.
+function spoken(text) {
+  return String(text || '').replace(/```[\s\S]*?(?:```|$)/g, ' (code) ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, ' (link) ').replace(/^\s*\|?[\s:|-]{3,}\|?\s*$/gm, '').replace(/[*_`#>|~]+/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, 8000);
+}
+// Chats whose title or messages contain every word you typed, in any order; accents and capitals don't matter.
 function findChats(chats, query) {
   const plain = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), words = plain(query).split(/\s+/).filter(Boolean);
   if (!words.length) return [...chats];
@@ -285,7 +289,7 @@ function chatTitle(text) {
     if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon['’]?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
     return clean || /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapproved?\b|\bship it\b/.test(s);
   }
-  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, doIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
+  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, doIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, spoken, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

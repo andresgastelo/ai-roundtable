@@ -5,6 +5,7 @@ const { aiStatus, reviewSaysReady } = require('./public/lib.js');
 const { readProblems } = require('./worker/selfcheck.js');
 const { SAFE_GIT, pushBigFiles } = require('./worker/gitsafe.js');
 const saver = require('./worker/saver.js');
+const programs = require('./worker/programs.js');
 const teach = require('./worker/teach.js');
 const { createOperator, OperatorError, PROMPT: OPERATE } = require('./worker/operator.js');
 const { createMcp, gate, usedTools, pickBrowser, McpError } = require('./worker/mcp.js');
@@ -190,14 +191,7 @@ function addToPath(dirs) {
   if (add.length) process.env.PATH = parts.concat(add).join(path.delimiter);
 }
 {
-  const home = os.homedir();
-  const local = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
-  addToPath(IS_WIN
-    // Muse's Windows installer puts muse.cmd in %LOCALAPPDATA%\Programs\muse (read from dev.meta.ai/install.ps1, 2026-12-31).
-    ? [path.join(process.env.APPDATA || '', 'npm'), path.join(home, '.local', 'bin'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs'),
-      process.env.MUSE_INSTALL_DIR, path.join(local, 'Programs', 'muse'), path.join(local, 'Programs', 'Ollama'),
-      path.join(process.env.ProgramFiles || 'C:\\Program Files', 'GitHub CLI'), path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'cmd')]
-    : [path.join(home, '.local', 'bin'), path.join(home, '.omniAI', 'node', 'bin'), path.join(home, '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.bun', 'bin')]);
+  addToPath(programs.folders());
 }
 // Installers add their folder to the saved Windows PATH, but a running program keeps the PATH it started with.
 // Re-read the saved PATH (yours and the computer's) so an app installed a minute ago is found without restarting omniAI.
@@ -219,9 +213,9 @@ function refreshWinPath() {
 // Windows uses winget (built into Windows 10 and 11); Mac and Linux get a private copy of Node.js
 // in ~/.omniAI/node (no administrator password needed).
 function npmInstall(pkg) {
-  if (onPath('npm')) return `npm install -g ${pkg}`;
+  if (onPath('npm')) return programs.npmOf('npm')(pkg);
   if (IS_WIN) {
-    return `winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements & "%ProgramFiles%\\nodejs\\npm.cmd" install -g ${pkg}`;
+    return `winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements & call "%ProgramFiles%\\nodejs\\npm.cmd" install -g ${pkg}`;
   }
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
   const plat = process.platform === 'darwin' ? 'darwin' : 'linux';
@@ -1058,11 +1052,25 @@ function hideFolder(text, dir) {
 }
 // 🚀 omniAI's own updates (worker/release.js), with the owner's own GitHub sign-in.
 const releaser = createRelease({ repo: REPO, proj, log, publisher: { ...publisher, saysReady: reviewSaysReady },
+  personal: async () => {
+    const conf = async (k) => (await runSafe('git', ['config', '--global', k], { timeoutMs: 10000, label: 'git' }).catch(() => ({ out: '' }))).out.trim(); let me = ''; try { me = os.userInfo().username; } catch {}
+    return [me, os.hostname(), path.basename(os.homedir()), await conf('user.name'), await conf('user.email')].filter((w) => w.toLowerCase() !== REPO.split('/')[0]); // the owner's GitHub name is part of omniAI's address
+  },
   gh: (args) => runSafe('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeoutMs: 120000, label: 'gh' }),
   latest: async () => { const r = await latestRelease(process.env.OMNI_UPDATE_FEED || undefined, process.env.OMNI_RELEASE_PAGE || undefined); if (!r.release && r.status !== 404) throw new ReleaseError('GitHub did not say which version is the newest. Try again in a few minutes.'); return r.release?.tag_name || ''; } });
 // 🖥 Do it for me (worker/operator.js): one AI works in a browser window you can see; you allow each step that counts.
 const operator = createOperator({ dir: DATA_DIR(), log, args: (process.env.OMNI_BROWSER_ARGS || '').split(' ').filter(Boolean) });
 const canOperate = (id) => { const p = participant(id); return !!p && ['claude', 'chatgpt'].includes(p.base) && (!!p.account || modeOf(p.base) === 'account'); };
+// Codex has its own shell, browser and computer control. In 🖥 Do it for me those are off, or a page could talk it into going around your OK.
+let codexOff = null;
+async function codexOnlyOurTools() {
+  if (!codexOff) {
+    const r = await runSafe(CLI.chatgpt(), ['features', 'list'], { timeoutMs: 30000, label: 'codex' }).catch(() => ({ code: 1, out: '' })), has = new Set(r.out.split('\n').map((l) => l.trim().split(/\s+/)[0]));
+    if (r.code !== 0 || !has.has('shell_tool')) throw new OperatorError('This needs a newer ChatGPT app (Codex). Update it in 🔌 Connect AIs, or choose Claude.');
+    codexOff = ['shell_tool', 'unified_exec', 'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'in_app_local_automation', 'apps', 'plugins', 'image_generation'].filter((f) => has.has(f)).flatMap((f) => ['-c', `features.${f}=false`]);
+  }
+  return codexOff;
+}
 let operatorDefs = null;
 async function startOperate(turnId) {
   const port = await operator.open();
@@ -1141,6 +1149,7 @@ async function callApp(run0, id, system, messages, workdir = null, access = 'edi
       if (choice.effort) args.push('--effort', choice.effort);
       for (const img of images) args.push('-i', img);
       args.push(...shared.args);
+      if (choice.operate) args.push(...await codexOnlyOurTools());
       args.push('-');
       await run(CLI.chatgpt(), args, prompt, cwd, { timeoutMs, extraEnv, turnId: choice.turnId });
       return fs.readFileSync(outFile, 'utf8').trim();
@@ -1509,12 +1518,14 @@ const validEffort = (e) => typeof e === 'string' && /^[a-z]{2,8}$/.test(e);
 
 // --- Connect screen: install / sign in / sign out, and status for each AI ---
 const MUSE_CMD = () => CLI.muse() || 'muse';
+// The official install command of each program: worker/programs.js (the installer uses the same list).
+const APP_OF = { claude: CLI.claude, codex: CLI.chatgpt, agy: CLI.antigravity, muse: () => MUSE_CMD(), ollama: CLI.ollama }; // .env can point to another copy
+const wanted = () => programs.list({ npm: npmInstall, has: (c) => onPath(APP_OF[c]?.() || c) });
+const installOf = (id) => () => wanted().find((p) => p.id === id).install;
 const SETUP = {
   claude: {
     // Anthropic's own installer: no Node.js needed.
-    // Windows: if PowerShell's installer can't run (some company policies and Smart App Control limit PowerShell scripts),
-    // fall back to the npm package, which runs with the signed Node.js.
-    install: () => (IS_WIN ? `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex" || (${npmInstall('@anthropic-ai/claude-code')})` : 'curl -fsSL https://claude.ai/install.sh | bash'),
+    install: installOf('claude'),
     login: () => `${CLI.claude()} auth login`,
     logout: () => `${CLI.claude()} auth logout`,
     status: async (env) => {
@@ -1527,7 +1538,7 @@ const SETUP = {
     },
   },
   chatgpt: {
-    install: () => npmInstall('@openai/codex'),
+    install: installOf('chatgpt'),
     login: () => `${CLI.chatgpt()} login`,
     logout: () => `${CLI.chatgpt()} logout`,
     status: async (env) => (await check(CLI.chatgpt(), ['login', 'status'], env)).code === 0,
@@ -1540,15 +1551,14 @@ const SETUP = {
     status: async (env = {}) => fs.existsSync(path.join(env.GEMINI_CLI_HOME || os.homedir(), '.gemini', 'oauth_creds.json')),
   },
   antigravity: {
-    installUrl: 'https://antigravity.google/product/antigravity-cli',
-    install: () => 'open the Antigravity CLI download page',
+    install: installOf('antigravity'),
     login: () => CLI.antigravity(),
     loginHint: 'Sign in with your Google account. When it is done, exit and close the window.',
     logout: null,
     status: async () => null, // agy's sign-in check is not verified yet
   },
   muse: {
-    install: () => (IS_WIN ? 'powershell -NoProfile -Command "irm https://dev.meta.ai/install.ps1 | iex"' : 'curl -fsSL https://dev.meta.ai/install.sh | bash'),
+    install: installOf('muse'),
     login: () => `${MUSE_CMD()} login`,
     loginHint: 'The window shows a link and a code: open the link, sign in with your Meta account and approve the code. Then close the window.',
     logout: () => `${MUSE_CMD()} logout`,
@@ -1562,7 +1572,7 @@ const SETUP = {
   ollama: {
     // Windows: winget (built in). Mac: the download page. Linux: Ollama's own install script.
     installUrl: () => (process.platform === 'darwin' ? 'https://ollama.com/download/mac' : null),
-    install: () => (IS_WIN ? 'winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements' : 'curl -fsSL https://ollama.com/install.sh | sh'),
+    install: installOf('ollama'),
     // No account: "signing in" means downloading a first free model.
     login: () => `${CLI.ollama()} pull ${OLLAMA_STARTER}`,
     loginLabel: 'Get a free model',
@@ -1611,6 +1621,7 @@ async function check(cmd, args, extraEnv = {}) {
 // Which account Claude says it is signed in to, shown only on this computer's Connect AIs page (never logged or sent),
 // so two seats that are really the same account can be noticed.
 const whoIs = new Map();
+const missingPrograms = () => wanted().filter((p) => !p.installed && !p.big);
 async function setupStatus() {
   refreshWinPath();
   await ollamaStatus(true);
@@ -1645,7 +1656,7 @@ async function setupStatus() {
   }));
   const seen = new Map([[whoIs.get('') || '', 'Claude']]);
   for (const a of accounts) { if (!a.email) continue; if (seen.has(a.email)) a.sameAs = seen.get(a.email); else seen.set(a.email, a.label); }
-  return { npm: onPath('npm'), platform: process.platform, ais: Object.fromEntries(entries), accounts, multiAccount: Object.keys(ACCOUNT_ENV), tools: await toolsStatus(), commandLines: await findCommandLines() };
+  return { npm: onPath('npm'), platform: process.platform, ais: Object.fromEntries(entries), missing: missingPrograms().map((p) => ({ label: p.label, auto: !!p.install, page: p.page })), accounts, multiAccount: Object.keys(ACCOUNT_ENV), tools: await toolsStatus(), commandLines: await findCommandLines() };
 }
 
 // Open a new terminal window running `command`, so the person can install or sign in there.
@@ -2532,8 +2543,8 @@ const server = http
             case '/api/task/close': proj.closeTask(b.id); return send(res, 200, { closed: b.id });
             // Push / Open PR: what will be pushed, your approval of exactly that, then the push.
             case '/api/task/release/bump': return send(res, 200, { version: await releaser.bump(b.id) });
-            case '/api/task/release/check': { const { now, ...c } = await releaser.check(b.id); return send(res, 200, c); }
-            case '/api/task/release/start': releaser.start(b.id, { auto: b.auto === true }); return send(res, 200, { ok: true });
+            case '/api/task/release/check': { const { now, ...c } = await releaser.check(b.id, [].concat(b.names || []).slice(0, 5).map(String)); return send(res, 200, c); }
+            case '/api/task/release/start': releaser.start(b.id, { auto: b.auto === true, names: [].concat(b.names || []).slice(0, 5).map(String) }); return send(res, 200, { ok: true });
             case '/api/task/release/status': return send(res, 200, { release: releaser.status(b.id) });
             case '/api/task/ship/target': return send(res, 200, await publisher.target(b.id));
             case '/api/task/ship/approve': return send(res, 200, await publisher.approve(b.id, b.shown || {}, { untested: b.untested === true }));
@@ -2599,6 +2610,13 @@ const server = http
         removeAccount(id);
         return send(res, 200, { removed: id });
       }
+      // Everything omniAI works with that this computer doesn't have yet, one after another in one window (Ollama is big, so it keeps its own button).
+      if (req.method === 'POST' && req.url === '/api/setup/all') {
+        const todo = missingPrograms().filter((p) => p.install);
+        if (!todo.length) return send(res, 400, { error: 'Nothing to install: the programs omniAI works with are already here.' });
+        const command = todo.map((p) => `echo ${IS_WIN ? '' : "'"}--- ${p.label} ---${IS_WIN ? '' : "'"}${IS_WIN ? '\r\n' : '; '}${p.install}`).join(IS_WIN ? '\r\n' : '; ');
+        return send(res, 200, { opened: process.env.OMNI_NO_TERMINAL ? false : openTerminal(command), command: command.replace(/\r\n/g, ' & '), names: todo.map((p) => p.label) });
+      }
       if (req.method === 'POST' && req.url === '/api/setup/action') {
         const { id: pid, action } = await readBody(req);
         const who = participant(pid);
@@ -2616,7 +2634,7 @@ const server = http
         return send(res, 200, { opened, command, hint: action === 'login' ? SETUP[id].loginHint || 'Finish signing in in your browser, then close the window.' : '' });
       }
       if (req.method === 'POST' && req.url === '/api/reply') {
-        const { provider, history = [], message: typed, sameRoundReplies = {}, present = [], instructions = '', workdir = '', access = 'edit', model = '', effort = '', tools = {}, operate = false, files: rawFiles, agentic = 'off', chatId = '', turnId = '', brief = '', userName = '', save = false } = await readBody(req, MAX_REPLY_BYTES);
+        const { provider, history = [], message: typed, sameRoundReplies = {}, present = [], instructions = '', workdir = '', access = 'edit', model = '', effort = '', tools = {}, operate = false, answering = [], files: rawFiles, agentic = 'off', chatId = '', turnId = '', brief = '', userName = '', save = false } = await readBody(req, MAX_REPLY_BYTES);
         if (turnId && !/^[\w-]{6,64}$/.test(turnId)) return send(res, 400, { error: 'bad turn id' });
         if (!['off', 'look', 'run'].includes(agentic)) return send(res, 400, { error: 'bad agentic level' });
         const agent = agentic === 'off' || operate === true ? null : { dir: chatFolder(chatId), run: agentic === 'run' };
@@ -2632,7 +2650,7 @@ const server = http
         const messages = buildMessages(provider, history, message, sameRoundReplies, userName, save === true);
         const turn = work ? 'work' : agent ? 'agent' : files.length ? 'files' : 'chat';
         if (turnId) netTurns.set(turnId, new AbortController());
-        const lesson = operate !== true && !work && teach.course(history, message) ? teach.guide(labelOf(provider), labelOf(present[0] || provider), present.length > 1) : '';
+        const lesson = operate !== true && !work && teach.course(history, message) ? teach.guide(labelOf(provider), labelOf(answering[0] || provider), answering.length > 1) : '';
         const system = systemPrompt(provider, present, instructions, { brief, turn, save: save === true, teach: lesson }) + (operate === true ? `\n\n${OPERATE}` : '');
         let op = null;
         try {

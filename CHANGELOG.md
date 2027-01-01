@@ -2,6 +2,19 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.40 — 2027-01-01
+**Talk to your AIs, better team answers, faster long chats, and a safety review of everything new in 0.8.39.**
+- **One installer for everything.** The Windows install line now also installs the programs omniAI works with, each from its own maker: Node.js, Git, GitHub, and the official apps of Claude, ChatGPT / Codex, Antigravity and Muse. It asks before Ollama (free, but big). What you already have is left alone, and omniAI still works if one of them can't be installed. No winget on the PC? It gets Node.js straight from nodejs.org.
+  - Already using omniAI? **🔌 Connect AIs → ⬇ Install everything missing** does the same. Antigravity now installs with one click too.
+- **🎤 Talk instead of typing.** Click the microphone, speak, click again, and press Enter to send. In Chrome and Edge the browser turns speech into text (they send the sound to Google or Microsoft for that; omniAI tells you first). In Brave, which has no speech service, omniAI says how to use the one in Windows or on the Mac. Your language: ⚙️ Settings.
+- **🔊 Read** under an answer reads it aloud with your computer's own voice.
+- **Better answers from the team.** Research shows that AIs in a debate can talk each other into mistakes. In a discussion they now look for mistakes first and change their mind only for a reason that can be checked, not because the others agree. The summary judges reasons, not votes, and says how sure the team is. New installations start with "All at once": everyone answers on their own first, which is also faster.
+- **Long chats open much faster** (200 questions: 0.08 instead of 0.6 seconds in our test). Older messages are one click away.
+- **🖥 Do it for me is stricter.** It now also recognises boxes that only act like a button, forgets old buttons when the page changes, asks before Enter in any form box, and asks before opening another site with a long address that could carry your details. ChatGPT / Codex can't use its own browser, computer control or commands there.
+- **🚀 Releasing by itself is stricter.** It stops if your name, email address, computer name or folders would end up in omniAI's public code, and a change to how the tests run needs your click.
+- New users start with "All at once", so each AI first thinks for itself. Your own choice stays as it was.
+- Fixed: a course had no teacher when the first AI in the list was only listening; asking for "tests to pass" in code is no longer taken for a course.
+
 ## 0.8.39 — 2027-01-01
 **omniAI can release its own updates, work in a browser for you, and teach you until you finish.**
 - **🖥 Do it for me (new).** Type what you want, for example "go to Indeed and look for cook jobs that fit my CV". One of your AIs (Claude, ChatGPT or Codex) does it in a browser window while you watch.
@@ -13,7 +26,6 @@ All notable changes to omniAI. Versions follow [Semantic Versioning](https://sem
 - **🧬 Improve omniAI: paste a test report** and your AIs check every point, fix the real faults, test and review.
 - **🚀 It can release the update by itself (owner only, off until you switch it on).** Needed each time: the tests passed on exactly that version, every reviewer says ready, no passwords in it, then all tests on GitHub, including Windows install, update and going back. A change to the parts that keep updates and sign-ins safe always waits for your click. There is also a 🚀 Release button for doing it by hand.
 - **📝 Homework:** after working on omniAI, the AIs agree on a list of what you should test and what to improve next.
-- An AI that has nothing to add shows "✓ Nothing to add" instead of "PASS".
 
 ## 0.8.38 — 2027-01-01
 **⚡ Save tokens, faster replies, a tidier screen, and fixes from a full test of 0.8.37 on a real Windows PC.**

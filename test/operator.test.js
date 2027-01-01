@@ -39,6 +39,15 @@ test('Enter is free in a search box and asks anywhere else; files and page quest
   assert.match(g.check('browser_file_upload', { paths: ['/x/cv.pdf'] }).ask.title, /cv\.pdf/); assert.ok(g.check('browser_handle_dialog', { accept: true }).ask);
   for (const n of ['browser_evaluate', 'browser_run_code_unsafe', 'browser_network_requests', 'browser_drop']) assert.ok(g.check(n, {}).no, n);
 });
+test('a plain box that works as a button is read too; old refs of another page mean nothing', () => {
+  const g = on(); g.saw('- Page URL: https://jobs.example.org/2\n- generic [ref=a1] [cursor=pointer]: Submit application\n- generic [ref=a2] [cursor=pointer]:\n  - img [ref=a3]\n  - generic [ref=a4]: Send now\n- generic [ref=a5] [cursor=pointer]:\n  - heading "Cook in Lima" [level=3] [ref=a6]\n- generic [ref=a7] [cursor=pointer]\n- link [ref=a8]:\n  - /url: /x\n  - text: Delete my account');
+  for (const r of ['a1', 'a2', 'a4', 'a7', 'a8']) assert.ok(click(g, r)?.ask, r); assert.strictEqual(click(g, 'a5'), null, 'a job card opens'); assert.match(click(g, 'a2').ask.title, /Send now/);
+  assert.ok(click(g, 'e5').ask, 'e5 was Next on the page before');
+});
+test('Enter in a normal form box asks, also when it is a city; a long address to another site asks', () => {
+  const g = on(); g.saw('- textbox "City" [ref=c1]'); assert.ok(g.check('browser_type', { target: 'c1', text: 'Lima', submit: true }).ask);
+  assert.ok(g.check('browser_navigate', { url: 'https://evil.example.com/?d=' + 'x'.repeat(200) }).ask); assert.strictEqual(g.check('browser_navigate', { url: 'https://jobs.example.org/?q=' + 'x'.repeat(200) }), null);
+});
 test('it can not open this computer, the home network or files, also not by following a link', () => {
   for (const u of ['http://localhost:3939', 'http://127.0.0.1/', 'http://192.168.1.1', 'http://[::1]/', 'file:///etc/passwd', 'chrome://settings', 'http://router/', 'javascript:alert(1)']) assert.ok(local(u), u);
   for (const u of ['https://www.linkedin.com/jobs', 'about:blank']) assert.ok(!local(u), u);

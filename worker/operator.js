@@ -12,7 +12,7 @@ const ALLOWED = new Set(['browser_navigate', 'browser_navigate_back', 'browser_s
 const HARMLESS = /^(?:(?:go |see |show |view |load |read )?(?:next|previous|prev|back|more|less|all|details?|results?)(?: (?:page|step|jobs?|results?|details?|options?|filters?|description))?|search(?: jobs?)?|find jobs?|close|cancel|dismiss|not now|no,? thanks|skip|filters?|all filters|(?:show|apply|clear|reset) (?:all )?(?:filters?|results?)|show [\d,.+]+ results?|sort(?: by.*)?|menu|expand|collapse|open(?: menu)?|play|pause|continue|reject(?: all)?(?: cookies)?|(?:only )?necessary(?: cookies)?(?: only)?|zoom (?:in|out)|review|edit|siguiente|anterior|atr[aá]s|volver|buscar(?: empleos?)?|cerrar|cancelar|ver m[aá]s|m[aá]s|continuar|filtros?|revisar|rechazar(?: todo)?|omitir)$/i;
 const WEIGHTY = /\b(?:submit|apply|send|post|publish|share|tweet|reply|comment|buy|pay|payment|order|checkout|purchase|subscribe|unsubscribe|delete|remove|confirm|sign ?up|register|agree|accept|authori[sz]e|allow|transfer|donate|book|reserve|follow|connect|message|invite|endorse|withdraw|deactivate|log ?out|sign ?out|enviar|postular(?:me)?|solicitar|aplicar|publicar|compartir|comprar|pagar|pedido|suscribir(?:se)?|eliminar|borrar|confirmar|registrar(?:se|me)?|acepto|aceptar|transferir|reservar|seguir|conectar|mensaje|invitar)\b/i;
 const SECRET = /pass ?(?:word|code|phrase|key)|contrase[nñ]a|clave\b|\bpin\b|\bcvv?\b|\bcvc\b|security code|card number|n[uú]mero de (?:la )?tarjeta|credit card|iban|account number|routing number|social security|\bssn\b|one[- ]?time|verification code|c[oó]digo de verificaci[oó]n|2fa|authenticator/i;
-const SEARCH = /search|buscar|b[uú]squeda|keyword|palabra clave|location|ubicaci[oó]n|\bcity\b|\bciudad\b|job title|title, skill/i;
+const SEARCH = /\bsearch|\bbusca|b[uú]squeda|keyword|palabras? clave/i;
 function local(url) { // this computer and the home network: omniAI itself runs there, and no website task needs it
   let h; try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) return u.href !== 'about:blank'; h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase(); } catch { return true; }
   return h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || !h.includes('.') || /^(?:0|10|127|169\.254|192\.168|172\.(?:1[6-9]|2\d|3[01]))\./.test(h) || h.includes(':');
@@ -25,8 +25,16 @@ function createGuard({ allowLocal = false } = {}) {
   // Learns the real names of buttons and boxes from what the tool answers, so what the AI calls them does not count.
   function saw(text) {
     for (const t of Array.isArray(text) ? text : [text]) {
-      const u = /^- Page URL: (\S+)/m.exec(t); if (u) { if (site() && new URL(u[1], 'http://x').hostname !== site()) typed.clear(); url = u[1]; }
-      for (const m of String(t).matchAll(/^\s*- '?([a-z]+)(?: "((?:[^"\\]|\\.)*)")?([^\n]*?)\[ref=([\w-]+)\]/gm)) els.set(m[4], { role: m[1], name: (m[2] || '').replace(/\\"/g, '"') });
+      const u = /^- Page URL: (\S+)/m.exec(t); if (u) { if (site() && new URL(u[1], 'http://x').hostname !== site()) typed.clear(); if (u[1] !== url) els.clear(); url = u[1]; }
+      const open = []; // the elements this line sits in
+      for (const line of String(t).split('\n')) {
+        const m = /^(\s*)- (.*)$/.exec(line); if (!m) continue;
+        const depth = m[1].length, body = m[2].replace(/^'(.*)'(:?)$/, '$1$2'); while (open.length && open.at(-1).depth >= depth) open.pop();
+        const e = /^([a-z]+)(?: "((?:[^"\\]|\\.)*)")?/.exec(body), ref = /\[ref=([\w-]+)\]/.exec(body), rest = /(?:\]|^[a-z]+|"): (.+)$/.exec(body)?.[1] || '', own = e?.[2]?.replace(/\\"/g, '"') || '';
+        // A plain box that works as a button has its words inside it: give them to every box around them.
+        for (const o of open) if (!o.e.named && o.e.name.length < 300) o.e.name = `${o.e.name} ${own || rest}`.trim();
+        if (e && ref) { const x = { role: e[1], name: own || rest.replace(/^"|"$/g, ''), named: !!own }; els.set(ref[1], x); open.push({ depth, e: x }); }
+      }
     }
   }
   const what = (e) => e ? `${e.role} “${e.name || 'without a name'}”` : 'something omniAI can not name';
@@ -37,11 +45,13 @@ function createGuard({ allowLocal = false } = {}) {
     if (!ALLOWED.has(name)) return { no: 'This part of the browser is switched off here.' };
     const go = name === 'browser_navigate' ? a.url : name === 'browser_tabs' && a.url ? a.url : '';
     if (go && !allowLocal && local(/^[a-z][a-z0-9+.-]*:/i.test(go) ? go : 'https://' + go)) return { no: 'Only websites can be opened here, not files or addresses on this computer or home network.' };
+    // A page could talk the AI into carrying your details to another site inside an address.
+    if (go && !allowLocal) { let n; try { n = new URL(/^[a-z][a-z0-9+.-]*:/i.test(go) ? go : 'https://' + go); } catch { return { no: 'This is not a web address.' }; } if (url && url !== 'about:blank' && n.hostname !== site() && (n.search + n.hash).length > 150) return need(`Open ${n.hostname} with a long address that could carry information`, null); }
     if (!allowLocal && url && local(url) && !['browser_navigate', 'browser_navigate_back', 'browser_tabs', 'browser_close'].includes(name)) return { no: 'This page is on the user’s own computer or network. Go back to the website.' };
     if (name === 'browser_click') {
       const e = at(a.target), n = (e?.name || '').replace(/\s+/g, ' ').trim(); last = e || null;
       if (e && WEIGHTY.test(n) && !HARMLESS.test(n)) return need(`Click ${what(e)}`, e);
-      if (e && e.role !== 'button') return null; // links, boxes, tabs, choices
+      if (e && e.role !== 'button' && n) return null; // links, boxes, tabs, choices, cards
       if (e && n && HARMLESS.test(n)) return null;
       return need(`Click ${what(e)}`, e, e && n ? `${e.role}|${n}` : '');
     }

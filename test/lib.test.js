@@ -1,7 +1,7 @@
 // Unit tests for public/lib.js (formatting, @mentions, export).
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseMentions, renderMarkdown, chatTitle, findChats, chatToMarkdown, parsePlan, slugify } = require('../public/lib.js');
+const { parseMentions, renderMarkdown, chatTitle, findChats, spoken, chatToMarkdown, parsePlan, slugify } = require('../public/lib.js');
 
 test('@mentions pick who replies; aliases work; @all means everyone', () => {
   assert.deepStrictEqual(parseMentions('@claude what do you think?'), ['claude']);
@@ -143,3 +143,5 @@ test('findChats: every word must be there, in the title or a message, whatever t
   assert.deepStrictEqual(findChats(chats, 'peru CUSCO').map((c) => c.title), ['Viaje a Perú']);
   assert.strictEqual(findChats(chats, ' ').length, 2); assert.strictEqual(findChats(chats, 'peru taxes').length, 0);
 });
+
+test('spoken: reads the words, not the marks, code or addresses', () => { assert.strictEqual(spoken('## Hi\n**Bold** and [a link](https://x.dev)\n```js\nx()\n```'), 'Hi\n Bold and a link\n (code)'); });

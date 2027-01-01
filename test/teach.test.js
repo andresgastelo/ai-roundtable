@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert');
 const { course, guide } = require('../worker/teach.js'), { shorten } = require('../worker/saver.js'), { buildMessages } = require('../server.js');
 test('asking to be taught is enough; building things and plain questions are not a course', () => {
   for (const t of ['teach me how to work with Python', 'Teach me about environmental science', 'build a networking course that will help me pass cisco exams or network+ exams', 'i want to learn how to play the guitar', 'help me study for the Network+ exam', 'enséñame a tocar guitarra', 'quiero aprender inglés', 'create a 4 week Spanish course']) assert.ok(course([], t), t);
-  for (const t of ['what is Python?', 'build a course website', 'make a game', 'run the tests', 'of course', 'fix the failing exam page', 'plan a golf course trip']) assert.ok(!course([], t), t);
+  for (const t of ['what is Python?', 'build a course website', 'make a game', 'run the tests', 'of course', 'fix the failing exam page', 'plan a golf course trip', 'get the code to pass all the unit tests', 'make a game with lessons', 'build an app for the course']) assert.ok(!course([], t), t);
   assert.ok(course([{ kind: 'user', user: 'teach me chess', replies: {} }], 'continue'), 'the course goes on'); assert.ok(!course([{ kind: 'discuss', user: '(teach me)', replies: {} }], 'hi'));
 });
 test('one AI teaches and the others check; alone it just teaches', () => {

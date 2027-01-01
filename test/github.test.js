@@ -48,9 +48,9 @@ test('GitHub app but not signed in: the error says to sign in', { skip }, async 
 
 test('signed in but the project is not visible: the error names the account and the project', { skip }, async () => {
   withPath([ghBin]);
-  fs.writeFileSync(path.join(home, 'gh-signed-in'), 'percy-test\n');
-  assert.deepStrictEqual(await proj.githubStatus(), { installed: true, signedIn: true, user: 'percy-test', git: true });
-  await assert.rejects(proj.cloneProject('someone/private-thing'), (e) => e.github && /someone\/private-thing does not exist or your account \(percy-test\) has no access/.test(e.message));
+  fs.writeFileSync(path.join(home, 'gh-signed-in'), 'sam-test\n');
+  assert.deepStrictEqual(await proj.githubStatus(), { installed: true, signedIn: true, user: 'sam-test', git: true });
+  await assert.rejects(proj.cloneProject('someone/private-thing'), (e) => e.github && /someone\/private-thing does not exist or your account \(sam-test\) has no access/.test(e.message));
 });
 
 test('new app: makes a private GitHub project with your account, then downloads it', { skip }, async () => {
@@ -59,7 +59,7 @@ test('new app: makes a private GitHub project with your account, then downloads 
   await assert.rejects(proj.createGithubProject('taken'), /already have a GitHub project called taken/);
   // The stand-in makes nothing to download, so the download step fails after the create step ran with the right flags.
   await assert.rejects(proj.createGithubProject('my-app'), (e) => e.github);
-  assert.match(fs.readFileSync(path.join(home, 'gh-created'), 'utf8'), /repo create percy-test\/my-app --private --add-readme/);
+  assert.match(fs.readFileSync(path.join(home, 'gh-created'), 'utf8'), /repo create sam-test\/my-app --private --add-readme/);
   fs.unlinkSync(path.join(home, 'gh-signed-in'));
   await assert.rejects(proj.createGithubProject('my-app'), /Sign in to GitHub first/);
 });

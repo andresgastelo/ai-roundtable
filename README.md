@@ -28,6 +28,16 @@ omniAI is built by its users, and AI assistants are welcome contributors too. [R
 - More AIs and local models; translations of the interface.
 - Ideas welcome: [open a feature request](https://github.com/andresgastelo/ai-roundtable/issues/new?template=feature_request.yml).
 
+## The problems with one AI, and what omniAI does about them
+| The problem | What is known | What omniAI does |
+|---|---|---|
+| **It sounds sure when it is wrong.** | Models are trained and tested in a way that rewards guessing over saying "I don't know" ([OpenAI, 2025](https://openai.com/index/why-language-models-hallucinate/)). | Several different AIs answer on their own, then look for mistakes in each other's answers. The summary says how sure they are and where they disagree. |
+| **It tells you what you want to hear.** | In a 2026 study of 11 AI systems they agreed with users about 49% more often than people did ([Stanford](https://news.stanford.edu/stories/2026/03/ai-advice-sycophantic-models-research)). | Other AIs, from other companies, are asked to disagree. In projects each reviewer works alone first. |
+| **Debate can also make it worse.** | AIs can talk each other into a wrong answer ([Wynn et al., 2025](https://arxiv.org/abs/2509.05396)). | First answers are independent, and changing your mind needs a reason that can be checked. Code is judged by tests that omniAI runs itself, not by what an AI says. |
+| **You run into limits.** | Higher limits are the top reason people pay for AI, at 38% ([PYMNTS, 2026](https://www.pymnts.com/report/study/ai-users-hit-the-wall-and-reach-for-their-wallets/)). | It uses the plans you already have, hands work to another AI at a limit, runs free models on your own computer, and ⚡ Save tokens makes limits last longer. |
+
+It does not make AIs infallible. Check what matters to you.
+
 ## Download and run (no coding needed)
 
 ### Windows (recommended): the Node.js install
@@ -38,7 +48,7 @@ Open **Command Prompt** (Start → type `cmd`) and paste this one line:
 curl -fsSLo "%TEMP%\omniai-install.cmd" https://raw.githubusercontent.com/andresgastelo/ai-roundtable/main/install/install.cmd && "%TEMP%\omniai-install.cmd"
 ```
 
-It installs Node.js if you don't have it (the official, signed one, through winget; say Yes if Windows asks), downloads the latest omniAI, puts an **omniAI** shortcut on your desktop and in the Start menu, starts omniAI and opens your browser. Paste the line; don't download installer files with your browser and double-click them: Smart App Control also blocks downloaded `.cmd` files (a file curl downloads isn't marked as "from the internet", so it isn't blocked). Companies: see [ENTERPRISE.md](ENTERPRISE.md).
+It installs everything omniAI needs: Node.js, Git, GitHub and the official apps of Claude, ChatGPT / Codex, Antigravity and Muse, each from its own maker, only what you don't have yet (say Yes each time Windows asks; it takes 5 to 10 minutes). It asks before Ollama, which is big. Then it downloads the latest omniAI, puts an **omniAI** shortcut on your desktop and in the Start menu, starts omniAI and opens your browser. Paste the line; don't download installer files with your browser and double-click them: Smart App Control also blocks downloaded `.cmd` files (a file curl downloads isn't marked as "from the internet", so it isn't blocked). Companies: see [ENTERPRISE.md](ENTERPRISE.md).
 
 This is the official Windows path because it works with **Smart App Control** on: it only runs programs Windows already trusts (Node.js, winget, curl, tar), so there is nothing to unblock and you never need to turn Smart App Control off. Next time, double-click the **omniAI** desktop shortcut. Your chats are kept (same address, `http://localhost:3000`), and if you used the .exe before, your chats and settings carry over.
 

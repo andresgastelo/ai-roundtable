@@ -4,7 +4,8 @@ Use any combination: one AI, a few, or all of them. You can even add other peopl
 1. Start omniAI
    - Windows (recommended, works with Smart App Control on): open "Command Prompt" (Start, type cmd) and paste
        curl -fsSLo "%TEMP%\omniai-install.cmd" https://raw.githubusercontent.com/andresgastelo/ai-roundtable/main/install/install.cmd && "%TEMP%\omniai-install.cmd"
-     It installs Node.js if needed (say Yes if Windows asks), installs omniAI, makes an "omniAI" shortcut
+     It installs omniAI and the programs it works with: Node.js, Git, GitHub and the official apps of Claude,
+     ChatGPT, Antigravity and Muse (only what is missing; say Yes each time Windows asks). It makes an "omniAI" shortcut
      on your desktop and in the Start menu, starts omniAI and opens your browser. Next time, double-click
      the omniAI shortcut. You never need to turn Smart App Control off.
      Updates: click the version number at the top left > Update now. If a new version does not start,
@@ -21,7 +22,7 @@ Use any combination: one AI, a few, or all of them. You can even add other peopl
    Your browser opens omniAI. A black window also opens; keep it open while omniAI works, close it to quit.
 
 2. Connect your AIs (your own accounts, no API keys)
-   Click "Connect AIs". For each AI you want:
+   Click "Connect AIs". If something is missing, click "Install everything missing". For each AI you want:
    - Click "Install". A window opens and does it for you (it also sets up Node.js if needed).
      When it finishes, click "Check again".
    - Click "Sign in", sign in with your account in the browser, then click "Check again".

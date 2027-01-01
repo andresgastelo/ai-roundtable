@@ -43,6 +43,14 @@ test('finds installed AI apps and their sign-in state', { skip }, async () => {
   assert.strictEqual(s.ais.antigravity.installed, true);
 });
 
+test('Connect AIs knows what is missing and installs all of it in one go, never the big one unasked', { skip }, async () => {
+  const s = await (await fetch(`${base}/api/setup`)).json();
+  assert.ok(s.missing.some((p) => p.label === 'Muse' && p.auto)); assert.ok(!s.missing.some((p) => /Claude|Ollama/.test(p.label)));
+  const r = await (await post('/api/setup/all', {})).json();
+  assert.strictEqual(r.opened, false); assert.ok(r.names.includes('Muse')); assert.match(r.command, /dev\.meta\.ai\/install/); assert.ok(!/ollama|claude\.ai/.test(r.command));
+  assert.strictEqual((await post('/api/setup/all', {}, {})).status, 403);
+});
+
 test('each AI app gets the other AIs replies and its answer comes back clean', { skip }, async () => {
   const same = { claude: 'A', chatgpt: 'B' };
   const r = async (provider) => (await (await post('/api/reply', { provider, message: 'hi', sameRoundReplies: same })).json()).text;

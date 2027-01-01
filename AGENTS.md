@@ -19,6 +19,12 @@ These rules apply to every AI, whichever tool you are running in.
 - `npm test` passes. Add a test for every new feature and every bug you fix.
 - For a change users will notice: bump `version` in package.json (semantic versioning) and add a line to `CHANGELOG.md`.
 
+## Programs omniAI works with
+Add or change one only in worker/programs.js; the installer, Connect AIs and the Windows check in build.yml all read it.
+
+## After every release (owner's rule)
+Before telling the owner "ready for outside testing": hunt for bugs yourself (read the new code again as an attacker and as a beginner, use the app at random and at its limits, measure), find at least one thing to improve, fix it, and release that.
+
 ## Who may push
 - In a user's project: only the user's own click in omniAI.
 - omniAI's own code: the owner's click, or `worker/release.js` when the owner switched on "release the update by itself". Never weaken a check in `release.js`, `publish.js`, `operator.js` or `gitsafe.js` to get something through.

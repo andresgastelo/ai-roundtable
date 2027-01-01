@@ -1,12 +1,14 @@
 // omniAI installer (runs with Node.js, which is signed, so Windows Smart App Control allows it).
-// What it does: downloads the latest omniAI release, puts it in its own folder, makes a desktop
-// shortcut, and starts omniAI (your browser opens it). Run again any time to repair.
+// What it does: downloads the latest omniAI release, puts it in its own folder, installs the programs omniAI works
+// with that are missing (worker/programs.js: Git, GitHub and the AIs' official apps), makes a desktop shortcut, and
+// starts omniAI (your browser opens it). Run again any time to repair or to add what is missing.
 //   Windows: %LOCALAPPDATA%\omniAI   Mac/Linux: ~/.local/share/omniAI   (override: OMNI_INSTALL_ROOT)
 // Layout: versions/<version>/ (the app), current.txt (which version runs), launch.js (starts it).
 // Your chats, settings and sign-ins are not here: they stay in your browser and in ~/.omniAI.
 // Test-only settings: OMNI_INSTALL_ZIP (a local source zip instead of downloading), OMNI_DESKTOP (where
 // the shortcut goes), OMNI_NO_START=1 (install without starting).
 // For companies (see ENTERPRISE.md): OMNI_INSTALL_VERSION=0.8.9 installs that exact version; OMNI_NO_START=1 for silent deployment.
+// OMNI_PROGRAMS=none|core|all: which programs to install too. Normally core, and it asks about Ollama (big). Silent: none.
 'use strict';
 // Windows' own tar.exe reads zip files; a GNU tar earlier on PATH (Git Bash) does not.
 const WIN_TAR = (process.platform === 'win32' ? require('node:path').join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar');
@@ -123,6 +125,28 @@ function makeShortcuts() {
   return made;
 }
 
+// The programs omniAI works with. Nothing here can fail the install of omniAI itself.
+async function addPrograms(version) {
+  let programs;
+  try { programs = require(path.join(ROOT, 'versions', version, 'worker', 'programs.js')); } catch { return; } // a version from before this existed
+  const set = String(process.env.OMNI_PROGRAMS || '').trim().toLowerCase();
+  if (set && !programs.WHICH.includes(set)) say(`  OMNI_PROGRAMS should be ${programs.WHICH.join(', ')}; using none.`);
+  let which = set ? (programs.WHICH.includes(set) ? set : 'none') : process.env.OMNI_NO_START ? 'none' : 'core';
+  if (which === 'none') return;
+  const npm = programs.npmOf(IS_WIN ? `"${path.join(path.dirname(process.execPath), 'npm.cmd')}"` : 'npm');
+  const missing = programs.list({ npm }).filter((p) => !p.installed);
+  if (!set && missing.some((p) => p.id === 'ollama' && p.install) && process.stdin.isTTY) {
+    const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+    const a = await new Promise((ok) => { rl.on('close', () => ok('')); rl.question('\n  Also install Ollama? It is a free AI that runs on this computer, without an account (a big download, over 1 GB). [y/N] ', ok); });
+    rl.close();
+    if (/^\s*y/i.test(a)) which = 'all';
+  }
+  if (!missing.some((p) => which === 'all' || !p.big)) return say('  ✓ The programs omniAI works with are already here');
+  say('\n  Now the programs omniAI works with, each from its own maker. Say Yes each time Windows asks.');
+  const r = programs.installMissing(which, { say, npm });
+  if (r.failed.length) say(`\n  Not installed: ${r.failed.map((p) => p.label).join(', ')}. omniAI works without them; try again any time with Connect AIs › Install everything missing.`);
+}
+
 (async () => {
   say('\n  omniAI installer\n  ───────────────');
   fs.mkdirSync(ROOT, { recursive: true });
@@ -147,6 +171,7 @@ function makeShortcuts() {
   const shortcuts = makeShortcuts();
   say(`  ✓ omniAI ${version} installed in ${ROOT}`);
   for (const s of shortcuts) say(`  ✓ Shortcut: ${s}`);
+  try { await addPrograms(version); } catch (e) { say(`  Could not install the other programs (${e.message}). omniAI works; use Connect AIs to add them.`); }
   say('\n  From now on: double-click "omniAI" on your Desktop. Updates: click the version number in the app → Update now.');
   if (process.env.OMNI_NO_START) return;
   say('  Starting omniAI… your browser opens it. Keep this window open while you use omniAI; close it to quit.\n');

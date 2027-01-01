@@ -47,6 +47,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 4.2 🛠 Work mode: the AIs edit your project folder, taking turns; each AI commits under its own name (optional push).
 - 4.3 🚀 Build a game or app (as a team): plan → tasks per AI → build → review and fix rounds.
 - 4.3b Command lines found and given to the AIs (Python, PowerShell 7 / Windows PowerShell, cmd, Git Bash / bash / zsh, Node.js), listed in Connect AIs.
+- 4.3n 🎤 Talk and 🔊 Read (v0.8.40). Evidence-based discussion and summary with how sure the team is.
 - 4.3m 📚 Courses on request (v0.8.39): no button; worker/teach.js recognises the wish, one AI teaches, the others check.
 - 4.3l 🚀 omniAI releases its own updates (v0.8.39): owner only, opt-in, worker/release.js; 📝 homework after each improvement.
 - 4.3k 🖥 Do it for me (v0.8.39): one AI in a visible browser with its own profile; you allow every step that sends. Websites only; desktop programs: not yet.
@@ -83,6 +84,7 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 ## 6. App
 - 6.1 Double-click program for Windows / Mac / Linux. Click the version number → ⬆ Update now.
 - 6.1a Safe updates: a new version must start before it replaces yours; if Windows blocks it (Smart App Control, antivirus) nothing changes and the app says why; if it doesn't come up after switching, omniAI goes back to the previous version by itself; the previous version is kept as .old. Checked on a real Windows machine before every release.
+- 6.1d Installs the programs too (v0.8.40): worker/programs.js is the one list (Git, GitHub CLI, Claude Code, Codex, Antigravity CLI, Muse; Ollama only when asked). Used by the installer and by Connect AIs › Install everything missing. `OMNI_PROGRAMS=none|core|all`.
 - 6.1b Windows Node.js install (official Windows path, works with Smart App Control on): one line pasted in Command Prompt installs Node.js if missing, omniAI, a desktop + Start menu shortcut, starts it and opens the browser. Versions side by side; updates switch only after the new version starts and roll back by themselves; chats and settings kept. The .exe/zip is labelled "unsigned, may be blocked by Smart App Control" until it is signed.
 - 6.1c Companies (ENTERPRISE.md): silent per-user install (`OMNI_NO_START`), pinned version (`OMNI_INSTALL_VERSION`), IT-managed updates (`OMNI_UPDATES=off`), SHA256SUMS.txt per release.
 - 6.2 🧬 Improve omniAI: the AIs can work on omniAI's own code.

@@ -7,6 +7,7 @@ omniAI's Windows program (`omniAI-windows.exe`) is **not code-signed yet**. Sign
 | Step | Program that runs | Signed by |
 |---|---|---|
 | Install Node.js (if missing) | `winget` / Node.js MSI | Microsoft / OpenJS Foundation |
+| Install the AI apps, Git, GitHub (optional) | `winget`, `npm`, PowerShell with the maker's script | Microsoft, OpenJS Foundation; each app by its maker |
 | Download the installer and omniAI | `curl.exe`, `tar.exe` (built into Windows) | Microsoft |
 | Install and run omniAI | `node.exe` running `install.js` / `server.js` | OpenJS Foundation |
 
@@ -25,6 +26,7 @@ No administrator rights are needed (except to install Node.js, which IT usually 
 
    - `OMNI_INSTALL_VERSION` installs exactly that version (leave it out for the latest).
    - `OMNI_NO_START=1` installs silently without starting omniAI or opening a browser.
+   - `OMNI_PROGRAMS=core` also installs what is missing of Git, GitHub CLI, Claude Code, Codex, Antigravity CLI and Muse, each from its maker (`all` adds Ollama). A silent install leaves them out unless you set this.
    - Exit code 0 means it's installed. Run it again to repair or to move to another version.
    - It puts an **omniAI** shortcut on the desktop and in the Start menu. Users double-click it.
 

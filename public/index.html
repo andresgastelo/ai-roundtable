@@ -220,7 +220,8 @@
   textarea#input { flex:1; resize:none; min-height:26px; max-height:200px; background:none; border:none; outline:none; padding:6px 0; line-height:1.5; }
   #opBanner { background:rgba(90,160,255,.1); border-bottom:1px solid rgba(90,160,255,.35); } #opBanner #opText { flex:1; }
   #opAsk { max-width:920px; margin:0 auto 10px; background:var(--panel); border:1px solid var(--warn); border-radius:14px; padding:12px 14px; font-size:13.5px; } #opAsk .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; } #opAsk dl { margin:8px 0 0; max-height:180px; overflow:auto; display:grid; grid-template-columns:minmax(80px,max-content) 1fr; gap:3px 12px; font-size:12.5px; } #opAsk dt { color:var(--muted); } #opAsk dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
-  #attach, #makeBtn, #opBtn { width:42px; height:42px; padding:0; border-radius:12px; font-size:18px; }
+  #micBtn.on { background:rgba(255,90,90,.18); border-color:var(--bad); animation:livepulse 1.2s ease-in-out infinite; }
+  #attach, #makeBtn, #opBtn, #micBtn { width:42px; height:42px; padding:0; border-radius:12px; font-size:18px; }
   form.dropping { border-color:var(--accent2); }
   .attachments { max-width:920px; margin:0 auto 8px; display:flex; gap:8px; flex-wrap:wrap; }
   .attachments:empty { display:none; }
@@ -312,6 +313,7 @@
   #input:placeholder-shown { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   @media (min-width: 821px) { body.team-hidden #log, body.team-hidden .composer { padding-right:48px; } } /* room for the team tab */
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; } }
+  .earlier { display:block; margin:0 auto 14px; }
   #chatSearch { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:6px 10px; font-size:13px; margin:0 0 6px; }
   .chatitem input.rename { flex:1; min-width:0; background:var(--bg); border:1px solid var(--accent); border-radius:8px; padding:4px 8px; font-size:13px; }
   @media (max-width: 820px) { .steps { grid-template-columns:1fr; } .member .st { display:none; } }
@@ -399,6 +401,7 @@
       <button id="attach" type="button" title="Attach files or pictures (you can also paste or drop them here)" aria-label="Attach files">📎</button>
       <button id="makeBtn" type="button" title="Make a picture, a 3D model or a video. You can also just type: draw me…, make me a 3D model of…, generate a video of…" aria-label="Make a picture, 3D model or video">🎨</button>
       <button id="opBtn" type="button" title="Do it for me: one AI works in a browser window while you watch. You can also just type: go on … and …" aria-label="Do it for me in a browser">🖥</button>
+      <button id="micBtn" type="button" title="Talk instead of typing: click, speak, click again" aria-label="Talk instead of typing" aria-pressed="false">🎤</button>
       <textarea id="input" rows="1" aria-label="Message to the AIs" placeholder="Ask your AI team anything…"></textarea>
       <button id="teamBtn" type="button" title="Give the whole AI team one goal (a game, an app…) and let them plan, build, review and fix it together" aria-label="Build a game or app"><span aria-hidden="true">🚀</span><span class="tx"> Build a game or app</span></button>
       <button id="stop" type="button" title="Stop">■ Stop</button>
@@ -420,6 +423,7 @@
 <dialog id="setup">
   <h2>🔌 Connect your AIs</h2>
   <p class="sub">Sign in with your own accounts, with no API keys. Connect as many as you like; you can use any mix of them.</p>
+  <div id="getAll" class="tips" hidden><b>Not on this computer yet:</b> <span id="getAllNames"></span>. omniAI works best with all of them. <button type="button" class="small primary" id="getAllBtn">⬇ Install everything missing</button><div class="msgline" id="getAllMsg" role="status"></div></div>
   <div id="cards"></div>
   <div id="nodeNote" class="tips" style="display:none">To install Claude, ChatGPT or Gemini you first need <b>Node.js</b> (free): <a href="https://nodejs.org" target="_blank" style="color:var(--accent2)">nodejs.org</a>. Install it, then quit and reopen omniAI.</div>
   <div class="dlgfoot">
@@ -732,6 +736,7 @@
     <div class="row"><input id="assetsDir" placeholder="Full path, like C:\Users\you\Documents\Game assets"><button type="button" id="assetsBrowse">📁 Choose</button></div>
     <div class="help" id="assetsMsg"></div>
   </div>
+  <div class="field"><label for="voiceLang">🎤 Language you speak</label><select id="voiceLang"><option value="">Same as this browser</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="es-PE">Español (Perú)</option><option value="es-MX">Español (México)</option><option value="es-ES">Español (España)</option><option value="pt-BR">Português (Brasil)</option><option value="fr-FR">Français</option><option value="de-DE">Deutsch</option><option value="it-IT">Italiano</option></select></div>
   <div class="field">
     <label for="onLimit">⏸ When an AI hits its usage limit</label>
     <select id="onLimit">
@@ -767,10 +772,10 @@ const BASE_ORDER = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse', 'ollam
 const DEFAULT_SPEAKING = ['chatgpt', 'gemini', 'antigravity', 'claude', 'muse', 'ollama'];
 let ORDER = BASE_ORDER.slice(); // main AIs, each followed by its extra accounts (e.g. claude:brother)
 const SHORT = { claude: 'Cl', chatgpt: 'GPT', gemini: 'Ge', antigravity: 'AG', muse: 'Mu', ollama: 'Ol' };
-const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Agree, disagree, correct, or add something new, and address them by name. Keep it short. If you have nothing new to add, reply with just the word PASS.)";
-const CONSOLIDATE = "(Final step of the discussion, requested by the user: you speak last, so sum up. Write the single best answer to the user's latest question using everything said above: keep what is right, fix what is wrong, and end with one short line on any remaining disagreement.)";
+const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Look for mistakes first, in theirs and in your own, and address them by name. Change your mind only for a reason that can be checked (a fact, a calculation, a test, a source), never because others agree or sound sure; if you still think you are right, say why, even alone. Keep it short. If you have nothing new to add, reply with just the word PASS.)";
+const CONSOLIDATE = "(Final step of the discussion, requested by the user: you speak last, so sum up. Write the single best answer to the user's latest question using everything said above: keep what is right, fix what is wrong. Judge by the reasons, not by how many said it or how sure they sounded, and give your own earlier answer no extra weight. End with one short line: how sure the team is (high, medium or low) and why, any remaining disagreement, and what the user should check themselves if it matters.)";
 const BRIEF_STEP = "(Implementation brief, requested by the user: turn the discussion above into ONE brief the team can build from. Use exactly these headings: **Goal** (one or two sentences). **Agreed** (decisions everyone supports, with who proposed them). **Still open** (each disagreement: who thinks what, and your recommendation). **Tasks** (a numbered list of small tasks, each with a suggested implementer if the discussion named one). **Done when** (checks or tests that prove it works). **Risks**. Use only what was said; if something important was never discussed, list it under Still open instead of inventing it.)";
-const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong, and finish with a short note on any points where the assistants disagreed and which view you think is right.)";
+const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong. Judge by the reasons, not by how many said it or how sure they sounded, and give your own earlier answer no extra weight. Finish with a short note: how sure the answer is (high, medium or low) and why, where the assistants disagreed and which view you think is right, and what to check if it matters.)";
 const ROLES = [
   { v: 'reply', icon: '💬', t: 'Replies', tip: 'Replies to your messages' },
   { v: 'listen', icon: '👂', t: 'Listening', tip: 'Listens only: sees everything, stays quiet' },
@@ -811,6 +816,7 @@ const roleOf = (id) => roles[id] || (String(id) === 'chatgpt:codex' ? 'off' : 'r
 const signInSkip = new Set(); // AIs that failed to sign in during the current turn
 let pendingBrief = ''; // a brief written before the chat's first message
 const settings = Object.assign({ instructions: '', combiner: '', workdir: '', access: 'edit', tools: { meshy: true, blender: true, unreal: true, meshyCredits: 30 } }, load('omniai-settings', {}));
+if (!localStorage.getItem('omniai-settings') && !chats.length) { settings.mode = 'parallel'; store('omniai-settings', settings); } // new here: everyone answers on their own first, then they discuss
 let toolsAvail = {}; // what is installed on this computer (from /api/tools)
 const workdir = () => ($('work').checked ? settings.workdir : '');
 let modelChoice = load('omniai-models', {});   // { claude: { model: 'opus', effort: 'high' }, ... }
@@ -1014,12 +1020,12 @@ function setBody(d, text, { ms, error, onRetry, model, used } = {}) {
     return;
   }
   if (/^\W*pass\W*$/i.test(text)) body.innerHTML = '<span class="muted">👍 Nothing new to add.</span>'; // the word the AIs use in a discussion
-  else if (omni.isPass(text)) body.innerHTML = '<span class="muted">✓ Nothing to add</span>';
   else body.innerHTML = omni.renderMarkdown(omni.planForDisplay(text, label));
   const copy = document.createElement('button');
   copy.type = 'button'; copy.textContent = 'Copy';
   copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = '✓ Copied'; setTimeout(() => (copy.textContent = 'Copy'), 1200); } catch {} };
   tools.appendChild(copy);
+  if (window.speechSynthesis && !omni.isPass(text)) { const v = document.createElement('button'); v.type = 'button'; v.textContent = '🔊 Read'; v.title = 'Read this answer aloud, with your computer’s own voice'; v.onclick = () => readAloud(text, v); tools.appendChild(v); }
   if (used?.length) { const u = document.createElement('div'); u.className = 'muted small used'; u.textContent = usedText(used); body.appendChild(u); }
 }
 
@@ -1147,10 +1153,9 @@ function renderChat() {
   $('log').innerHTML = '';
   const chat = current();
   if (!chat || !chat.history.length) return renderWelcome();
-  chat.history.forEach((round, i) => {
-    const r = document.createElement('div');
-    r.className = 'round';
-    $('log').appendChild(r);
+  // A long chat opens with its last questions; the older ones are drawn when you ask, so it opens at once. Their places are there already, in order.
+  const n = chat.history.length, from = n > 40 ? n - 30 : 0;
+  const draw = (r, round, i) => {
     header(r, round);
     for (const id of round.order || Object.keys(round.replies)) {
       const text = round.replies[id];
@@ -1159,7 +1164,14 @@ function renderChat() {
     if (round.make) r.appendChild(makeCard(round));
     for (const n of round.notes || []) divider(r, n); // notes (blind reviews, usage limits, pushes…) survive a re-render
     if (i === chat.history.length - 1) roundTools(r, i);
-  });
+  };
+  const places = chat.history.map((round, i) => { const r = document.createElement('div'); r.className = 'round'; if (i >= from) { $('log').appendChild(r); draw(r, round, i); } else { r.hidden = true; $('log').appendChild(r); } return r; });
+  if (from) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'earlier'; let left = from;
+    const say = () => { b.textContent = `↑ Show earlier messages (${left} more)`; }; say();
+    b.onclick = () => { const log = $('log'), was = log.scrollHeight - log.scrollTop, to = Math.max(0, left - 40); for (let i = left - 1; i >= to; i--) { places[i].hidden = false; draw(places[i], chat.history[i], i); } left = to; if (left) say(); else b.remove(); log.scrollTop = log.scrollHeight - was; };
+    $('log').prepend(b);
+  }
 }
 
 function renderChats() {
@@ -1247,7 +1259,7 @@ async function askInner(id, message, prior, sameRoundReplies, roundWorkdir = '',
   res = await fetch(taskId ? '/api/task/turn' : '/api/reply', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-omniai': '1' },
-    body: JSON.stringify({ save: !!settings.save, operate, provider: id, turnId, taskId, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, brief: current()?.brief || '', userName: settings.userName || '', workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: effortOf(id, $('agentic').value !== 'off' || !!roundWorkdir), tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
+    body: JSON.stringify({ save: !!settings.save, operate, answering, provider: id, turnId, taskId, history: prior, message, sameRoundReplies, agentic: roundWorkdir ? 'off' : $('agentic').value, chatId: current()?.id || '', present: present(), instructions: settings.instructions, brief: current()?.brief || '', userName: settings.userName || '', workdir: roundWorkdir, access, model: modelChoice[id]?.model || '', effort: effortOf(id, $('agentic').value !== 'off' || !!roundWorkdir), tools: settings.tools, files: files.map(({ name, type, data }) => ({ name, type, data })) }),
   });
   } finally { activeTurns.delete(turnId); unwatch(); unasked(); }
   const j = await res.json();
@@ -1433,7 +1445,7 @@ async function playRound(message, ids, kind, extra = {}) {
     const sameRound = mode === 'roundrobin'
       ? Object.fromEntries(ids.slice(0, ids.indexOf(id)).filter((x) => round.replies[x]).map((x) => [x, round.replies[x]]))
       : {};
-    setBody(b, null); operateNow = round.operate || '';
+    setBody(b, null); operateNow = round.operate || ''; answering = ids.slice();
     const t0 = performance.now();
     try {
       const got = await askThroughLimits(id, b, round, r, (who) => ask(who, message, prior, sameRound, round.workdir || '', round.access || 'edit', files, b));
@@ -1487,7 +1499,7 @@ function retryLater(round, id) {
     const r = $('log').querySelectorAll('.round')[i], b = [...r.querySelectorAll('.msg.err')].find((x) => x.classList.contains(id)) || bubble(r, id, null);
     setBody(b, null);
     const same = Object.fromEntries((round.order || []).slice(0, (round.order || []).indexOf(id)).filter((x) => round.replies[x]).map((x) => [x, round.replies[x]]));
-    const t0 = performance.now(); operateNow = round.operate || '';
+    const t0 = performance.now(); operateNow = round.operate || ''; answering = (round.order || [id]).slice();
     try {
       round.replies[id] = await ask(id, round.user, chat.history.slice(0, i), round.blind ? {} : same, round.workdir || '', round.access || 'edit', [], b);
       delete round.errors[id]; (round.ms ||= {})[id] = Math.round(performance.now() - t0);
@@ -1933,6 +1945,7 @@ $('f').addEventListener('submit', (e) => {
   if ((!msg && !pendingFiles.length) || busy) return;
   if (!msg) msg = pendingFiles.length === 1 ? 'Take a look at the file I attached.' : 'Take a look at the files I attached.';
   const files = pendingFiles; pendingFiles = []; paintAttachments();
+  if (hearing) { hearing.onresult = null; hearing.stop(); }
   $('input').value = ''; autosize();
   // "Make me a 3D model of…": show what it costs first. Cancel gives the message back; or the AIs answer it as usual.
   const want = !taskOf() && files.every((f) => MAKE_PIC.test(f.type)) && omni.makeIntent(msg);
@@ -1942,6 +1955,30 @@ $('f').addEventListener('submit', (e) => {
   msg = omni.withPrompt(activePrompt(), msg);
   runTurn(() => sendMessage(msg, files));
 });
+
+// ---------- 🎤 Talk instead of typing, 🔊 and hear the answer ----------
+const Hear = window.SpeechRecognition || window.webkitSpeechRecognition;
+let hearing = null;
+const voiceLang = () => settings.voiceLang || navigator.language || 'en-US';
+const TYPE_BY_VOICE = /Mac/i.test(navigator.platform) ? 'press the microphone key (or fn twice) on your keyboard' : 'press Windows key + H';
+function noVoice(why) { $('input').focus(); alert(`${why}\n\nYour computer can do it too: click in the message box, then ${TYPE_BY_VOICE} and speak.`); }
+$('micBtn').onclick = () => {
+  if (hearing) return hearing.stop();
+  if (!Hear || navigator.brave) return noVoice(navigator.brave ? 'Brave switches off the browser’s speech service.' : 'This browser has no speech service.');
+  if (!settings.voiceOk) { if (!confirm('🎤 Talk instead of typing\n\nYour browser turns speech into text. Chrome and Edge send the sound to Google or Microsoft for that. omniAI only gets the text, and sends nothing until you press Enter.\n\nUse it?')) return; settings.voiceOk = true; store('omniai-settings', settings); }
+  speechSynthesis?.cancel();
+  const r = new Hear(), before = $('input').value.trim(); let said = '', failed = ''; r.lang = voiceLang(); r.continuous = true; r.interimResults = true;
+  r.onresult = (e) => { said = [...e.results].map((x) => x[0].transcript.trim()).join(' '); $('input').value = [before, said].filter(Boolean).join(' '); autosize(); };
+  r.onerror = (e) => { failed = e.error; };
+  r.onend = () => { hearing = null; $('micBtn').classList.remove('on'); $('micBtn').setAttribute('aria-pressed', 'false'); $('input').focus(); if (failed === 'not-allowed') alert('The microphone is blocked for omniAI. Click the icon left of the address at the top of the browser, allow the microphone, and try again.'); else if (failed === 'audio-capture') alert('No microphone was found.'); else if (['network', 'service-not-allowed', 'language-not-supported'].includes(failed)) noVoice('The browser’s speech service did not answer.'); };
+  try { r.start(); hearing = r; $('micBtn').classList.add('on'); $('micBtn').setAttribute('aria-pressed', 'true'); } catch (e) { noVoice('The microphone could not start.'); }
+};
+let reading = null;
+function readAloud(text, btn) {
+  const was = reading; speechSynthesis.cancel(); if (reading) reading.textContent = '🔊 Read'; reading = null; if (was === btn) return;
+  const u = new SpeechSynthesisUtterance(omni.spoken(text)); if (settings.voiceLang) u.lang = settings.voiceLang; reading = btn; btn.textContent = '■ Stop reading';
+  u.onend = u.onerror = () => { if (reading === btn) reading = null; btn.textContent = '🔊 Read'; }; speechSynthesis.speak(u);
+}
 
 // ---------- attached files: 📎, paste or drop. Pictures are shrunk to a sensible size first. ----------
 let pendingFiles = [];
@@ -1996,7 +2033,7 @@ const MAKE_PIC = /^image\/(png|jpe?g|webp)$/;
 const MAKE_USES = { game: 'a game or Blender', print: '3D printing', cad: 'CAD' };
 let making = null; // what the window is about: { msg, files, credits }
 // ---------- 🖥 Do it for me: one AI works in a browser window; omniAI asks you before every step that counts ----------
-let doing = { files: [] }, operateNow = '';
+let doing = { files: [] }, operateNow = '', answering = []; // answering: who replies in this round, in order
 const operators = () => present().filter((id) => ['claude', 'chatgpt'].includes(baseOf(id)) && providers[id]?.mode === 'account');
 function openDo(msg = '', files = []) {
   doing = { msg, files };
@@ -2687,11 +2724,11 @@ $('projClone').onclick = async () => { $('projMsg').textContent = 'Downloading�
 // Push / Open PR dialog: shows exactly what will be pushed; you approve that; omniAI re-checks it before pushing.
 const chatIsSelf = () => !!current()?.omniSelf;
 async function releaseByHand(t) {
-  let c; try { const m = await (await fetch('/api/self/release')).json(); if (!m.ok) return alert(m.why); c = await post('/api/task/release/check', { id: t.id }); } catch (e) { return alert(e.message); }
+  let c; try { const m = await (await fetch('/api/self/release')).json(); if (!m.ok) return alert(m.why); c = await post('/api/task/release/check', { id: t.id , names: [settings.userName || ''] }); } catch (e) { return alert(e.message); }
   if (c.problems.length) return alert('It can’t be released yet:\n\n• ' + c.problems.join('\n• '));
   if (!confirm(`Release version ${c.version} of omniAI to everyone who uses it?\n\n${c.files} changed file${c.files === 1 ? '' : 's'}. GitHub runs all tests first, also on Windows; if one fails, nobody gets it.${c.care.length ? '\n\n⚠ Look at this first:\n• ' + c.care.join('\n• ') : ''}`)) return;
   const chat = current(), b = $('autoBar'), say = (x) => { b.hidden = false; b.firstElementChild.textContent = x; }; $('autoOpen').onclick = () => openTask(t); $('autoStop').disabled = true;
-  try { await post('/api/task/release/start', { id: t.id }); say('🚀 Releasing…'); const r = await watchRelease(t.id, say), end = r.stage === 'done' ? `🚀 Version ${r.version} is released: ${r.url}` : `⚠ Not released: ${r.error}${r.link ? ' ' + r.link : ''}`; const last = chat.history.at(-1); if (last) { (last.notes ||= []).push(end); saveChats(); } if (current()?.id === chat.id) renderChat(); else alert(end); } catch (e) { alert(e.message); }
+  try { await post('/api/task/release/start', { id: t.id , names: [settings.userName || ''] }); say('🚀 Releasing…'); const r = await watchRelease(t.id, say), end = r.stage === 'done' ? `🚀 Version ${r.version} is released: ${r.url}` : `⚠ Not released: ${r.error}${r.link ? ' ' + r.link : ''}`; const last = chat.history.at(-1); if (last) { (last.notes ||= []).push(end); saveChats(); } if (current()?.id === chat.id) renderChat(); else alert(end); } catch (e) { alert(e.message); }
   b.hidden = true; $('autoStop').disabled = false;
 }
 let shipShown = null;
@@ -2920,7 +2957,7 @@ $('briefSave').onclick = () => {
   if (current()) { current().brief = v; saveChats(); } else pendingBrief = v;
   paintBrief(); $('briefDlg').close();
 };
-if (load('omniai-settings', {}).mode) $('mode').value = load('omniai-settings', {}).mode;
+if (settings.mode) $('mode').value = settings.mode;
 $('chatSearch').addEventListener('input', renderChats);
 $('save').addEventListener('change', () => setSave($('save').checked));
 $('mode').addEventListener('change', () => { settings.mode = $('mode').value; store('omniai-settings', settings); });
@@ -2981,7 +3018,7 @@ $('settingsBtn').onclick = () => {
   $('meshyCredits').value = settings.tools.meshyCredits || 30;
   $('meshyMode').value = settings.tools.meshyMode || 'free';
   $('assetsDir').value = settings.tools.assetsDir || ''; $('assetsMsg').textContent = '';
-  $('onLimit').value = settings.onLimit || 'wait';
+  $('voiceLang').value = settings.voiceLang || ''; $('onLimit').value = settings.onLimit || 'wait';
   $('gitOn').checked = settings.git !== false; $('gitPushOn').checked = !!settings.gitPush;
   $('combiner').innerHTML = '<option value="">The first AI that replies</option>' + connected().map((id) => `<option value="${id}">${label(id)}</option>`).join('');
   $('combiner').value = settings.combiner;
@@ -3056,7 +3093,7 @@ async function keepImproving(cycles) {
 // 🧬 Improve omniAI: omniAI's own code becomes a project, and a task goes through the safe steps:
 // 1 Plan (everyone discusses, e.g. a pasted test report) → 2 Implement (one AI, Antigravity by default) →
 // 3 Review (blind) + tests → ▶ Try this version → 🚀 Push / Open PR. Your running omniAI never changes until you update.
-const OMNI_BRIEF = "This task changes omniAI's own code. Read AGENTS.md and HANDOFF.md first and follow their rules (engineering standards, logs). Keep changes small and focused; run `npm test` before you finish; add the change to CHANGELOG.md and a WORKLOG.md entry; never commit secrets.";
+const OMNI_BRIEF = "This task changes omniAI's own code. Read AGENTS.md and HANDOFF.md first and follow their rules (engineering standards, logs). Keep changes small and focused; run `npm test` before you finish; give package.json the next version number if it still has the released one; add the change to CHANGELOG.md under that number and a WORKLOG.md entry; never commit secrets. This code is public: never write the user's name, computer name, email address or folders in it, also not in the logs; say \"the owner\".";
 // 🤖 Hands-off: plan → build → tests → blind reviews → at most 2 rounds of fixes. It pushes and releases only if you switched that on, and only when every check passed.
 async function improveHandsOff(t, chat, impl, goal, { many = false, release = false } = {}) {
   const others = connected().filter((id) => id !== impl && baseOf(id) !== 'ollama' && providers[id]?.mode === 'account').slice(0, 3);
@@ -3090,7 +3127,7 @@ async function improveHandsOff(t, chat, impl, goal, { many = false, release = fa
       say(`${others.map(label).join(', ')} are reviewing, each alone…`);
       ({ res, ready } = await parAll(t, chat, others, 'Please review this change. Say what must be fixed before shipping, or "ready to ship".', team));
       const answered = res.filter((x) => x.text).length;
-      let gaps = []; if (release) try { gaps = (await post('/api/task/release/check', { id: t.id })).problems; } catch {}
+      let gaps = []; if (release) try { gaps = (await post('/api/task/release/check', { id: t.id , names: [settings.userName || ''] })).problems; } catch {}
       if (round >= 2 || !answered || (ready === answered && !gaps.length)) break;
       await post('/api/task/set', { id: t.id, phase: 'implement' });
       await build('Fix what the reviews above say must be fixed, if they are right. If one is wrong, say why and leave it.' + (gaps.length ? ` omniAI itself also found: ${gaps.join(' ')}` : ''), `${label(impl)} is fixing what the reviews found (round ${round + 1} of 2)…`);
@@ -3099,7 +3136,7 @@ async function improveHandsOff(t, chat, impl, goal, { many = false, release = fa
     const st = await (await fetch('/api/task?id=' + encodeURIComponent(t.id))).json(), tests = st.task?.tests || st.tests, answered = res.filter((x) => x.text).length;
     const good = tests?.passed && answered && ready === answered;
     if (good && release) {
-      await post('/api/task/release/start', { id: t.id, auto: true }); $('autoStop').disabled = true;
+      await post('/api/task/release/start', { id: t.id, auto: true, names: [settings.userName || ''] }); $('autoStop').disabled = true;
       const r = await watchRelease(t.id, say);
       end = r.stage === 'done' ? `🚀 Version ${r.version} is released: ${r.url} omniAI offers the update to everyone; press Update now when you see it.` : `⚠ Built, tested and reviewed, but not released: ${r.error} ${r.pr ? r.pr + ' ' : ''}Press 🚀 Release in the task bar to try again or to decide yourself.`;
     } else end = `${good ? '✅ Ready for you to try' : '⚠ Built, but look at it before you use it'}: ${tests ? (tests.passed ? 'tests passed' : 'tests FAILED') : 'no tests ran'}, ${answered ? `${ready} of ${answered} reviewer${answered === 1 ? '' : 's'} say${ready === 1 ? 's' : ''} ready` : 'nobody reviewed it'}. Nothing was pushed. Press ▶ Try this version, then 🚀 Push / Open PR if you like it.`;
@@ -3240,7 +3277,7 @@ $('closeSettings').onclick = () => {
   settings.combiner = $('combiner').value;
   settings.workdir = $('workdir').value.trim();
   settings.access = $('workAccess').value;
-  settings.onLimit = $('onLimit').value;
+  settings.onLimit = $('onLimit').value; settings.voiceLang = $('voiceLang').value;
   settings.git = $('gitOn').checked; settings.gitPush = $('gitPushOn').checked;
   const keep = (box, id) => ($(box).disabled ? !!settings.tools[id] : $(box).checked); // a tool not set up keeps its choice for when it is
   settings.tools = { meshy: keep('useMeshy', 'meshy'), blender: keep('useBlender', 'blender'), unreal: keep('useUnreal', 'unreal'), meshyCredits: Math.min(Math.max(Number($('meshyCredits').value) || 30, 5), 500), meshyMode: $('meshyMode').value, assetsDir: $('assetsDir').value.trim() };
@@ -3314,6 +3351,9 @@ async function loadSetup() {
   const s = await (await fetch('/api/setup')).json();
   loadProviders().catch(() => {}); // a newly connected AI (e.g. Ollama after a model download) gets its seat without a reload
   $('cards').innerHTML = '';
+  const want = s.missing || [];
+  $('getAll').hidden = !want.some((p) => p.auto); $('getAllMsg').textContent = '';
+  $('getAllNames').textContent = want.map((p) => p.label + (p.auto ? '' : ' (get it from ' + p.page.replace(/^https:\/\//, '') + ')')).join(', ');
   $('nodeNote').style.display = 'none'; // Install sets up Node.js by itself when it is missing
   for (const id of BASE_ORDER) {
     const a = s.ais[id];
@@ -3494,6 +3534,16 @@ function renderAccounts(s) {
   $('cards').appendChild(box);
 }
 $('addAcct').onclick = async () => { $('setup').showModal(); await loadSetup(); const f = document.querySelector('.addacct'); f?.scrollIntoView({ block: 'center' }); ($('acctName') || f)?.focus?.(); };
+$('getAllBtn').onclick = async () => {
+  const b = $('getAllBtn'), msg = $('getAllMsg'); b.disabled = true;
+  try {
+    const r = await (await fetch('/api/setup/all', { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: '{}' })).json();
+    if (r.error) msg.textContent = r.error;
+    else if (r.opened) msg.textContent = `Installing ${r.names.join(', ')} in a new window. Say Yes each time Windows asks. When it says Done, click "Check again", then sign in to each AI.`;
+    else { msg.innerHTML = 'Could not open a terminal window. Open one yourself and run: <code></code>'; msg.querySelector('code').textContent = r.command; }
+  } catch { msg.textContent = 'omniAI did not answer. Is its window still open?'; }
+  b.disabled = false;
+};
 $('connect').onclick = () => { $('setup').showModal(); loadSetup(); };
 $('refresh').onclick = loadSetup;
 $('closeSetup').onclick = async () => { $('setup').close(); await loadProviders(); if (!current()?.history.length) renderChat(); };

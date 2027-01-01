@@ -49,7 +49,7 @@ test.before(async () => {
   await page.waitForSelector('.member .seg');
   // The default speaking order is tested on its own below; the older tests were written for this order.
   defaultOrder = await page.evaluate(() => [...document.querySelectorAll('.member')].map((m) => m.dataset.id));
-  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('omniai-settings') || '{}'); s.order = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse', 'ollama']; localStorage.setItem('omniai-settings', JSON.stringify(s)); });
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('omniai-settings') || '{}'); s.mode = 'roundrobin'; s.order = ['claude', 'chatgpt', 'gemini', 'antigravity', 'muse', 'ollama']; localStorage.setItem('omniai-settings', JSON.stringify(s)); });
   await page.reload();
   await page.waitForSelector('.member .seg');
 });
@@ -588,6 +588,35 @@ test('🖥 Do it for me: typing it opens the dialog with a LinkedIn warning; onl
   asks = [{ id: 'abc123', title: 'Click button “Send”', site: 'jobs.example.org', filled: [{ name: 'Name', value: '<b>Sam</b>' }], key: '' }]; await page.evaluate(() => { window.stopAsks = watchAsks(); }); await page.waitForSelector('#opAsk:not([hidden])'); assert.match(await page.innerText('#opAsk'), /Send[\s\S]*jobs\.example\.org[\s\S]*<b>Sam<\/b>/);
   asks = []; await page.getByText('✓ Allow this step').click(); await page.waitForSelector('#opAsk', { state: 'hidden' }); assert.deepStrictEqual(answers.at(-1), ['answer', { id: 'abc123', allow: true, always: false }]); await page.evaluate(() => window.stopAsks());
   await page.click('#opOff'); await say('hello'); assert.ok(calls.length > 1 && calls.every((c) => c.operate === false)); await page.unroute('**/api/operator'); await page.unroute('**/api/operator/*');
+});
+
+test('🎤 talking fills the message box and sends nothing by itself; without a speech service it says what to press; 🔊 reads an answer', { skip }, async () => {
+  await page.click('#newChat'); await page.evaluate(() => { window.alerts = []; window.alert = (m) => alerts.push(m); }); calls.length = 0;
+  await page.evaluate(() => { class Fake { start() { window.mic = this; } stop() { this.onend(); } } settings.fake = Fake; window.said = (...t) => mic.onresult({ results: t.map((x) => [{ transcript: x }]) }); });
+  if (await page.evaluate(() => !!Hear)) { await page.evaluate(() => { Hear.prototype.start = function () { window.mic = this; }; Hear.prototype.stop = function () { this.onend(); }; }); await page.fill('#input', 'Please'); await page.click('#micBtn'); assert.strictEqual(await page.getAttribute('#micBtn', 'aria-pressed'), 'true'); await page.evaluate(() => said('tell me', 'a joke')); assert.strictEqual(await page.inputValue('#input'), 'Please tell me a joke'); await page.click('#micBtn'); assert.strictEqual(await page.getAttribute('#micBtn', 'aria-pressed'), 'false'); assert.strictEqual(calls.length, 0);
+    await page.click('#micBtn'); await page.evaluate(() => { mic.onerror({ error: 'network' }); mic.onend(); }); assert.match((await page.evaluate(() => alerts)).join(), /Windows key \+ H|microphone key/); }
+  await say('hello'); await page.evaluate(() => { window.spokenText = ''; speechSynthesis.speak = (u) => { window.spokenText = u.text; }; }); await page.locator('.msg .tools button', { hasText: 'Read' }).first().click(); assert.match(await page.evaluate(() => spokenText), /says/); assert.match(await page.locator('.msg .tools').first().innerText(), /Stop reading/); await page.evaluate(() => { delete settings.fake; }); await page.reload(); await page.waitForSelector('.member .seg');
+});
+
+test('a long chat opens with its last questions; older ones come with a click, in order, and the numbering stays right', { skip }, async () => {
+  await page.evaluate(() => { window.keepChats = chats; window.keepId = currentId; chats = [{ id: 'cLong', title: 'Long', created: 1, rounds: 0, history: Array.from({ length: 95 }, (_, i) => ({ kind: 'user', user: 'Q' + i, order: ['claude'], replies: { claude: 'A' + i } })) }]; currentId = 'cLong'; renderChat(); });
+  const shown = () => page.evaluate(() => [...document.querySelectorAll('#log .round')].filter((r) => !r.hidden).map((r) => r.querySelector('.msg.user')?.innerText.match(/Q\d+/)?.[0])); let s = await shown(); assert.strictEqual(s.length, 30); assert.strictEqual(s[0], 'Q65'); assert.strictEqual(await page.locator('#log .round').count(), 95);
+  await page.click('.earlier'); assert.strictEqual((await shown())[0], 'Q25'); await page.click('.earlier'); s = await shown(); assert.strictEqual(s.length, 95); assert.deepStrictEqual(s.slice(0, 3), ['Q0', 'Q1', 'Q2']); assert.strictEqual(await page.locator('.earlier').count(), 0);
+  await page.evaluate(() => { chats = keepChats; currentId = keepId; saveChats(); renderChats(); renderChat(); });
+});
+
+test('someone new starts with independent answers; whoever used omniAI before keeps their way', { skip }, async () => {
+  for (const [stored, want] of [[null, 'parallel'], ['{}', 'roundrobin'], ['{"mode":"parallel"}', 'parallel']]) { const c = await browser.newContext(), p = await c.newPage(); if (stored) await p.addInitScript((s) => { localStorage['omniai-settings'] = s; }, stored); await p.goto(`http://localhost:${PORT}/`); await p.waitForSelector('.member .seg'); assert.strictEqual(await p.inputValue('#mode'), want, String(stored)); await c.close(); }
+});
+
+test('Connect AIs: names what is missing and installs it with one click', { skip }, async () => {
+  const c = await browser.newContext(), p = await c.newPage(); await p.goto(`http://localhost:${PORT}/`); await p.waitForSelector('.member .seg');
+  await p.route('**/api/setup/all', (r) => r.fulfill({ json: { opened: true, names: ['Muse'] } }));
+  await p.route('**/api/setup', async (r) => { const j = await (await r.fetch()).json(); j.missing = [{ label: 'Muse', auto: true, page: 'https://dev.meta.ai' }, { label: 'Git', auto: false, page: 'https://git-scm.com/downloads' }]; await r.fulfill({ json: j }); });
+  await p.click('#connect'); await p.waitForSelector('#getAll:not([hidden])');
+  assert.strictEqual(await p.textContent('#getAllNames'), 'Muse, Git (get it from git-scm.com/downloads)');
+  await p.click('#getAllBtn'); await p.waitForFunction(() => /Installing Muse in a new window/.test(document.getElementById('getAllMsg').textContent));
+  await c.close();
 });
 
 test('⚡ Save tokens: sets and restores your own choices, is sent with each message; chats can be renamed and searched', { skip }, async () => {
