@@ -50,7 +50,8 @@ If you test omniAI, go through each line and mark it ✓ works / ✗ broken / �
 - 4.3n 🎤 Talk and 🔊 Read (v0.8.40). Evidence-based discussion and summary with how sure the team is.
 - 4.3o 🌐 English, Spanish, Simplified Chinese (v0.8.41): public/i18n.js translates at display time, dictionaries in public/lang/. AIs are told the language. AI and user text is never touched.
 - 4.3p 🍴 Change an open-source project from the chat (v0.8.42): `openIntent` in lib.js, worker/opensource.js (GitHub search, licence), a Projects task for the AI you pick, your own GitHub copy (fork) on your click before Push.
-- 4.3m 📚 Courses on request (v0.8.39): no button; worker/teach.js recognises the wish, one AI teaches, the others check.
+- 4.3m 📚 Courses on request (v0.8.39): no button; worker/teach.js recognises the wish, one AI teaches, the others check. A question about a job ends with the offer of a course, "yes" starts it (v0.8.43).
+- 4.3q 📱 Android apps (v0.8.43): `androidIntent` in lib.js, "It should run: on an Android phone" in the team window, worker/android.js (tools, starter project, build, phone), 📱 APK button.
 - 4.3l 🚀 omniAI releases its own updates (v0.8.39): owner only, opt-in, worker/release.js; 📝 homework after each improvement.
 - 4.3k 🖥 Do it for me (v0.8.39): one AI in a visible browser with its own profile; you allow every step that sends. Websites only; desktop programs: not yet.
 - 4.3j ⚡ Save tokens (v0.8.38): older turns condensed without an AI call, short answers, all at once, at most 1 discussion round, low thinking where listed, shared tools only when the message may need them; estimate shown. Chat search and rename.

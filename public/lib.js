@@ -99,6 +99,15 @@
     if (!t || t.length > 3000 || /(^|\s)@[a-z]/i.test(t) || /^(?:how|what|why|when|who|which|is|are|does|do i|can i|should|explain|c[oó]mo|qu[eé]|por qu[eé]|cu[aá]l|怎么|如何|什么|为什么|谁|哪)/i.test(t) || /吗[？?]?$/.test(t)) return null;
     const polite = /^(?:(?:hey|hi|ok|okay|now|please|omni ?ai|hola|oye|ahora|por favor|请|麻烦|你|帮我|给我|现在|我想要?|我要)[,，! ]*|(?:can|could|would|will) you (?:please )?|i (?:want|need)(?: you)? to |¿? ?(?:me )?(?:puedes|podr[ií]as) |quiero (?:que )?)*/i;
     const s = t.replace(polite, ''), link = s.match(LINK);
+    // "continue development of anyps5": a project of yours or an open-source one, worked on in steps.
+    const on = s.match(/^(?:let(?:'|’)?s )?(?:continue|keep|resume|carry on|go on|push (?:on|through))(?: with)?(?: the)? (?:development|developing|work|working|building|coding|programming)(?: (?:of|on|for|with))? (.+)$/i)
+      || s.match(/^(?:contin[uú]a(?:r)?|sigue|seguir|retoma(?:r)?)(?: con)?(?: el)? (?:desarrollo|desarrollando|trabajo|trabajando|programando)(?: (?:de|del|en|con))? (.+)$/i) || s.match(/^(?:继续|接着)(?:开发|做|编写|完善|研发)\s*(.+)$/);
+    if (on && !/^(?:my|our|mi|nuestr[oa]|我的|我们的)\b|^我/i.test(on[1])) { // your own projects are opened from 📁 Projects or their chat
+      const parts = on[1].match(new RegExp(`^(.*?)(?:\\s*[,，.;:：]\\s*(?:(?:and|then|y|luego)\\s+)?|\\s+(?:and|then|y)\\s+|然后|并)((?:${CHANGE}\\b|${CHANGE_ZH}|把|focus|start|first|until|hasta|empieza|先).*)$`, 'i')), l = on[1].match(LINK);
+      const name = l ? `${l[1]}/${l[2]}` : (parts ? parts[1] : on[1]).replace(/^(?:the|my|our|el|la|mi|nuestro|我的)\s*/i, '').replace(/\s+(?:project|repo|proyecto)$|项目$/i, '').replace(/["“”.。!！]/g, '').trim();
+      if (!name || name.split(' ').length > 5 || /^(?:it|this|that|these|them|app|game|code|project|website|esto|eso|ello|app|juego|proyecto|它|这个|项目)(?:\s+(?:app|game|project|code))?$/i.test(name)) return null;
+      return { kind: 'open', what: name, change: parts ? parts[2].trim() : '', go: true };
+    }
     const grab = s.match(/^(?:go )?(?:and )?(?:grab|get|take|download|clone|fork|import|fetch|use|find|open|pull|start (?:from|with)|agarra|toma|descarga(?:r)?|baja(?:r)?|clona(?:r)?|consigue|trae(?:r)?|usa(?:r)?|busca(?:r)?|abre|obt[eé]n)(?: me)?\b\s*(.*)$/i) || s.match(/^(?:[从在] ?github ?(?:上|里)?(?:面)?)?(?:拿|获取|下载|克隆|抓取|导入|使用|用|找到?|打开|取)(?:一下|一个|个)?\s*(.*)$/i);
     const about = /\bopen[- ]?source\b|\b(?:from|on|in|off) github\b|\bgithub (?:repo(?:sitory)?|project)\b|c[oó]digo abierto|\b(?:de|en) github\b|开源|[从在] ?github/i.test(s);
     const change = new RegExp(`^${CHANGE}\\b|^${CHANGE_ZH}|^把`, 'i');
@@ -116,6 +125,27 @@
       .replace(/^\s*(?:(?:projects?|repo(?:sitory)?|code|proyectos?|repositorio)\b|项目|代码)\s*(?:called|named|llamado|叫)?\s*/i, '').replace(/\s+(?:projects?|repo(?:sitory)?|proyecto)\s*$|(?:的)?(?:项目|代码)\s*$/i, '').replace(/^(?:\s*(?:de|called|named|llamado|for|that|叫))\s+/i, '').replace(/\s+(?:de|from)\s*$/i, '').replace(/["“”'.。]/g, '').replace(/\s+/g, ' ').trim();
     return what ? { kind: 'open', what, change: cut ? cut[2].trim() : '' } : null;
   }
+  // 📱 "make an android app that counts my glasses of water": a team project that ends in an APK.
+  const ANDROID = /\bandroid\b|\bapks?\b|安卓/i;
+  function androidIntent(text) {
+    const t = String(text).replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 4000 || /(^|\s)@[a-z]/i.test(t) || !ANDROID.test(t) && !/\b(?:app|game) for my (?:phone|mobile)\b|\b(?:aplicaci[oó]n|app|juego) para (?:mi )?(?:celular|m[oó]vil|tel[eé]fono)\b|手机(?:应用|app|软件|游戏|程序)/i.test(t)) return false;
+    return /^(?:(?:hey|hi|ok|okay|now|please|omni ?ai)[,!]? )*(?:(?:can|could|would|will) you (?:please )?|(?:i|we)(?: want| need|(?: would|'d|’d) like)(?: you)? to |let(?:'|’)?s )?(?:please )?(?:make|create|build|develop|code|program|design|generate|write|(?:i|we) (?:want|need))(?: me| us)?(?! (?:an? |the )?(?:review|article|list|essay|guide|post|plan|picture|logo|image|video|story)\b)(?: (?:an?|the|my|our|some|one|new|simple|small|little|fun|cool|free|full|good|nice|offline|native|mobile|android|[a-z]+ing|[a-z-]{2,20})){0,6} (?:app|apk|game|application)s?\b/i.test(t)
+      || /^(?:(?:hola|oye|ok|ahora|por favor)[,!]? )*(?:¿? ?(?:me )?(?:puedes|podr[ií]as|quiero que|necesito que) (?:me )?)?(?:haz(?:me)?|hacer(?:me)?|hagas|crea(?:me|r|rme)?|cr[eé]ame|crees|desarrolla(?:r)?|programa(?:r)?|dise[ñn]a(?:r)?|quiero|necesito)(?: [a-záéíóúñ]+){0,4} (?:app|apk|aplicaci[oó]n|juego)\b/i.test(t)
+      || /^(?:请|麻烦|你|能不能|可以|帮我|给我|我想要?|我要|我需要|现在|[，, ])*(?:做|制作|开发|创建|写|生成|设计|编写)[^。？?]{0,40}(?:应用|app|apk|软件|游戏|程序)/i.test(t) && !/吗[?？]?$/.test(t);
+  }
+  // "build me an NES emulator", "make a snake game": a whole program, so the team window opens (Cancel or "Just answer" stay possible).
+  function buildIntent(text) {
+    const t = String(text).replace(/\s+/g, ' ').trim();
+    if (!t || t.length > 4000 || /(^|\s)@[a-z]/i.test(t) || /吗[?？]?$/.test(t)) return false;
+    const more = '(?:app|application|game|emulator|website|web ?site|web ?app|program|software|simulator|compiler|interpreter|decompiler|disassembler|debugger|operating system|game engine|programming language|browser extension|discord bot)';
+    return new RegExp(`^(?:(?:hey|hi|ok|okay|now|please|omni ?ai)[,!]? )*(?:(?:can|could|would|will) you (?:please )?|(?:i|we)(?: want| need|(?: would|'d|’d) like)(?: you)? to |let(?:'|’)?s )?(?:please )?(?:make|create|build|develop|code|program|write)(?: me| us)? (?:an?|our|my own|one|some)(?: (?!(?:review|article|list|essay|guide|post|plan|picture|logo|image|video|story|name|idea|for|about|of|to)\\b)[\\w.'+#-]{1,20}){0,5} ${more}\\b(?! (?:idea|name|review|plan|concept|description|design doc|pitch))`, 'i').test(t)
+      || /^(?:(?:hola|oye|ok|ahora|por favor)[,!]? )*(?:¿? ?(?:me )?(?:puedes|podr[ií]as|quiero que|necesito que) (?:me )?)?(?:haz(?:me)?|hacer(?:me)?|hagas|crea(?:me|r|rme)?|cr[eé]ame|crees|desarrolla(?:r)?|programa(?:r)?|construye(?:me)?) (?:una?|mi|nuestr[oa])(?: (?!idea|nombre|plan|lista|historia|imagen|logo|video)[a-záéíóúñ]+){0,2} ?(?:app|aplicaci[oó]n|juego|emulador|sitio web|p[aá]gina web|programa|simulador|compilador|int[eé]rprete|sistema operativo|motor de juegos)\b/i.test(t)
+      || /^(?:请|麻烦|你|能不能|可以|帮我|给我|我想要?|我要|我需要|现在|[，, ])*(?:做|制作|开发|创建|编写|写|搭建)(?:一?[个款套])[^。？?]{0,30}(?:应用|软件|游戏|程序|网站|模拟器|编译器|解释器|反编译器|操作系统|游戏引擎)(?!的?(?:点子|名字|计划|评测|介绍|方案))/.test(t);
+  }
+  // "reverse engineer this file": taking something apart needs tools, so it runs with Agents › Also run code.
+  const reverseIntent = (t) => !/^(?:what|how|why|is|are|can i|qu[eé]|c[oó]mo|什么|怎么|如何)\b/i.test(String(t).trim()) && /\b(?:reverse[- ]?engineer(?:ing)?|decompil\w*|disassembl\w*|(?:hacer |haz |haga )?ingenier[ií]a inversa|descompil\w*|desensambl\w*)\b|逆向|反编译|反汇编/i.test(t);
+  const androidName = (t) => slugify(String(t).replace(/^.*?\b(?:app|apk|application|game|aplicaci[oó]n|juego)\b(?: (?:for|para|de) (?:android|my phone|mi celular))?(?: (?:that|which|to|for|called|named|where|with|que|para|llamad[oa]|donde|con|de))?\s*/i, '').split(/[.,;:\n]/)[0]).split('-').slice(0, 4).join('-').replace(/^project$/, 'my-android-app');
   const heightOf = (t) => { const m = t.match(/(\d+(?:[.,]\d+)?) ?(mm|mil[ií]metros?|毫米|cm|cent[ií]metros?|厘米|公分|pulgadas?|英寸)/i); return m ? Math.round(parseFloat(m[1].replace(',', '.')) * (/^(?:mm|mil|毫)/i.test(m[2]) ? 1 : /^(?:cm|cent|厘|公)/i.test(m[2]) ? 10 : 25.4)) : 0; };
   const made = (t, kind, prompt, w) => {
     const p = prompt.replace(/\s+/g, ' ').replace(/^[\s,.:;，。：；-]+|[\s,，;；]+$/g, '').trim(), tall = /\b(?:tiktok|reels?|shorts|vertical|retrato|9:16)\b|竖|抖音|小红书/i.test(t);
@@ -353,7 +383,7 @@ function chatTitle(text) {
     if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon['’]?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
     return clean || /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapproved?\b|\bship it\b/.test(s);
   }
-  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, doIntent, openIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, spoken, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
+  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, doIntent, openIntent, androidIntent, androidName, buildIntent, reverseIntent, readGrades, parseMentions, renderMarkdown, chatTitle, findChats, spoken, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

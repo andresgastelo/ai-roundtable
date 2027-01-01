@@ -393,7 +393,7 @@
   <div id="taskBar" aria-label="Task"></div>
   <div id="teamBanner" class="banner" role="status"><span>🚀</span><div class="steps-line" id="teamSteps"></div></div>
   <div id="limitBanner" class="banner" role="status"><span id="limitText"></span><button id="limitBilling" type="button">💳 Get more usage</button></div>
-  <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="playBtn" type="button" title="Play the game or try the app the AIs are building, right here">▶ Play</button><button id="gitBtn" type="button">🌿 History</button><button id="tryBtn" type="button" style="display:none">▶ Try changed omniAI</button><button id="loopBtn" type="button">🔁 Keep improving</button><button id="workOff" type="button">Turn off</button></div>
+  <div id="workBanner" class="banner" role="status"><span>🛠</span><span id="workText"></span><button id="playBtn" type="button" title="Play the game or try the app the AIs are building, right here">▶ Play</button><button id="apkBtn" type="button" style="display:none" title="Build this Android app again after changes">📱 APK</button><button id="gitBtn" type="button">🌿 History</button><button id="tryBtn" type="button" style="display:none">▶ Try changed omniAI</button><button id="loopBtn" type="button">🔁 Keep improving</button><button id="workOff" type="button">Turn off</button></div>
   <div id="opBanner" class="banner" role="status"><span>🖥</span><span id="opText"></span><button type="button" class="small" id="opShow">Open the window</button><button type="button" class="small" id="opOff">Turn off</button></div>
   <div id="autoBar" role="status" hidden><span></span> <button type="button" class="small" id="autoOpen">Open</button> <button type="button" class="small" id="autoStop">■ Stop</button></div>
   <div id="log" role="log" aria-live="polite" aria-label="Chat messages"></div>
@@ -489,11 +489,13 @@
     </select>
   </div>
   <div class="field" id="teamEngineField">
-    <label for="teamEngine">For a game, use</label>
+    <label for="teamEngine">It should run</label>
     <select id="teamEngine">
-      <option value="browser">A browser game (plays right away by opening it; 3D models from Meshy work too)</option>
-      <option value="unreal">Unreal Engine (bigger and slower to set up; you open it in Unreal and press Play)</option>
+      <option value="browser">In the browser (ready right away; 3D models from Meshy work too)</option>
+      <option value="android">📱 On an Android phone (you get an APK file to install)</option>
+      <option value="unreal">In Unreal Engine (a game; bigger and slower to set up)</option>
     </select>
+    <div class="help" id="teamAndroid" hidden><span id="taSay"></span> <span id="taTerms">Starting means you accept <a target="_blank" rel="noopener" href="https://developer.android.com/studio/terms">Google’s licence for its Android tools</a>.</span></div>
   </div>
   <div class="help" id="teamTools"></div>
   <div class="row2">
@@ -791,7 +793,7 @@ const DEFAULT_SPEAKING = ['chatgpt', 'gemini', 'antigravity', 'claude', 'muse', 
 let ORDER = BASE_ORDER.slice(); // main AIs, each followed by its extra accounts (e.g. claude:brother)
 const SHORT = { claude: 'Cl', chatgpt: 'GPT', gemini: 'Ge', antigravity: 'AG', muse: 'Mu', ollama: 'Ol' };
 const DISCUSS = "(No new message from the user this turn. Continue the group discussion: reply directly to the other AIs’ latest points. Look for mistakes first, in theirs and in your own, and address them by name. Change your mind only for a reason that can be checked (a fact, a calculation, a test, a source), never because others agree or sound sure; if you still think you are right, say why, even alone. Keep it short. If you have nothing new to add, reply with just the word PASS.)";
-const CONSOLIDATE = "(Final step of the discussion, requested by the user: you speak last, so sum up. Write the single best answer to the user's latest question using everything said above: keep what is right, fix what is wrong. Judge by the reasons, not by how many said it or how sure they sounded, and give your own earlier answer no extra weight. End with one short line: how sure the team is (high, medium or low) and why, any remaining disagreement, and what the user should check themselves if it matters.)";
+const CONSOLIDATE = "(Final step of the discussion, requested by the user: you speak last, so sum up. Write the single best answer to the user's latest question using everything said above: keep what is right, fix what is wrong. Judge by the reasons, not by how many said it or how sure they sounded, and give your own earlier answer no extra weight. End with one short line: how sure the team is (high, medium or low) and why, any remaining disagreement, and what the user should check themselves if it matters. If someone offered to build a course (📚), keep that offer, in one sentence, as the very last line.)";
 const BRIEF_STEP = "(Implementation brief, requested by the user: turn the discussion above into ONE brief the team can build from. Use exactly these headings: **Goal** (one or two sentences). **Agreed** (decisions everyone supports, with who proposed them). **Still open** (each disagreement: who thinks what, and your recommendation). **Tasks** (a numbered list of small tasks, each with a suggested implementer if the discussion named one). **Done when** (checks or tests that prove it works). **Risks**. Use only what was said; if something important was never discussed, list it under Still open instead of inventing it.)";
 const COMBINE = "(Combine step, requested by the user: write the single best final answer to the user's latest question, using everything the assistants said above. Keep what is correct, fix what is wrong. Judge by the reasons, not by how many said it or how sure they sounded, and give your own earlier answer no extra weight. Finish with a short note: how sure the answer is (high, medium or low) and why, where the assistants disagreed and which view you think is right, and what to check if it matters.)";
 const ROLES = [
@@ -1787,7 +1789,7 @@ $('teamBtn').onclick = () => {
   $('teamWho').textContent = `Team: ${team.map(label).join(', ')}` + (reviewers().length ? ` · 🔍 Reviewing: ${reviewers().map(label).join(', ')}` : '') +
     (present().filter((id) => !team.includes(id)).length ? ` · Also following along: ${present().filter((id) => !team.includes(id)).map(label).join(', ')}` : '');
   const tools = usableTools();
-  $('teamEngineField').style.display = tools.includes('unreal') ? '' : 'none';
+  $('teamEngine').querySelector('[value=unreal]').hidden = !tools.includes('unreal'); $('teamEngine').value = omni.androidIntent($('teamGoal').value) ? 'android' : 'browser'; $('teamEngine').dataset.mine = ''; paintEngine();
   $('teamTools').textContent = tools.length ? `🎨 The team can use: ${tools.map((t) => toolsAvail[t].label).join(', ')} (when "run commands" is chosen above).` : '';
   $('teamDlg').showModal();
   $('teamGoal').focus();
@@ -1796,13 +1798,59 @@ $('teamBtn').onclick = () => {
 const usableTools = () => ['meshy', 'blender', 'unreal'].filter((t) => settings.tools[t] && toolsAvail[t]?.installed && toolsAvail[t]?.signedIn !== false);
 $('teamName').addEventListener('input', () => { $('teamName').dataset.mine = $('teamName').value.trim() ? '1' : ''; }); // a name you typed stays
 $('teamGoal').addEventListener('input', () => { if (!$('teamName').dataset.mine) $('teamName').value = omni.slugify($('teamGoal').value || 'my project'); });
+// 📱 An Android app needs Java and Google's tools once. omniAI says so before you start, and builds the APK itself at the end.
+async function paintEngine() {
+  const on = $('teamEngine').value === 'android'; $('teamAndroid').hidden = !on; $('teamExisting').disabled = on || !settings.workdir; if (on) { $('teamNew').checked = true; if (!$('teamName').dataset.mine) $('teamName').value = omni.androidName($('teamGoal').value); }
+  if (!on) return; $('taSay').textContent = ''; $('taTerms').hidden = true;
+  try { const s = await (await fetch('/api/android')).json(); $('taTerms').hidden = s.ready; $('taSay').textContent = s.ready ? '✓ The Android tools are ready.' : 'The first time, omniAI downloads free tools for it: Java, Gradle and Google’s Android tools. About 500 MB now and 500 MB for the first app (2 GB on the disk). They stay in omniAI’s own folder.'; } catch {}
+}
+$('teamEngine').onchange = () => { $('teamEngine').dataset.mine = '1'; paintEngine(); };
+$('teamGoal').addEventListener('input', () => { const v = omni.androidIntent($('teamGoal').value) ? 'android' : 'browser'; if (!$('teamEngine').dataset.mine && $('teamEngine').value !== v) { $('teamEngine').value = v; paintEngine(); } else if (v === 'android' && !$('teamName').dataset.mine) $('teamName').value = omni.androidName($('teamGoal').value); });
+async function androidReady(say) {
+  let s = await post('/api/android/install', {}).catch((e) => ({ error: e.message }));
+  while (s.busy) { say(s.say || 'Starting…'); await new Promise((ok) => setTimeout(ok, 700)); if (stopRequested) throw new Error('Stopped by you. The download goes on in the background.'); try { s = await (await fetch('/api/android')).json(); } catch {} }
+  if (!s.ready) throw new Error(s.error || 'The Android tools could not be installed.');
+}
+// Builds the APK. Errors go back to an AI, at most 3 times; then you get the file, or the reason.
+async function makeApk(workdir, fixer, last, opts = {}) {
+  for (let n = 0; !stopRequested; n++) {
+    teamProgress('APK', n ? `${n + 1}/4` : ''); divider(last(), '📱 Building the Android app (the first time takes some minutes)…'); $('log').scrollTop = $('log').scrollHeight;
+    const turnId = newTurnId(); activeTurns.add(turnId); let r;
+    try { r = await post('/api/android/build', { workdir, turnId }); } catch (e) { r = { failed: e.message }; } finally { activeTurns.delete(turnId); }
+    if (stopRequested) break;
+    if (r.ok) { const t = `✓ The Android app is ready: ${r.apk} (${r.mb} MB)`; divider(last(), t); const h = current()?.history.at(-1); if (h) { (h.notes ||= []).push(t); saveChats(); } teamProgress(''); return r; }
+    if (r.failed || r.offline || n >= 3 || !fixer) { divider(last(), r.failed ? `⚠ ${r.failed}` : r.offline ? '⚠ Building needs the internet the first time: some parts could not be downloaded. Check your connection, then press 📱 APK to try again.' : '⚠ The app still can’t be built. Press 📱 APK to let your AIs try again, or ask another AI to look at it.'); break; }
+    divider(last(), `✗ It can’t be built yet. ${label(fixer)} gets the error and fixes it.`);
+    await playRound(`TEAM PROJECT · FIX. omniAI built the Android app and it FAILED. Fix the cause in the project folder, then reply with what you fixed. The error:\n\`\`\`\n${r.problem}\n\`\`\``, [fixer], 'team-fix', { workdir, ...opts, team: { label: `🔧 Fixing the Android build · ${label(fixer)}` } });
+    try { await post('/api/project/checkpoint', { workdir, message: 'omniAI: fix the Android build' }); } catch {}
+  }
+  teamProgress(''); return null;
+}
+async function toPhone(workdir, btn) {
+  btn.disabled = true; const was = btn.textContent; btn.textContent = '📲 Looking for your phone…';
+  try { await post('/api/android/phone', { workdir }); alert('✓ It is on your phone now. Look for it among your apps.'); } catch (e) { alert(e.message); }
+  btn.disabled = false; btn.textContent = was;
+}
+function apkCard(workdir, apk) {
+  const c = document.createElement('div'); c.className = 'projcard';
+  c.innerHTML = '<b>📱 Your Android app</b><span class="muted small"></span><button type="button" class="primary">📲 Put it on my phone</button><button type="button">📂 Show the file</button><div class="small muted">Or send the APK file to your phone and open it there. Android asks once if it may install apps from this source. It is for you and your friends: the Play Store needs a developer account and another signature.</div>';
+  c.querySelector('span').textContent = apk; const [phone, folder] = c.querySelectorAll('button'); phone.onclick = () => toPhone(workdir, phone); folder.onclick = () => post('/api/project/open', { workdir, what: 'folder' }); return c;
+}
+let apkFor = '';
+async function paintApk() { const d = settings.workdir, on = $('work').checked && !!d && !taskOf(); if (!on) { $('apkBtn').style.display = 'none'; return; } if (apkFor === d) return void ($('apkBtn').style.display = ''); try { const s = await (await fetch('/api/android?dir=' + encodeURIComponent(d))).json(); if (settings.workdir !== d) return; apkFor = s.app ? d : ''; $('apkBtn').style.display = s.app ? '' : 'none'; } catch {} }
+$('apkBtn').onclick = () => { if (busy || !current()?.history.length) return; const dir = settings.workdir; runTurn(async () => { const last = () => $('log').lastElementChild; try { await androidReady((x) => teamProgress('APK', x)); } catch (e) { teamProgress(''); return alert(e.message); } const r = await makeApk(dir, teamBuilders()[0], last, { access: settings.access }); if (r) { last().appendChild(apkCard(dir, r.apk)); $('log').scrollTop = $('log').scrollHeight; } }); };
 $('teamCancel').onclick = () => $('teamDlg').close();
 $('teamStart').onclick = async () => {
   const goal = $('teamGoal').value.trim();
   if (!goal) return $('teamGoal').focus();
   const opts = { goal, lead: $('teamLead').value, access: $('teamAccess').value, reviews: Number($('teamReviews').value),
-    engine: $('teamEngineField').style.display === 'none' ? 'browser' : $('teamEngine').value,
+    engine: $('teamEngine').value,
     existing: $('teamExisting').checked ? settings.workdir : '', name: $('teamName').value.trim() || omni.slugify(goal) };
+  if (opts.engine === 'android') {
+    opts.existing = ''; $('teamStart').disabled = true; stopRequested = false;
+    try { await androidReady((x) => { $('taSay').textContent = '⏳ ' + x; }); } catch (e) { $('taSay').textContent = '⚠ ' + e.message; return; } finally { $('teamStart').disabled = false; }
+    if (!$('teamDlg').open || busy) return; // you closed the window meanwhile: nothing starts behind your back
+  }
   $('teamDlg').close();
   $('input').value = ''; autosize();
   runTurn(() => runTeam(opts));
@@ -1812,7 +1860,7 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   const team = teamBuilders();
   if (!team.includes(lead)) lead = team[0];
   let workdir = existing;
-  if (!workdir) workdir = (await post('/api/project/create', { name, goal })).workdir;
+  if (!workdir) workdir = (await post('/api/project/create', { name, goal, kind: engine === 'android' ? 'android' : '' })).workdir;
   // Later chat messages in this chat keep working on the same project.
   settings.workdir = workdir; settings.access = access; store('omniai-settings', settings);
   $('work').checked = true; paintWork();
@@ -1829,7 +1877,7 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   const planRound = await playRound(
     `TEAM PROJECT · PLANNING. You are the team lead. The user's goal: "${goal}". Project folder: ${workdir}. ` +
     `Your team (each can work in the project folder): ${teamList}. Everyone else in the chat is following along. ` +
-    `Make a short plan: the approach (${engine === 'unreal' ? 'this is an Unreal Engine 5 project: keep it in the folder Unreal/ as described in the CREATIVE TOOLS notes, with assets made first and imported, and a level the user can open and play' : 'keep the technology simple: for a game or app, prefer something that runs by opening index.html in a browser (for 3D, three.js loading GLB models from assets/), unless the user asked otherwise. Keep libraries inside the project (for example copy three.module.js into vendor/) instead of loading them from the internet, so it works offline and in omniAI\'s ▶ Play'}), ` +
+    `Make a short plan: the approach (${engine === 'android' ? 'this is an Android app. omniAI already put a working Android project here and builds the APK itself after your work: follow the notes THIS IS AN ANDROID APP in your instructions. Include a task for the app name and icon, and one for trying it at 360 x 740 pixels' : engine === 'unreal' ? 'this is an Unreal Engine 5 project: keep it in the folder Unreal/ as described in the CREATIVE TOOLS notes, with assets made first and imported, and a level the user can open and play' : 'keep the technology simple: for a game or app, prefer something that runs by opening index.html in a browser (for 3D, three.js loading GLB models from assets/), unless the user asked otherwise. Keep libraries inside the project (for example copy three.module.js into vendor/) instead of loading them from the internet, so it works offline and in omniAI\'s ▶ Play'}), ` +
     (access === 'run' && usableTools().length ? `Creative tools the team can run (details in your instructions): ${usableTools().map((t) => toolsAvail[t].label).join(', ')}. Plan where they help, for example a task to make the 3D models with Meshy early on (after checking the user's existing Meshy models), so later tasks can use them. ` : '') +
     (settings.tools.assetsDir ? `The user has their own assets folder (listed in your instructions): build with those first. ` : '') +
     `then split the work into 2 to 6 concrete tasks, in build order, each assigned to one teammate by id, so later tasks build on earlier ones. Spread the work across the team. ` +
@@ -1893,10 +1941,14 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   }
   if (stopRequested) return teamProgress('');
 
+  // 📱 The APK, before the summary, so the summary tells the truth about it.
+  const apk = engine === 'android' ? await makeApk(workdir, lead, lastRound, base) : null;
+  if (stopRequested) return teamProgress('');
+
   // 5. Wrap-up
   teamProgress('Done', label(lead));
   await playRound(
-    `TEAM PROJECT · WRAP-UP. Write the final summary for the user: what the team built, exactly how to open or run it, what each teammate really contributed (from the changed files, not from the plan), and ideas for next steps. Update TEAM.md with the final status.`,
+    `TEAM PROJECT · WRAP-UP. Write the final summary for the user: what the team built, exactly how to open or run it, what each teammate really contributed (from the changed files, not from the plan), and ideas for next steps. Update TEAM.md with the final status.${engine === 'android' ? (apk ? ` omniAI built the APK (${apk.apk}) and shows buttons to put it on a phone.` : ' The APK could NOT be built yet: say that first.') : ''}`,
     [lead], 'team-wrap', { ...base, team: { label: `🏁 Wrap-up · ${label(lead)}` } });
   await save(lastRound(), 'omniAI: wrap-up');
   teamProgress('');
@@ -1908,7 +1960,7 @@ async function runTeam({ goal, lead, access, reviews, existing, name, engine = '
   play.onclick = () => openPlay(workdir);
   out.onclick = async () => { const w = window.open('about:blank', '_blank'); try { const r = await post('/api/play', { workdir }); if (w) w.location.href = r.url; else openTab(r.url); } catch (e) { w?.close(); alert(e.message); } };
   folder.onclick = () => post('/api/project/open', { workdir, what: 'folder' });
-  lastRound().appendChild(card);
+  lastRound().appendChild(card); if (apk) lastRound().appendChild(apkCard(workdir, apk.apk));
   $('log').scrollTop = $('log').scrollHeight;
 }
 
@@ -1922,7 +1974,7 @@ function paintWork() {
   for (const b of $('workBanner').querySelectorAll('button')) b.hidden = inTask;
   // A project task never uses the Work mode folder: say where its files are changed.
   if (inTask) { const t = taskState?.task; $('workText').textContent = `Safe copy: files change only in this task’s own copy, not in your project.${on ? ' Work mode’s folder is not used here.' : ''}`; $('workText').title = t?.worktree || ''; } else $('workText').title = '';
-  document.body.classList.toggle('in-task', !!inTask);
+  document.body.classList.toggle('in-task', !!inTask); paintApk();
   const self = !inTask && on && settings.improving && settings.workdir === settings.improving;
   $('tryBtn').style.display = self ? '' : 'none';
   if (self) $('workText').textContent = `🧬 Improving omniAI: your AIs can edit omniAI’s code and run commands in ${settings.workdir}`;
@@ -1980,6 +2032,7 @@ $('f').addEventListener('submit', (e) => {
   // "Make me a 3D model of…": show what it costs first. Cancel gives the message back; or the AIs answer it as usual.
   const want = !taskOf() && files.every((f) => MAKE_PIC.test(f.type)) && omni.makeIntent(msg);
   if (want) return openMake(want, msg, files);
+  if (!taskOf() && !files.length && !current()?.operator && !$('work').checked && omni.androidIntent(msg)) { $('input').value = msg; autosize(); return $('teamBtn').click(); } // ends in an APK
   const open = !taskOf() && !files.length && !current()?.operator && omni.openIntent(msg);
   if (open) return openSource(open, msg);
   const act = !taskOf() && !current()?.operator && omni.doIntent(msg);

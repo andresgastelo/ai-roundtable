@@ -2,6 +2,13 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.43 — 2027-01-01
+**"Make an Android app" ends in an app for your phone, and job questions come with a course.**
+- **📱 "Make an Android app that counts my glasses of water."** Your AI team builds it, and omniAI turns it into an APK file you can install. It downloads what is needed by itself the first time (Java, Gradle and Google's Android tools, each checked against its maker's checksum; about 1 GB in all). If the app can't be built, the AIs get the error and fix it, up to three times.
+- **📲 Put it on my phone:** with a cable and USB debugging on, or send the APK file to your phone. The 📱 APK button builds it again after changes. The file is for you and your friends; the Play Store needs a developer account and another signature.
+- **📚 Ask about a job, get the offer of a course.** "How do I become an electrician?" is answered first. Then one of your AIs offers a step-by-step course for exactly that job. Answer "yes" and it starts. It is offered once per chat.
+- **"Continue development of <open-source project>"** opens 🍴 with that project filled in.
+
 ## 0.8.42 — 2027-01-01
 **Take any open-source project and have it changed, just by typing.**
 - **🍴 "Get the open-source game 2048 and add a dark mode."** Type it in the chat, or paste a GitHub link and say what to change. omniAI finds the project, shows how known it is and what its licence allows, downloads a copy, and the AI you pick makes the change. Works in English, Spanish and Chinese.

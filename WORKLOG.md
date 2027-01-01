@@ -472,3 +472,11 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Checked with the real GitHub: search, and the real 2048 game downloaded, changed by a stand-in AI and played in ▶ Play (ready after 2 seconds). Found there: when GitHub allows no more lookups, a pasted link was blocked. Now it works without the details.
 - NOT verified: a change by a real AI account, and a real fork on GitHub (tested with a stand-in gh). Big projects can need their own tools to run.
 - Tests: opensource (3, new). All 277 pass.
+
+## 2027-01-01 — v0.8.43: Android apps, and a course for every job question (Claude, cloud session)
+- Asked by the owner: "if I type make an android app it does it", and "if I ask about a job it must also suggest building a course".
+- Checked with the real Java, Gradle and Google tools on Linux: installed by omniAI, first build 56 seconds, a signed 0.9 MB APK with the right name and contents. Java and manifest mistakes come back as clear text for the AIs to fix.
+- NOT verified: the app running on a phone, the whole flow on Windows or a Mac, and real AI accounts building one.
+- Found on the way: two test files that run at the same time could get the same port, and then one tested the other's server (2 tests failed once in 3 full runs). Each test process now looks in its own range.
+- Not in this version: long work by itself ("keep going" for many steps) and taking programs apart. lib.js already recognises those sentences (`buildIntent`, `reverseIntent`); nothing uses them yet.
+- Tests: android (4, new), teach (+1). All 282 pass.
