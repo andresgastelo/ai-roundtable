@@ -78,7 +78,7 @@ test('after a crash: what the dead omniAI left running is ended; programs that o
     const other = path.join(dir, 'copy.json'); fs.copyFileSync(file, other);
     assert.strictEqual(await endLeftovers(other), 0, 'its omniAI still runs'); assert.ok(alive(pid));
     app.kill('SIGKILL'); await new Promise((r) => app.once('exit', r)); await new Promise((r) => setTimeout(r, 300)); assert.ok(alive(pid), 'the AI outlives the crash');
-    fs.writeFileSync(file, JSON.stringify([...read(), { ...read()[0], pid: bystander.pid, at: Date.now() - 3600000 }, null, { pid: 'x' }]));
+    fs.writeFileSync(file, JSON.stringify([...read(), { ...read()[0], pid: bystander.pid, at: Date.now() - 3600000 }, { ...read()[0], pid: process.pid, at: Date.now() - 3600000 }, null, { pid: 'x' }]));
     assert.strictEqual(await endLeftovers(file), 1); assert.ok(await until(() => !alive(pid)), 'ended'); assert.ok(alive(bystander.pid), 'not ours: left alone'); assert.deepStrictEqual(read(), []);
     await runSafe(process.execPath, ['-e', '0'], { turnId: 'turn-crash2' }); assert.deepStrictEqual(read(), [], 'crossed off when it ends by itself');
   } finally { bystander.kill(); app.kill(); }
@@ -88,4 +88,5 @@ test('Windows leftovers: only what the ended program started while omniAI was al
   const { orphansOf } = require('../worker/process.js'), e = { pid: 50, at: 100000 };
   const procs = new Map([[51, { parent: 50, at: 100300 }], [52, { parent: 50, at: 400000 }], [53, { parent: 50, at: 20000 }], [54, { parent: 9, at: 100300 }], [55, { parent: 50, at: 205000 }]]);
   assert.deepStrictEqual(orphansOf(e, procs, 200000), [51, 55], 'not 52: started long after the crash (the number was used again); not 53: older; not 54: another parent');
+  procs.set(50, { parent: 1, at: 100200 }); assert.deepStrictEqual(orphansOf(e, procs, 200000), [], 'a living program has that number now, so these are its own');
 });

@@ -119,18 +119,19 @@ const sameStart = (a, b) => a > 0 && Math.abs(a - b) < 5000;
 // the real AI). Those still name the ended program as their parent. They must have started while omniAI was alive
 // (lastSeen), so the children of a later program that got the same number are never taken for ours.
 function orphansOf(e, procs, lastSeen) {
-  return [...procs].filter(([, p]) => p.parent === e.pid && p.at >= e.at - 5000 && p.at <= lastSeen + BEAT + 5000).map(([pid]) => pid);
+  const holder = procs.get(e.pid)?.at ?? Infinity; // another program has that number now: what started after it is its own
+  return [...procs].filter(([, p]) => p.parent === e.pid && p.at < holder && p.at >= e.at - 5000 && p.at <= lastSeen + BEAT + 5000).map(([pid]) => pid);
 }
 const BEAT = 10000; // while an AI works, the list's file time is renewed this often: "omniAI was alive then"
-// Ends what an omniAI that is gone left running. Returns how many. From then on this omniAI keeps the list in `file`.
+// Ends what an omniAI that is gone left running. Returns how many AIs. From then on this omniAI keeps the list in `file`.
 async function endLeftovers(file) {
   let ended = 0; const keep = [], list = entries(file).filter((e) => e && Number.isInteger(e.pid) && Number.isInteger(e.owner) && Number.isFinite(e.at));
   const lastSeen = list.length ? fs.statSync(file).mtimeMs : 0, procs = IS_WIN && list.length ? await windowsProcesses() : null;
-  const end = (pid) => { killTree({ pid, exitCode: null, signalCode: null, kill: (s) => process.kill(pid, s) }); ended++; };
+  const end = (pid) => { killTree({ pid, exitCode: null, signalCode: null, kill: (s) => process.kill(pid, s) }); };
   for (const e of list) {
     if (sameStart(await startedAt(e.owner, procs), e.ownerAt)) { keep.push(e); continue; } // its omniAI is still using it
-    if (sameStart(await startedAt(e.pid, procs), e.at)) end(e.pid);
-    else if (procs) for (const pid of orphansOf(e, procs, lastSeen)) end(pid);
+    if (sameStart(await startedAt(e.pid, procs), e.at)) { end(e.pid); ended++; }
+    else if (procs) { const left = orphansOf(e, procs, lastSeen); left.forEach(end); if (left.length) ended++; } // one AI can be two programs (node and its console)
   }
   // Give them a moment to end, so nothing writes while the unsaved work is saved.
   if (ended && !IS_WIN) await new Promise((r) => setTimeout(r, 3200));
