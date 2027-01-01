@@ -7,7 +7,7 @@ const os = require('node:os');
 const fs = require('node:fs');
 
 const skip = process.platform === 'win32' ? 'stand-in apps are shell scripts' : false;
-const PORT = 3900 + Math.floor(Math.random() * 90);
+const PORT = 6100 + Math.floor(Math.random() * 90); // with +100 and +200 below: no overlap with the other test files, and no port that fetch refuses (4045, 6000, 6566…)
 const base = `http://localhost:${PORT}`;
 let server;
 let home;

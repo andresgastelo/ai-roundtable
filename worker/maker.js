@@ -196,7 +196,7 @@ function createMaker({ meshy, comfy, draw, stopDraw = () => false, file, log = (
     a.push('--target-formats', USES[job.use].formats.join(','), '--thumbnail-resolution', '1024', '--operation-id', job.id);
     return a.concat(job.colour ? ['--texture-model', 'meshy-7', '--texture-resolution', '4k', '--enable-pbr'] : ['--should-texture=false']);
   }
-  const fail = (id, error, status = 'failed') => { if (get(id)?.error === 'Stopped by you.') return get(id); log('make-' + status, id); return save(id, { status, error: clean(error, 600), finished: Date.now() }); };
+  const fail = (id, error, status = 'failed') => { if (get(id)?.error === 'Stopped by you.') return get(id); log('make-' + status, id, JSON.stringify(clean(error, 300))); return save(id, { status, error: clean(error, 600), finished: Date.now() }); };
   const UNSURE = 'omniAI could not confirm whether Meshy started this. Look in your models on meshy.ai before you make it again, so you don’t pay twice. “Look again” checks for you.';
 
   async function run(id) {

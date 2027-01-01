@@ -259,7 +259,15 @@
     return { prompt: s.slice(PP_OPEN.length, end), typed: s.slice(end + PP_CLOSE.length) };
   }
 
-  const api = { withPrompt, splitPrompt, aiStatus, isPass, makeIntent, readGrades, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
+  // A review's verdict, read from its words: "ready to ship" / "LGTM" / "approve", unless it says "not ready", "must fix" etc.
+  function reviewSaysReady(text) {
+    let s = String(text || '').toLowerCase().replace(/[*_`#]/g, '');
+    const none = /\bno (?:required|blocking|must-fix) (?:fix(?:es)?|issues?|changes?|problems?)\b|\b(?:required fix(?:es)?|blocking issues?) ?[:\-–—]? ?(?:\n\s*)?[-•]? ?none\b/g;
+    const clean = none.test(s); s = s.replace(none, ' ');
+    if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon['’]?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
+    return clean || /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapproved?\b|\bship it\b/.test(s);
+  }
+  const api = { reviewSaysReady, withPrompt, splitPrompt, aiStatus, isPass, makeIntent, readGrades, parseMentions, renderMarkdown, chatTitle, chatToMarkdown, parsePlan, planForDisplay, slugify, fileKind, canRead, KIND_NAMES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.omni = api;
 })(typeof window !== 'undefined' ? window : globalThis);

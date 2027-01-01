@@ -2,6 +2,15 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.33 — 2027-01-01
+**🧬 omniAI can find and fix its own problems, with your AIs.**
+- **🔎 Problems omniAI noticed:** 🧬 Improve omniAI now lists what went wrong on your computer, from omniAI's own log: repeated problems together, with how often. Sign-ins, plan limits and internet trouble are left out. It stays on your computer until you click **Fix this**.
+- **🧠 Find the next improvement:** your AIs read omniAI's code, each propose what would help people most, and recommend one small step.
+- **🤖 Hands-off** (your choice, off by default): your AIs plan, one builds, omniAI runs the tests, the others review alone, and up to two rounds of fixes follow. A bar shows each step, with ■ Stop. Then it tells you honestly if it is ready.
+- **It never pushes.** You try the new version and press Push yourself. The omniAI you use doesn't change until you publish and update. Suggestions from the public never run hands-off: you read them first.
+- Reviews are read better: "No required fixes" now counts as ready; "not ready to ship" no longer does in ⚡ Parallel tasks.
+- Fixed: when your AIs grade a video, two of the three pictures could be the same moment.
+
 ## 0.8.32 — 2027-01-01
 **🖼 Make a picture by asking for it in the chat.** Type "draw a logo for a coffee shop called Alpaca" (or press 🎨).
 - **With your own ChatGPT plan, no API key:** omniAI uses the picture tool inside the Codex app. It needs Plus or higher. A second ChatGPT account works too, with its own sign-in.

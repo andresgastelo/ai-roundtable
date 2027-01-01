@@ -395,3 +395,10 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - Found by the new tests: "make the logo bigger" opened the Make window; the same flaw was live for videos and 3D models in v0.8.30 and v0.8.31. Fixed for all three.
 - Verified: the real ComfyUI 0.50 accepted the Z-Image steps, and a small picture workflow made a real PNG. NOT verified: a real ChatGPT sign-in making a picture, the real Z-Image model, Antigravity pictures (left out).
 - Tests: maker (+2), comfy (+1), make-ui (+2). All 199 pass (34 + 17 + 9 + 139, run in four groups).
+
+## 2027-01-01 — v0.8.33: omniAI finds and fixes its own problems (Claude, cloud session)
+- Asked: "this app is so smart, it can actually continue to improve itself from within."
+- Decisions: nothing is pushed or installed without the person; hands-off is off by default; public suggestions are always read by a person first, because their text could steer an AI that edits and runs code.
+- Found while testing: (1) video grading could send the same frame twice ('seeked' comes before the frame is drawn): now waits for the frame; (2) the server tests used random ports that fetch refuses (4045) and that overlapped ui-safety and make-ui running at the same time. That may also be the cause of the unexplained one-off failures noted in v0.8.29, but this is not proven.
+- NOT verified: a hands-off run with real AIs (no sign-ins here), so how good the fixes are and how much of a plan one run uses is unknown.
+- Tests: selfcheck (2, new), projects-e2e (+3). All 204 pass, twice (34 + 20 + 9 + 141).

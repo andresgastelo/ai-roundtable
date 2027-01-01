@@ -46,7 +46,7 @@ test.before(async () => {
     });
   });
   await new Promise((r) => ollamaStub.listen(0, '127.0.0.1', r));
-  const env = { ...process.env, OLLAMA_HOST: `127.0.0.1:${ollamaStub.address().port}`, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_SELF_DIR: selfDir,
+  const env = { ...process.env, OLLAMA_HOST: `127.0.0.1:${ollamaStub.address().port}`, PATH: `${path.join(__dirname, 'fixtures', 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: home, PORT: String(PORT), OPEN_BROWSER: '0', OMNI_LOG_FILE: path.join(home, 'omni.log'), OMNI_DATA_DIR: path.join(home, 'omni-data'), OMNI_PROJECTS_DIR: path.join(home, 'projects'), OMNI_SELF_DIR: selfDir,
     OMNI_SUGGESTIONS_FEED: 'data:application/json,' + encodeURIComponent(JSON.stringify([
       { number: 7, title: '💡 Export a chat as a PDF', body: 'For my class notes.', html_url: 'https://github.com/x/y/issues/7', user: { login: 'student1' }, reactions: { '+1': 5 }, comments: 2, created_at: '2026-12-30T00:00:00Z' },
       { number: 9, title: 'Dark/light switch', body: 'x', html_url: 'https://github.com/x/y/issues/9', user: { login: 'b' }, reactions: { '+1': 1 }, comments: 0, created_at: '2026-12-31T00:00:00Z' },
@@ -325,4 +325,39 @@ test('🔁 Replay with another AI from the same start, then 📊 Outcomes shows 
   assert.match(table, /Passed after fixes/);
   for (const who of ['Codex', 'Antigravity', 'Claude', 'Ollama']) assert.match(table, new RegExp(who));
   await page.click('#outClose');
+});
+
+test('🤖 Improve omniAI, hands-off: a problem from its own log is planned, built, tested and reviewed; nothing is pushed', { skip }, async () => {
+  const old = new Date(Date.now() - 864e5).toISOString();
+  fs.appendFileSync(path.join(home, 'omni.log'), `${old} start v0.8.1 linux\n${old} server-error "TypeError: boom in ${home.replace(/\\/g, '/')}/x.js EDIT:fixed.txt:fixed by the team"\n`);
+  fs.writeFileSync(path.join(home, 'verdict'), 'Ready to ship.');
+  await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close())); await page.click('#improve');
+  const row = page.locator('#impProblems .sugg', { hasText: 'boom' }); await row.waitFor();
+  assert.match(await row.innerText(), /omniAI itself had an error[\s\S]*last seen in version 0\.8\.1, may be fixed already/); assert.ok(!(await row.innerText()).includes(home), 'no home folder');
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'improve.png') });
+  const before = g(path.join(home, 'ai-roundtable.git'), 'for-each-ref');
+  await page.check('#impAuto'); await row.getByText('Fix this').click();
+  await page.waitForFunction(() => autoTask && !document.getElementById('autoBar').hidden, null, { timeout: 30000 });
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'improve-auto.png') });
+  await page.waitForFunction(() => !autoTask && /Nothing was pushed/.test(current().history.at(-1)?.notes?.join() || ''), null, { timeout: 60000 });
+  const end = await page.evaluate(() => current().history.at(-1).notes.join()); assert.match(end, /✅ Ready for you to try: tests passed, (\d) of \1 reviewers? says? ready/);
+  const h = await page.evaluate(() => current().history.map((r) => [r.order, r.blind])); assert.strictEqual(h.length, 3, 'plan, build, review: ' + JSON.stringify(h)); assert.deepStrictEqual(h[1][0], ['antigravity']); assert.ok(!h[2][0].includes('antigravity'));
+  const st = await page.evaluate(() => fetch('/api/task?id=' + current().taskId).then((r) => r.json())); assert.deepStrictEqual(st.files.map((f) => f.file), ['fixed.txt']); assert.ok(!st.task.approval);
+  assert.strictEqual(g(path.join(home, 'ai-roundtable.git'), 'for-each-ref'), before, 'nothing was pushed');
+  await page.waitForTimeout(300); if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'improve-done.png') });
+});
+
+test('🤖 hands-off never starts by itself on a public suggestion: you read it first', { skip }, async () => {
+  await page.click('#improve'); await page.waitForSelector('#impList .sugg'); await page.check('#impAuto'); await page.locator('#impList .sugg').first().getByText('Work on this').click();
+  await page.waitForFunction(() => /A user suggested this/.test(document.getElementById('input').value), null, { timeout: 30000 });
+  assert.deepStrictEqual(await page.evaluate(() => [autoTask, current().history.length]), ['', 0]); await page.fill('#input', '');
+});
+
+test('🤖 hands-off: reviewers who are not happy get at most 2 rounds of fixes, then it says so; Stop ends it', { skip }, async () => {
+  const start = async () => { await page.click('#improve'); await page.locator('#impProblems .sugg', { hasText: 'boom' }).waitFor(); await page.check('#impAuto'); await page.locator('#impProblems .sugg', { hasText: 'boom' }).getByText('Fix this').click(); await page.waitForFunction(() => autoTask, null, { timeout: 30000 }); };
+  fs.writeFileSync(path.join(home, 'verdict'), 'You must fix the name.'); await start();
+  await page.waitForFunction(() => !autoTask, null, { timeout: 60000 });
+  const r = await page.evaluate(() => [current().history.length, current().history.at(-1).notes.join()]); assert.strictEqual(r[0], 7, 'plan, build, review, then twice fix and review'); assert.match(r[1], /⚠ Built, but look at it[\s\S]*0 of \d reviewers? say ready/);
+  await start(); await page.click('#autoStop'); await page.waitForFunction(() => !autoTask, null, { timeout: 30000 });
+  assert.match(await page.evaluate(() => current().history.at(-1).notes.join()), /Stopped by you/); assert.ok(!(await page.isVisible('#autoBar'))); fs.rmSync(path.join(home, 'verdict'));
 });

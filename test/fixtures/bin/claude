@@ -12,3 +12,5 @@ if printf '%s' "$in" | grep -q 'SLOW'; then echo "reading files..."; sleep 60 & 
 edit=$(printf '%s' "$in" | grep -o 'EDIT:[A-Za-z0-9._-]*:[A-Za-z0-9 ._-]*' | tail -1)
 case " $* " in *" acceptEdits "*) if [ -n "$edit" ]; then printf '%s\n' "$(echo "$edit" | cut -d: -f3)" > "$PWD/$(echo "$edit" | cut -d: -f2)"; fi;; esac
 echo "claude saw $(printf '%s' "$in" | grep -c 'said\]') other replies"
+# "verdict": what this stand-in says at the end of every reply (e.g. ready to ship).
+[ -f "$HOME/verdict" ] && cat "$HOME/verdict"; exit 0

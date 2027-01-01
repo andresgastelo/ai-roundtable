@@ -3,4 +3,4 @@
 if [ "$1" = "--list-models" ]; then printf 'Available Gemini Models:\n\nauto (Auto)\n  Description: x\n\ngemini-3.5-flash (gemini-3.5-flash)\n'; exit 0; fi
 echo "$PWD|$*" > "$HOME/gemini.args"
 if [ -f "$HOME/gemini-retired" ]; then echo "Terminal with at least 256-color support is recommended for a better visual experience. Ripgrep is not available. Falling back to GrepTool. An unexpected critical error occurred: This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products." >&2; exit 1; fi
-in=$(cat); printf 'Loaded cached credentials.\n{"response":"gemini saw %s other replies"}\n' "$(printf '%s' "$in" | grep -c 'said\]')"
+in=$(cat); printf 'Loaded cached credentials.\n{"response":"gemini saw %s other replies%s"}\n' "$(printf '%s' "$in" | grep -c 'said\]')" "$([ -f "$HOME/verdict" ] && echo ". $(cat "$HOME/verdict")")"

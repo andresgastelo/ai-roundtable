@@ -1,7 +1,8 @@
 // omniAI: one chat where Claude, ChatGPT, Gemini and Muse share one conversation.
 // Zero dependencies. Requires Node 18+. Run: node server.js
 const http = require('http');
-const { aiStatus } = require('./public/lib.js');
+const { aiStatus, reviewSaysReady } = require('./public/lib.js');
+const { readProblems } = require('./worker/selfcheck.js');
 // Windows' own tar.exe reads zip files; a GNU tar earlier on PATH (Git Bash) does not.
 const WIN_TAR = (process.platform === 'win32' ? require('node:path').join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar');
 const fs = require('fs');
@@ -34,7 +35,7 @@ const VERSION = globalThis.OMNI_VERSION || require('./package.json').version;
 if (process.argv.slice(2).includes('--version')) { process.stdout.write(VERSION + '\n'); process.exit(0); }
 const PORT = process.env.PORT || 3000;
 // Troubleshooting log next to the program. Never write keys or message text here.
-const LOG_FILE = path.join(APP_DIR, 'omniAI.log');
+const LOG_FILE = process.env.OMNI_LOG_FILE || path.join(APP_DIR, 'omniAI.log');
 function log(...parts) {
   const line = `${new Date().toISOString()} ${parts.join(' ')}\n`;
   try { fs.appendFileSync(LOG_FILE, line); } catch {}
@@ -1918,12 +1919,7 @@ function taskContext(t, st) {
     `Only the user can push or open pull requests (with omniAI's Push / Open PR button). Never run git push, gh, or change git history yourself.` +
     `\n\n${proj.memoryContext(t)}`;
 }
-// A review's verdict, read from its words: "ready to ship" / "LGTM" / "approve", unless it says "not ready" etc.
-function reviewSaysReady(text) {
-  const s = String(text || '').toLowerCase();
-  if (/\bnot (yet )?(ready|safe) to (ship|merge)|\bnot ready\b|\bdo not (ship|merge)|\bdon'?t (ship|merge)|\brequired fix|\bmust fix|\bblocking\b|\brequest(ing)? changes/.test(s)) return false;
-  return /\bready to (ship|merge)|\blgtm\b|\blooks good to me\b|\bapprove(d)?\b|\bship it\b/.test(s);
-}
+let pageErrors = 0; // so a page error that repeats can't fill the log
 // Turns the person stopped: loops (like fix rounds) check this and stop starting new AI calls.
 const stoppedTurns = new Set();
 // What a task turn is doing right now, for the page's progress line ("Running the tests…", "Fix round 1 of 2…").
@@ -2225,6 +2221,17 @@ const server = http
         // omniAI's own code as a project (downloaded once, then reused). OMNI_SELF_DIR: a local checkout instead (tests, developers).
         return send(res, 200, process.env.OMNI_SELF_DIR ? await proj.addLocalProject(process.env.OMNI_SELF_DIR, 'omniAI') : await proj.cloneProject(REPO));
       }
+      // 🔎 Problems omniAI noticed in its own log. Only the page here reads them; they go to your AIs only when you click.
+      if (req.method === 'GET' && req.url === '/api/self/problems') {
+        let text = '';
+        try { const fd = fs.openSync(LOG_FILE, 'r'), size = fs.fstatSync(fd).size, n = Math.min(size, 2e6), buf = Buffer.alloc(n); try { fs.readSync(fd, buf, 0, n, size - n); } finally { fs.closeSync(fd); } text = buf.toString('utf8'); } catch {}
+        return send(res, 200, { version: VERSION, ...readProblems(text, { version: VERSION, label: labelOf, clean: shareable }) });
+      }
+      if (req.method === 'POST' && req.url === '/api/self/problem') { // an error on the page itself
+        const b = await readBody(req);
+        if (++pageErrors <= 50) log('page-error', JSON.stringify(shareable(`${b.message} (${b.where})`).slice(0, 300)));
+        return send(res, 200, { ok: true });
+      }
       if (req.method === 'POST' && req.url === '/api/self') return send(res, 200, { repo: `https://github.com/${REPO}`, version: VERSION });
       if (req.method === 'POST' && req.url === '/api/project/clone') {
         const { url } = await readBody(req);
@@ -2437,6 +2444,7 @@ const server = http
           const lim = limitInfo(e.message);
           if (lim) { noteUsage(b.provider, { limitUntil: lim.retryAt }); return send(res, 429, { error: e.message, limit: true, retryAt: lim.retryAt }); }
           noteUsage(b.provider, { error: true });
+          log('task-error', b.provider, JSON.stringify(e.message.slice(0, 300)));
           return send(res, 502, { error: e.message });
         } finally { if (b.turnId) netTurns.delete(b.turnId); }
       }
