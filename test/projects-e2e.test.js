@@ -375,3 +375,10 @@ test('🤖 hands-off: reviewers stay unhappy and a fix changes nothing: it ends 
   await start(); await page.click('#autoStop'); await page.waitForFunction(() => !autoTask, null, { timeout: 30000 });
   assert.match(await page.evaluate(() => current().history.at(-1).notes.join()), /Stopped by you/); assert.ok(!(await page.isVisible('#autoBar'))); fs.rmSync(path.join(home, 'verdict'));
 });
+test('▶ Continue on an improvement that stopped in the middle goes on with the reviews, without a new plan (v0.8.46)', { skip }, async () => {
+  const was = await page.evaluate(async () => { for (const c of chats.filter((x) => x.omniSelf).reverse()) { const s = await (await fetch('/api/task?id=' + c.taskId)).json(); if (!s.files?.length || s.task.closed) continue; await post('/api/run', { id: 'run-cut-01', kind: 'improve', taskId: c.taskId, chatId: c.id, title: 'Cut off', phase: 'Review' }); return { id: c.id, n: c.history.length, files: s.files.length }; } return { files: 0 }; });
+  assert.ok(was.files > 0, 'there is work to go on with');
+  const f = fs.readdirSync(home, { recursive: true }).map(String).find((x) => x.endsWith('runs.json')), file = path.join(home, f), l = JSON.parse(fs.readFileSync(file, 'utf8')); l[0].at -= 2e5; fs.writeFileSync(file, JSON.stringify(l));
+  await page.reload(); await page.waitForSelector('#runBanner.show'); await page.click('#runGo'); await page.waitForFunction((w) => current()?.id === w.id && !autoTask && current().history.length > w.n, was, { timeout: 60000 });
+  const now = await page.evaluate((n) => ({ first: current().history[n]?.user || '', note: current().history.at(-1).notes.join() }), was.n); assert.match(now.first, /Please review this change/); assert.ok(!/could not finish/.test(now.note), now.note);
+});
