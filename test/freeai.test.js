@@ -7,7 +7,7 @@ const { spawn, execFileSync } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const compat = require('../worker/compat.js');
 const { classify, createCatalog } = require('../worker/pricing.js');
-const { createSeats, whereRuns, createLine, carriesProject, onlyLocalSoFar } = require('../worker/seats.js');
+const { createSeats, whereRuns, createLine, carriesProject, privateSoFar } = require('../worker/seats.js');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const KEY = 'sk-or-v1-0123456789abcdefSECRET', Z = { prompt: '0', completion: '0' };
 
@@ -62,7 +62,9 @@ test('[13] one at a time and in order; a stopped one leaves the line; an error d
 test('what carries project code: also in a quote, a review, a summary or an old round', () => {
   for (const x of [{ message: 'see\n```diff\n+a\n```' }, { history: [{ user: 'q', workdir: '/p', replies: {} }] }, { history: [{ user: 'q', replies: { ollama: 'In the change:\ndiff --git a/x b/x' } }] }, { same: { ollama: '@@ -1,2 +1,2 @@' } }, { brief: '<<<FILE a.js\nx\n>>>' }]) assert.ok(carriesProject(x), JSON.stringify(x));
   assert.ok(!carriesProject({ message: 'how does git diff work?', history: [{ user: 'hi', replies: { claude: '```js\n1\n```' } }] }));
-  const local = (id) => id.startsWith('ollama'); assert.ok(onlyLocalSoFar([{ replies: { ollama: 'a', claude: null } }], local)); assert.ok(!onlyLocalSoFar([{ replies: { ollama: 'a', claude: 'b' } }], local)); assert.ok(!onlyLocalSoFar([], local));
+  const local = (id) => id.startsWith('ollama'); assert.ok(privateSoFar([{ replies: { ollama: 'a', claude: null } }], local)); assert.ok(!privateSoFar([{ replies: { ollama: 'a', claude: 'b' } }], local)); assert.ok(!privateSoFar([], local));
+  // It stays private after an online AI was let in (so an OK you took back is asked for again), and when a part of it was under 🔒.
+  const on = { replies: { claude: 'b' } }; assert.ok(privateSoFar([{ replies: { ollama: null } }, { replies: { ollama: 'a' } }, on], local)); assert.ok(!privateSoFar([on, { replies: { ollama: 'a' } }], local)); assert.ok(privateSoFar([on, { private: true, replies: { ollama: 'a' } }, on], local));
 });
 test('[5] [17] settings stay after a restart; the key is only in its own file, never goes to another address, and is gone after Remove', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-seats-')), file = path.join(dir, 'a.json'), make = () => createSeats({ file, consents: path.join(dir, 'ok.json'), slug: (t) => t.toLowerCase().replace(/[^a-z]+/g, '-'), taken: () => ['Claude'] });
@@ -197,4 +199,15 @@ test('permissions: an own AI reads the change in Review after your OK, and can n
   let r = await post('/api/task/turn', { taskId: t.id, provider: id, message: 'review' }); assert.strictEqual(r.status, 412); assert.strictEqual(r.body.ask.kind, 'project'); assert.strictEqual(asked().length, 0); await ok('/api/ok', { ids: [{ id }], kind: r.body.ask.kind, scope: r.body.ask.scope });
   r = await post('/api/task/turn', { taskId: t.id, provider: id, message: 'review' }); assert.strictEqual(r.status, 200, JSON.stringify(r.body)); assert.strictEqual(r.body.perm, 'read'); assert.match(asked().at(-1).text, /REVIEWER[\s\S]*two/); assert.ok(!asked().at(-1).body.tools);
   await ok('/api/task/set', { id: t.id, private: true }); assert.match((await post('/api/task/turn', { taskId: t.id, provider: id, message: 'review' })).body.error, /local only/); assert.strictEqual(fs.readFileSync(path.join(t.worktree, 'a.txt'), 'utf8'), 'two\n');
+});
+
+test('a page that is closed in the middle of an answer frees the local AI for the next one (v0.8.46)', { skip }, async () => {
+  const gone = new AbortController(), send = (message, turnId, signal) => fetch(`${base}/api/reply`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify({ provider: 'ollama', message, history: [], turnId }) });
+  const left = send('SLOW one', 'left-page-1', gone.signal).catch((e) => e.name); for (let i = 0; i < 100 && !ollSeen.some((q) => /SLOW one/.test(q.messages.at(-1).content)); i++) await wait(30);
+  gone.abort(); assert.strictEqual(await left, 'AbortError'); const t = Date.now(), r = await send('hi after that', 'next-page-1', AbortSignal.timeout(8000)); assert.strictEqual(r.status, 200); assert.ok(Date.now() - t < 5000);
+  assert.ok((await (await fetch(`${base}/api/turn?id=left-page-1`)).json()).done);
+});
+test('▶ Play opens a project whose only page has another name; with two it does not guess (v0.8.46)', { skip }, async () => {
+  const dir = path.join(home, 'my app'); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'expense list.html'), '<h1>Expenses</h1>'); const play = async () => { const r = await fetch(`${base}/api/play`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-omniai': '1' }, body: JSON.stringify({ workdir: dir }) }); return { status: r.status, ...(await r.json()) }; };
+  const a = await play(); assert.strictEqual(a.status, 200, JSON.stringify(a)); assert.match(await (await fetch(a.url)).text(), /Expenses/); fs.writeFileSync(path.join(dir, 'other.html'), 'x'); assert.match((await play()).error, /nothing to play yet/);
 });

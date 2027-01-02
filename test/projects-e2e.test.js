@@ -367,11 +367,11 @@ test('🤖 hands-off never starts by itself on a public suggestion: you read it 
   assert.deepStrictEqual(await page.evaluate(() => [autoTask, current().history.length]), ['', 0]); await page.fill('#input', '');
 });
 
-test('🤖 hands-off: reviewers who are not happy get at most 2 rounds of fixes, then it says so; Stop ends it', { skip }, async () => {
+test('🤖 hands-off: reviewers stay unhappy and a fix changes nothing: it ends and says so; Stop ends it', { skip }, async () => {
   const start = async () => { await page.click('#improve'); await page.locator('#impProblems .sugg', { hasText: 'boom' }).waitFor(); await page.check('#impAuto'); await page.locator('#impProblems .sugg', { hasText: 'boom' }).getByText('Fix this').click(); await page.waitForFunction(() => autoTask, null, { timeout: 30000 }); };
   fs.writeFileSync(path.join(home, 'verdict'), 'You must fix the name.'); await start();
   await page.waitForFunction(() => !autoTask, null, { timeout: 60000 });
-  const r = await page.evaluate(() => [current().history.length, current().history.at(-1).notes.join()]); assert.strictEqual(r[0], 9, 'plan, build, review, then twice fix and review, then the homework and its summary'); assert.match(r[1], /⚠ Built, but look at it[\s\S]*0 of \d reviewers? say ready/);
+  const r = await page.evaluate(() => [current().history.length, current().history.at(-1).notes.join()]); assert.strictEqual(r[0], 7, 'plan, build, review, a fix that changes no file, a last review, then the homework and its summary'); assert.match(r[1], /⚠ Built, but look at it[\s\S]*0 of \d reviewers? say ready/);
   await start(); await page.click('#autoStop'); await page.waitForFunction(() => !autoTask, null, { timeout: 30000 });
   assert.match(await page.evaluate(() => current().history.at(-1).notes.join()), /Stopped by you/); assert.ok(!(await page.isVisible('#autoBar'))); fs.rmSync(path.join(home, 'verdict'));
 });

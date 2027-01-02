@@ -21,3 +21,7 @@ test('shared tools are attached when a message may need them, in English or Span
   for (const m of ['open example.com in the browser', 'what does https://x.dev say', 'busca en la página', 'use words to look', 'latest price of gold']) assert.ok(wantsTools(m, ['words']), m);
   for (const m of ['write a haiku', 'what is 2+2?', 'mejora este poema']) assert.ok(!wantsTools(m, ['playwright']), m);
 });
+
+test('the words that ask for short answers cost less than they save (v0.8.46)', () => {
+  const s = require('../worker/saver.js'); assert.ok(s.STYLE.length < 220, String(s.STYLE.length)); assert.ok(s.STYLE_SMALL.length < 30); assert.match(s.STYLE, /Never shorten code/);
+});

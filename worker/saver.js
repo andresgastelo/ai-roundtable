@@ -26,5 +26,7 @@ function shorten(history, { keep = () => false } = {}) {
 }
 // Is a shared tool (a web browser, a database…) likely to be needed for this message? When in doubt, yes.
 const wantsTools = (text, ids = []) => /https?:|www\.|\b(browser?|browse|web|website|site|online|internet|screenshot|open|visit|go to|look ?up|search|find|check|tools?|mcp|database|latest|today|current|news|price|navegador|p[aá]gina|sitio|busca|abre|herramientas?|hoy|noticias|precios?|clima|revisa|visita|entra)\b|网页|网站|网址|搜索|搜一|查一?下|查找|打开|浏览|最新|今天|新闻|价格|天气|数据库|工具|截图/i.test(text) || ids.some((id) => text.toLowerCase().includes(id.toLowerCase()));
-const STYLE = 'SAVE TOKENS is on. Answer in as few words as the question allows, usually under 120, unless the user asks for detail. Do not restate the question, repeat others or add closing remarks. Never shorten code, files, numbers, warnings or anything the user needs in order to act. Older parts of this chat are shortened; if you need an exact older detail, ask for it instead of guessing.';
-module.exports = { shorten, cut, wantsTools, STYLE, IS_PASS };
+// Short on purpose: these words are sent with every message, so they must cost less than they save.
+const STYLE = 'Be brief: as few words as the question allows, no repeats or closing remarks. Never shorten code, numbers or warnings. Older messages here may be shortened; ask if you need a detail.';
+const STYLE_SMALL = 'Answer briefly.';
+module.exports = { shorten, cut, wantsTools, STYLE, STYLE_SMALL, IS_PASS };

@@ -64,3 +64,44 @@ test('project code in a chat: a new service gets it only after your OK, which na
   await fresh(); const before = sent.length; await send('look at this\n```diff\n+const secretPlan = 1\n```'); await page.waitForSelector('#okDlg[open]'); assert.match(await page.textContent('#okWhere'), /127\.0\.0\.1:\d+/); assert.match(await page.textContent('#okYes'), /Send it to/); assert.strictEqual(sent.length, before);
   await page.click('#okYes'); await idle(); assert.strictEqual(sent.length, before + 1); assert.match(JSON.stringify(sent.at(-1)), /secretPlan/); await say('and now?'); assert.strictEqual(sent.length, before + 2, 'asked once for this chat'); assert.deepStrictEqual(errors, []);
 });
+// --- v0.8.46: what the outside tester found ---
+const answer = async (yes) => { await page.waitForSelector('#okDlg[open]'); await page.click(yes ? '#okYes' : '#okNo'); };
+test('"Take back" really takes an OK back; @name asks again after a No', { skip }, async () => {
+  await fresh(); await say('@ollama a private idea'); await send('@Zed what do you think?'); await answer(true); await idle(); assert.ok(Object.values((await last()).replies)[0]);
+  await say('@zed and more?'); assert.ok(Object.values((await last()).replies)[0], 'allowed: not asked again');
+  await page.evaluate(() => { $('setup').showModal(); return loadSetup(); }); const n = asked.length; await page.click('#okBack'); for (let i = 0; i < 100 && asked.length === n; i++) await wait(50); assert.ok(!(await page.$('#okBack'))); assert.match(asked.at(-1), /asks you again/); assert.ok(asked.length > n); await page.evaluate(() => $('setup').close());
+  const before = sent.length; await send('@Zed still there?'); await answer(false); await idle(); assert.match(JSON.stringify((await last()).errors), /to decide again/); assert.strictEqual(sent.length, before);
+  await send('@Zed please'); await answer(true); await idle(); assert.strictEqual(sent.length, before + 1);
+});
+test('@ shows your AIs; Enter picks one, a second Enter sends', { skip }, async () => {
+  await fresh(); await page.click('#input'); await page.keyboard.type('@dre'); await page.waitForSelector('#atMenu'); assert.match(await page.textContent('#atMenu'), /@dreamer · Dreamer/); await page.keyboard.press('Enter'); assert.strictEqual(await page.inputValue('#input'), '@dreamer '); assert.ok(!(await page.$('#atMenu')));
+  await page.keyboard.type('hi'); await page.keyboard.press('Enter'); await page.waitForFunction(() => current()?.history.length); await idle(); assert.deepStrictEqual(Object.keys((await last()).replies), ['ollama:dreamer']);
+});
+test('■ Stop: the answer says you stopped it, without "Error", and keeps what had arrived as incomplete', { skip }, async () => {
+  await fresh(); mode = 'hold'; await send('@Zed tell me'); await page.waitForFunction(() => /Streaming/.test(document.body.innerText)); await page.click('#stop'); await idle(); mode = ''; go?.(); const t = await page.locator('.msg.stopped .body').innerText(); assert.match(t, /You stopped this answer[\s\S]*Incomplete: this is how far it got[\s\S]*Streaming/); assert.ok(!/Error/.test(t));
+});
+test('one missed answer from omniAI shows no alarm; only several in a row do', { skip }, async () => {
+  const r = await page.evaluate(async () => { const real = window.fetch, late = window.setTimeout, out = []; window.fetch = (u, o) => String(u).includes('/api/version') ? Promise.reject(new TypeError('x')) : real(u, o); window.setTimeout = () => 0; missed = 0; try { for (let i = 0; i < 3; i++) { await lookAlive(); out.push($('stale').classList.contains('show')); } window.fetch = real; await lookAlive(); out.push($('stale').classList.contains('show')); } finally { window.fetch = real; window.setTimeout = late; } return out; });
+  assert.deepStrictEqual(r, [false, false, true, false]);
+});
+const team = (answers) => page.evaluate(async (answers) => { // the whole team build, with stand-in answers: { planner: text or null }
+  const seen = [], real = sendTurn; stopRequested = false; $('newChat').click();
+  window.sendTurn = async (u, b) => { const k = (b.message.match(/^TEAM PROJECT · (\w+)/) || [])[1], t = answers[`${k}:${b.provider}`] ?? answers[k]; seen.push(`${k}:${b.provider}`); return t ? new Response(JSON.stringify({ text: t })) : new Response(JSON.stringify({ error: '⏸ not allowed', paused: true }), { status: 424 }); };
+  try { await runTurn(() => runTeam({ goal: 'snake', lead: teamBuilders()[0], access: 'edit', reviews: 0, existing: '', name: 'snake-' + Date.now() })); } finally { window.sendTurn = real; }
+  return { seen, team: teamBuilders(), notes: current().history.flatMap((r) => r.notes || []), run: (await (await fetch('/api/runs')).json()).runs[0] };
+}, answers);
+test('🚀 a lead that sits out hands over; with no plan at all nothing is built and it says so', { skip }, async () => {
+  const plan = '```json\n{"tasks":[{"who":"claude","task":"Make it"}]}\n```', first = (await page.evaluate(() => teamBuilders()))[0];
+  const a = await team({ PLANNING: plan, [`PLANNING:${first}`]: '', BUILD: 'done', WRAP: 'bye' }); assert.deepStrictEqual(a.seen.slice(0, 2), [`PLANNING:${a.team[0]}`, `PLANNING:${a.team[1]}`]); assert.ok(a.seen.includes('BUILD:claude')); assert.strictEqual(a.run.state, 'done');
+  const b = await team({}); assert.deepStrictEqual([...new Set(b.seen.map((x) => x.split(':')[0]))], ['PLANNING'], 'nothing after the plan'); assert.match(b.notes.join(), /None of your AIs could make a plan, so nothing was built/); assert.strictEqual(b.run.state, 'failed');
+});
+test('🧾 after a restart omniAI says what stopped in the middle, and shows the details; hidden stays hidden', { skip }, async () => {
+  await page.evaluate(() => post('/api/run', { id: 'run-left-1', kind: 'team', chatId: current().id, title: 'My game', phase: 'Review', who: 'Gemini' })); await page.evaluate(() => { workNow = null; window.keep = Date.now; }); 
+  const f = path.join(home, 'd', 'runs.json'), l = JSON.parse(fs.readFileSync(f, 'utf8')); l[0].at -= 200000; fs.writeFileSync(f, JSON.stringify(l)); await page.reload(); await page.waitForSelector('#runBanner.show'); assert.match(await page.textContent('#runSay'), /“My game” stopped in the middle, at: Review \(Gemini\)/);
+  await page.click('#runMore'); await page.waitForSelector('#runDlg[open]'); assert.match(await page.textContent('#runText'), /My game[\s\S]*State: interrupted[\s\S]*Where: Review/); await page.click('#runClose'); await page.click('#runGo'); assert.match(await page.inputValue('#input'), /TEAM\.md/); await page.fill('#input', '');
+  await page.reload(); await page.waitForSelector('.member .seg'); await wait(2200); assert.ok(!(await page.isVisible('#runBanner')));
+});
+test('long work shows signs of life: amber after a minute of silence, red after five', { skip }, async () => {
+  const r = await page.evaluate(async () => { const w = startWork('go', 'x'), at = (s) => { w.heard = Date.now() - s * 1000; return new Promise((ok) => setTimeout(() => ok([$('autoLive').className, $('autoLive').textContent]), 1100)); }; const out = [await at(3), await at(70), await at(400)]; await w.end('done'); return [...out, $('autoLive').textContent]; });
+  assert.match(r[0][1], /last sign of life/); assert.strictEqual(r[0][0], 'lastsign'); assert.match(r[1].join(), /slow,Quiet for/); assert.match(r[2].join(), /old,⚠ Nothing heard for 7 min/); assert.strictEqual(r[3], ''); assert.deepStrictEqual(errors, []);
+});

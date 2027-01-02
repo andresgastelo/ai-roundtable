@@ -145,3 +145,25 @@ test('findChats: every word must be there, in the title or a message, whatever t
 });
 
 test('spoken: reads the words, not the marks, code or addresses', () => { assert.strictEqual(spoken('## Hi\n**Bold** and [a link](https://x.dev)\n```js\nx()\n```'), 'Hi\n Bold and a link\n (code)'); });
+const lib = require('../public/lib.js');
+
+test('@names with a space, joined or in another alphabet; an AI by itself is never taken for an account (v0.8.46)', () => {
+  const names = { 'free-ai': 'custom:free-ai', 'gemini-work': 'gemini:work', 小明: 'custom:x' }, p = (t) => lib.parseMentions(t, names);
+  for (const t of ['@Free AI hi', '@freeai', '@free-ai, ok', 'hey @FREE AI: go']) assert.deepStrictEqual(p(t), ['custom:free-ai'], t);
+  assert.deepStrictEqual(p('@gemini work on it'), ['gemini']); assert.deepStrictEqual(p('@gemini-work go'), ['gemini:work']); assert.deepStrictEqual(p('@小明你好'), ['custom:x']);
+  assert.deepStrictEqual(p('@claude @Free AI @gemini x'), ['claude', 'custom:free-ai', 'gemini']); for (const t of ['@Free AIs', 'mail a@free ai', '@constructor']) assert.deepStrictEqual(p(t), [], t);
+});
+test('code on the same line as the ``` is shown, never an empty box (v0.8.46)', () => {
+  const box = '<pre><code>&lt;think&gt;keep-me&lt;/think&gt;</code></pre>';
+  for (const t of ['```<think>keep-me</think>```', '```\n<think>keep-me</think>\n```', '```<think>keep-me</think>\n```', '```html <think>keep-me</think>\n```']) assert.strictEqual(lib.renderMarkdown(t), box, t);
+  for (const t of ['```js\na\n```', '```js title=x\na\n```', '```c++ \na\n```']) assert.strictEqual(lib.renderMarkdown(t), '<pre><code>a</code></pre>', t);
+});
+test('the chat shows the names of files, not the raw blocks (v0.8.46)', () => {
+  assert.strictEqual(lib.planForDisplay('Here:\n<<<FILE a/b.js\ncode\n>>>\n<<<EDIT c.js\n<<<<<<< SEARCH\nx\n=======\ny\n>>>>>>> REPLACE\n>>>\n<<<DELETE d.js>>>\nbye'), 'Here:\n📄 `a/b.js`\n📄 `c.js`\n🗑 `d.js`\nbye');
+  assert.strictEqual(lib.planForDisplay('<<<FILE cut.js\nhalf a fi'), '📄 `cut.js`');
+});
+test('a reviewer’s last VERDICT line decides; anything with a condition is not ready (v0.8.46)', () => {
+  const r = lib.reviewSaysReady;
+  for (const t of ['Nothing must fix here, blocking issues were fixed.\n**VERDICT: ready to ship**', 'VERDICT: not ready\nlater:\nVerdict: Ready to ship.']) assert.ok(r(t), t);
+  for (const t of ['looks good to me\nVERDICT: not ready', 'VERDICT: ready to ship once the test is fixed', 'VERDICT: "ready to ship" or "not ready"', 'VERDICT: ready?\nVERDICT: no']) assert.ok(!r(t), t);
+});

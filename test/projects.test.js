@@ -423,3 +423,11 @@ test('one thing at a time per task: nothing moves the files while the tests run'
 });
 
 test('in all of the above, no program from the project’s .git/hooks ran', { skip }, () => { assert.ok(!fs.existsSync(path.join(home, 'hook-ran')), fs.existsSync(path.join(home, 'hook-ran')) && fs.readFileSync(path.join(home, 'hook-ran'), 'utf8')); });
+
+test('a large change reaches the reviewer as whole files, code first; what does not fit is named (v0.8.46)', { skip }, async () => {
+  const p = (await ok('/api/projects/add', { path: checkout })), id = p.id || p.project?.id, t = await ok('/api/task/create', { projectId: id, title: 'big' }), dir = t.worktree, big = (c, n) => Array.from({ length: n }, (_, i) => `${c} line ${i}`).join('\n') + '\n';
+  fs.mkdirSync(path.join(dir, 'test'), { recursive: true }); for (const [f, n] of [['README.md', 900], ['test/a.test.js', 300], ['small.js', 20], ['core.js', 900]]) fs.writeFileSync(path.join(dir, f), big(f, n));
+  const proj = require('../worker/projects.js'); process.env.OMNI_DATA_DIR = serverEnv.OMNI_DATA_DIR; proj.init({ dataDir: () => serverEnv.OMNI_DATA_DIR, projectsDir: () => serverEnv.OMNI_PROJECTS_DIR || home }); await proj.git(dir, ['add', '-A', '-N']);
+  const r = await proj.reviewDiff(t.id, { max: 30000 }); assert.ok(r.text.length < 31000); assert.ok(r.text.indexOf('small.js') < r.text.indexOf('core.js') && r.text.includes('core.js line 899'), 'code is whole'); assert.deepStrictEqual(r.left, ['README.md']); assert.ok(r.full.includes('README.md line 899'));
+  const all = await proj.reviewDiff(t.id, { max: 1e6 }); assert.deepStrictEqual(all.left, []); assert.strictEqual(all.text, all.full);
+});

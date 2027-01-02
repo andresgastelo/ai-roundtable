@@ -58,12 +58,17 @@ function plan(cmd, args, env) {
 }
 
 // End a process and everything it started.
+let closing = false;
 function killTree(child, signal = 'SIGTERM') {
   if (!child?.pid) return;
   const ended = child.exitCode !== null || child.signalCode !== null;
   if (ended && (IS_WIN || child.omniDone)) return; // (Windows can't find the children of a program that already ended)
   try {
-    if (IS_WIN) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 10000 });
+    if (IS_WIN) {
+      const args = ['/pid', String(child.pid), '/T', '/F'];
+      if (closing) spawnSync('taskkill', args, { windowsHide: true, timeout: 10000 }); // nothing may be left behind
+      else spawn('taskkill', args, { windowsHide: true, stdio: 'ignore' }).on('error', () => { try { child.kill(); } catch {} }); // never make the page wait for it
+    }
     else {
       try { process.kill(-child.pid, signal); } catch { child.kill(signal); }
       setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }, 3000).unref();
@@ -94,7 +99,7 @@ function stopTurn(id) {
 }
 // omniAI is closing: end everything it started, now (nothing may keep editing files afterwards).
 const running = new Set();
-function stopAll() { for (const id of turns.keys()) turns.get(id).stopped = true; for (const c of running) killTree(c, 'SIGKILL'); }
+function stopAll() { closing = true; for (const id of turns.keys()) turns.get(id).stopped = true; for (const c of running) killTree(c, 'SIGKILL'); }
 
 // --- After a crash ---
 // Each AI program that starts is written down with its process number and start time, and crossed off when it ends.

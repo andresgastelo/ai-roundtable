@@ -29,7 +29,8 @@ function readPaste(text, name = '') {
     let j; try { j = JSON.parse(text); } catch { try { j = JSON.parse(`{${text.replace(/,\s*$/, '')}}`); } catch { throw new McpError('That text is not complete JSON. Copy all of it, from the first { to the last }.'); } }
     j = j.mcpServers || j.servers || j; if (typeof j.command === 'string' || typeof j.url === 'string') j = { [name || 'tool']: j };
     list = Object.entries(j).map(([n, s]) => ({ name: n, ...s }));
-  } else { const [command, ...args] = splitLine(text); list = [{ name: name || shortName(args.find((a) => !a.startsWith('-')) || command), command, args }]; }
+  } else { const [command, ...args] = splitLine(text); if (/[{}[\]]|":/.test(command) || /^["'{[]/.test(text)) throw new McpError('That is neither a command nor complete JSON. Copy all of it, from the first { to the last }.');
+    list = [{ name: name || shortName(args.find((a) => !a.startsWith('-')) || command), command, args }]; }
   if (!list.length) throw new McpError('There is no tool in that text.');
   return list.map((s) => {
     if (s.url || s.httpUrl || s.serverUrl || /^https?:/i.test(s.command || '')) throw new McpError('This tool is a web address. omniAI can only share tools that run on this computer for now.');
@@ -39,7 +40,7 @@ function readPaste(text, name = '') {
   });
 }
 
-function createMcp({ file, self, dir, log = () => {}, refresh = false }) {
+function createMcp({ file, self, dir, log = () => {}, refresh = false, found = () => true }) {
   const all = () => readJson(file, [], { ok: Array.isArray, log }), asking = new Map();
   const save = (list) => { writeJson(file, list); for (const f of [file, file + '.bak']) try { fs.chmodSync(f, 0o600); } catch {} };
   const get = (id) => { const t = all().find((x) => x.id === id); if (!t) throw new McpError('That tool is not in the list any more.'); return t; };
@@ -54,10 +55,12 @@ function createMcp({ file, self, dir, log = () => {}, refresh = false }) {
       if (same) throw new McpError(`This tool is already in the list, as “${same.id}”. Press ✓ Check there, or Remove it first.`);
       const other = web(t) && list.find(web); if (other) throw new McpError(`You already have a browser tool, “${other.id}”. Two of them confuse the AIs. To change its browser, Remove it first, then click Add again.`);
     }
+    // A sentence or a broken paste is not a program: say so now instead of adding a tool that can never start.
+    const lost = made.find((t) => !found(t.command)); if (lost) throw new McpError(`There is no program called “${lost.command.slice(0, 60)}” on this computer, so nothing was added. Paste the tool’s command, for example: npx -y @playwright/mcp@latest`);
     const out = made.map((t) => {
       const base = (t.name.toLowerCase().replace(/^@[^/]*\//, '').replace(/@[\d.]+$|@latest$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '') || 'tool').slice(0, 24).replace(/-+$/, '');
       let id = base; for (let n = 2; list.some((x) => x.id === id); n++) id = `${base}-${n}`;
-      const row = { id, name: t.name.slice(0, 60), command: t.command, args: t.args, env: { ...t.env, ...extra }, on: true, roles: { chat: true, build: true, review: false } };
+      const row = { id, name: t.name.slice(0, 60), command: t.command, args: t.args, env: { ...t.env, ...extra }, on: true, trial: true, roles: { chat: true, build: true, review: false } };
       list.push(row); log('mcp-add', id); return row;
     });
     save(list); return out.map(view);
@@ -66,8 +69,13 @@ function createMcp({ file, self, dir, log = () => {}, refresh = false }) {
   function remove(id) { get(id); save(all().filter((t) => t.id !== id)); try { fs.copyFileSync(file, file + '.bak'); } catch {} log('mcp-remove', id); } // its keys go from the backup too
   // Starts it for real and asks what it can do.
   async function check(id, quick = false) {
-    const t = get(id), tools = await ask(t, 90000, quick), list = all(), row = list.find((x) => x.id === id);
-    if (row) { row.defs = JSON.stringify(tools).length < 400000 ? tools : null; row.at = Date.now(); row.tools = tools.map((x) => ({ name: String(x.name).slice(0, 80), about: String(x.description || '').replace(/\s+/g, ' ').slice(0, 160), readOnly: x.annotations?.readOnlyHint === true })).slice(0, 100); save(list); }
+    const t = get(id); let tools;
+    try { tools = await ask(t, 90000, quick); } catch (e) { // new, and it never worked: off, so no AI waits for it. One that worked before keeps your choice.
+      if (t.trial) { const list = all(), row = list.find((x) => x.id === id); if (row) { row.on = false; save(list); } }
+      throw e;
+    }
+    const list = all(), row = list.find((x) => x.id === id);
+    if (row) { if (row.trial) { row.on = true; delete row.trial; } row.defs = JSON.stringify(tools).length < 400000 ? tools : null; row.at = Date.now(); row.tools = tools.map((x) => ({ name: String(x.name).slice(0, 80), about: String(x.description || '').replace(/\s+/g, ' ').slice(0, 160), readOnly: x.annotations?.readOnlyHint === true })).slice(0, 100); save(list); }
     return view(row || t);
   }
   // How to give the tools to one run of an AI app. Returns { args, env, names }.

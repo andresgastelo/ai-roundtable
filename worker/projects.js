@@ -531,6 +531,20 @@ async function status(id) {
     // Count reviewers, not messages: a reviewer who also speaks in the discussion still counts once.
     reviewsForCandidate: new Set(t.reviews.filter((r) => r.sha && r.sha === t.candidateSha).map((r) => r.by)).size };
 }
+// The change as a reviewer gets it: whole files, code first, then tests, then texts; what does not fit is named, never cut off silently.
+async function reviewDiff(id, { max = 60000 } = {}) {
+  const t = getTask(id), full = (await git(t.worktree, ['diff', '--no-color', '--find-renames', t.baseSha])).out, left = [];
+  if (full.length <= max) return { text: full, full, left };
+  const rank = (f) => /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|.*\.min\.\w+|.*\.lock)$/.test(f) ? 4 : /\.(md|txt|json|ya?ml|svg|csv)$/i.test(f) ? 3 : /(^|\/)(tests?|specs?|__tests__|fixtures)\//i.test(f) || /\.(test|spec)\.\w+$/.test(f) ? 2 : 1;
+  const parts = full.split(/^(?=diff --git )/m).filter(Boolean).map((text) => ({ text, file: (text.match(/^\+\+\+ b\/(.+)$/m) || text.match(/^diff --git a\/.+ b\/(.+)$/m) || [])[1] || '?' })).sort((a, b) => rank(a.file) - rank(b.file) || a.text.length - b.text.length);
+  let text = '', room = max;
+  for (const p of parts) {
+    if (p.text.length <= room) { text += p.text; room -= p.text.length; continue; }
+    left.push(p.file);
+    if (rank(p.file) < 3 && room > 4000) { const cut = p.text.slice(0, p.text.lastIndexOf('\n', room)); text += `${cut}\n… (the rest of ${p.file} is not shown)\n`; room = 0; }
+  }
+  return { text, full, left };
+}
 async function diff(id, { max = 200000, against } = {}) {
   const t = getTask(id);
   const r = await git(t.worktree, ['diff', '--no-color', '--find-renames', against || t.baseSha]);
@@ -618,6 +632,6 @@ module.exports = {
   recordOutcome, readOutcomes, outcomeStats, setBudget, setPrivate, isLocalAi,
   untrusted, repairRoundsOf, setRepairRounds, commandPolicy, addMemory, setMemory, memoryList, autoFacts, memoryContext, proposeMemory, handoffNote, clearHandoff, syncFromBase, markRunning, clearRunning, recoverAfterRestart,
   createTask, listTasks, getTask, setImplementer, setReviewers, setTestCmd, setPhase, closeTask, permissionFor,
-  checkpoint, restore, squashForReview, addReview, status, diff, runTests, readLog, testSummary,
+  checkpoint, restore, squashForReview, addReview, status, diff, reviewDiff, runTests, readLog, testSummary,
   extractDiff, proposePatch, applyPatch, fileContext, aiEnv, git, gitOk, head, isDirty, update, invalidate, OMNI, ID,
 };

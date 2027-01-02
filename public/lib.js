@@ -14,9 +14,14 @@
   // extra: more names, e.g. { brother: 'claude:brother' } for a second account.
   function parseMentions(text, extra = {}) {
     const ids = [];
-    for (const m of String(text).matchAll(/(^|\s)@([a-z0-9][\w-]*)/gi)) {
-      const word = m[2].toLowerCase().replace(/[-_]+$/, '');
-      const id = Object.prototype.hasOwnProperty.call(extra, word) ? extra[word] : ALIASES[word];
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    // "@Free AI", "@free-ai" and "@freeai" all mean the AI called "free-ai". The longest name wins. A space counts only when the
+    // first word is not an AI by itself: "@gemini work on it" is for Gemini, not for the account "Gemini (Work)".
+    const long = Object.keys(extra).filter((k) => k.includes('-') || /[^a-z0-9]/.test(k)).sort((a, b) => b.length - a.length)
+      .map((k) => { const first = k.split('-')[0], gap = has(ALIASES, first) || has(extra, first) ? '[-_]?' : '[-_ ]?'; return [new RegExp(`^${k.split('-').map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).join(gap)}${/\p{Script=Han}$/u.test(k) ? '' : '(?![\\p{L}\\p{N}_-])'}`, 'iu'), extra[k]]; });
+    for (const m of String(text).matchAll(/(^|\s)@(?=([\p{L}\p{N}][^\n]{0,80}))/gu)) {
+      const word = (m[2].match(/^[a-z0-9][\w-]*/i) || [''])[0].toLowerCase().replace(/[-_]+$/, '');
+      const id = long.find(([re]) => re.test(m[2]))?.[1] || (has(extra, word) ? extra[word] : has(ALIASES, word) ? ALIASES[word] : undefined);
       if (id === '*') return [];
       if (id && !ids.includes(id)) ids.push(id);
     }
@@ -49,7 +54,13 @@
         else code.push(fence && line.startsWith(fence) ? line.slice(fence.length) : line);
         continue;
       }
-      if (/^\s*```/.test(line)) { flushPara(); closeList(); code = []; fence = line.match(/^\s*/)[0]; continue; }
+      if (/^\s*```/.test(line)) {
+        flushPara(); closeList(); fence = line.match(/^\s*/)[0];
+        // Text on the same line as the ``` is part of the code, unless it is only the language ("```js", "```js title=x").
+        const rest = line.trim().slice(3), one = rest.match(/^(.*\S.*?)```$/);
+        if (one) { out.push('<pre><code>' + one[1].trim() + '</code></pre>'); continue; }
+        const lang = rest.match(/^`*[\w+#.-]*(?=\s|$)/); code = !rest.trim() || (lang && !/^\s*(?:[{[(]|&lt;)/.test(rest.slice(lang[0].length))) ? [] : [lang ? rest.slice(lang[0].length).trim() : rest]; continue;
+      }
       // A table: a row with |, then a line of dashes.
       const cells = (l) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => inline(c.trim().replace(/\\\|/g, '|')));
       if (line.includes('|') && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[li + 1] || '') && (lines[li + 1] || '').includes('|')) {
@@ -310,7 +321,8 @@ function chatTitle(text) {
     };
     let out = s.replace(/```(?:json)?\s*(\{\s*"tasks"[\s\S]*?)```/g, (m, b) => swap(b) ?? m);
     if (out === s) { const i = s.lastIndexOf('{"tasks"'), j = s.lastIndexOf('}'); if (i >= 0 && j > i) { const r = swap(s.slice(i, j + 1)); if (r) out = s.slice(0, i) + r + s.slice(j + 1); } }
-    return out;
+    // Files an AI without its own tools hands to omniAI: show their names, not the raw blocks.
+    return out.replace(/^<<<(FILE|EDIT) ([^\n>]+)\n[\s\S]*?(?:^>>>[ \t]*$|$(?![\s\S]))/gm, (_, k, f) => `📄 \`${f.trim()}\``).replace(/^<<<(DELETE|READ) ([^\n>]+)>>>[ \t]*$/gm, (_, k, f) => `${k === 'READ' ? '👀' : '🗑'} \`${f.trim()}\``);
   }
 
   // "Make a space shooter game!" -> "make-a-space-shooter-game"
@@ -364,7 +376,7 @@ function chatTitle(text) {
     if (a.retired) return { text: 'Moved to Antigravity', cls: 'warn' };
     if (!a.installed && !a.hasKey) return { text: 'Not installed', cls: '' };
     if (a.signedIn === true || (a.hasKey && !a.installed)) return { text: '✓ Connected', cls: 'ok' };
-    if (a.notRunning) return { text: 'Not running: open the Ollama app', cls: 'warn' };
+    if (a.notRunning) return { text: a.hung ? 'Open, but it does not answer' : 'Not running', cls: 'warn' };
     if (a.signedIn === false) return { text: id === 'ollama' ? 'Needs a model' : 'Needs sign-in', cls: 'warn' };
     return { text: 'Installed (sign-in not checked yet)', cls: 'warn' };
   }
@@ -386,6 +398,8 @@ function chatTitle(text) {
   // A review's verdict, read from its words: "ready to ship" / "LGTM" / "approve", unless it says "not ready", "must fix" etc.
   function reviewSaysReady(text) {
     let s = String(text || '').toLowerCase().replace(/[*_`#]/g, '');
+    // The line omniAI asks every reviewer to end with decides. The last one counts.
+    const verdict = [...s.matchAll(/^[\s>-]*verdict\s*[:：]\s*(.+)$/gm)].at(-1); if (verdict) return /^ready\b/.test(verdict[1]) && !/\b(?:not|except|once|after|if|unless|but)\b/.test(verdict[1]);
     const none = /\bno (?:required|blocking|must-fix) (?:fix(?:es)?|issues?|changes?|problems?)\b|\b(?:required fix(?:es)?|blocking issues?) ?[:\-–—]? ?(?:\n\s*)?[-•]? ?none\b/g;
     if (/不能(?:发布|合并)|(?:还|尚)?(?:没有?|未)准备好|必须(?:先)?修(?:复|改)|不(?:可以|应该?)(?:发布|合并)|\bno est[aá] list[oa]|\bno (?:publicar|fusionar)\b|\bhay que corregir|\bbloqueante|\bdebe(?:n)? corregirse/.test(s)) return false;
     const clean = none.test(s); s = s.replace(none, ' ');

@@ -63,6 +63,7 @@ test('a browser tool only counts as working when it really opens a page', async 
   web('good', 'ok'); web('bad', 'missing'); process.chdir(s.dir);
   try { assert.strictEqual((await s.m.check('good')).tools.length, 2); await assert.rejects(s.m.check('bad'), /can not open a page: Error: msedge is not found at \(address\)/); assert.strictEqual(s.m.list()[1].tools, null, 'not marked as working'); } finally { process.chdir(cwd); }
   // An AI in a plain chat can not open files: the page's text is in the answer itself. And omniAI knows what was really used.
+  assert.deepStrictEqual(s.m.list().map((t) => t.on), [true, false], 'a new tool that does not work is off, so no AI waits for it'); s.m.set('bad', { on: true });
   const start = JSON.parse(fs.readFileSync(s.m.forApp('claude', 'chat', s.dir).args[1], 'utf8')).mcpServers, nav = ['tools/call', { name: 'browser_navigate' }];
   const r = await talk(start.good, [nav, ['tools/call', { name: 'browser_snapshot' }]], s.dir); assert.match(r.got[1].result.content[0].text, /```yaml\n- heading "omniAI browser check"/, r.err);
   await talk(start.bad, [nav], s.dir); assert.deepStrictEqual(usedTools(s.dir), [{ tool: 'good', name: 'browser_navigate', problem: '' }, { tool: 'good', name: 'browser_snapshot', problem: '' }, { tool: 'bad', name: 'browser_navigate', problem: 'Error: msedge is not found at (address)' }]);
@@ -90,4 +91,10 @@ test('a reviewer still gets only the read-only tools from a checked tool', async
   const s = setup(); s.add(); await s.m.check('words'); s.m.set('words', { roles: { review: true } }); fs.writeFileSync(s.log, '');
   const r = await talk(startOf(s, 'review'), [['tools/list'], ['tools/call', { name: 'erase' }], ['tools/call', { name: 'lookup' }]], s.dir);
   assert.deepStrictEqual(r.got[1].result.tools.map((t) => t.name), ['lookup']); assert.match(r.got[2].error.message, /read-only/); assert.ok(r.got[3].result); assert.ok(!s.seen().some((x) => /erase/.test(x)));
+});
+
+test('a broken paste or a sentence is not added as a tool (v0.8.46)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omniai-mcp-')), m = createMcp({ file: path.join(dir, 't.json'), dir, self: [process.execPath], found: (c) => c === 'npx' });
+  for (const text of ['not json at all', '{ "mcpServers": { "a": ', 'mcpServers": {"a": {}}', '{"mcpServers": not json}', "'x"]) assert.throws(() => m.add({ text }), /nothing was added|complete JSON/, text);
+  assert.strictEqual(m.list().length, 0); m.add({ text: 'npx -y some-tool' }); assert.strictEqual(m.list().length, 1);
 });

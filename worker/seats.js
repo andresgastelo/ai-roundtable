@@ -61,7 +61,9 @@ function createSeats({ file, consents, log = () => {}, taken = () => [], slug })
   const allowed = (id, dest, kind, scope) => !!okays()[mark(id, dest, kind, scope)];
   function allow(id, dest, kind, scope) { const o = okays(); o[mark(id, dest, kind, scope)] = Date.now(); keep(consents, o); log('consent', id, kind); }
   function forget(id) { const o = okays(), left = Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith(id + '|'))); if (Object.keys(left).length !== Object.keys(o).length) { keep(consents, left); try { fs.copyFileSync(consents, consents + '.bak'); } catch {} } }
-  return { list: () => all().map(view), get, view, add, update, remove, pause, keys, hide: (t) => hide(t, keys()), host, allowed, allow, forget, draft: (cfg, look) => ({ ...read(cfg, cfg.id ? need(cfg.id) : null, look) }) };
+  const okayCount = () => Object.keys(okays()).length;
+  function forgetAll() { const n = okayCount(); keep(consents, {}); try { fs.copyFileSync(consents, consents + '.bak'); } catch {} log('consent-forget-all', n); return n; }
+  return { okayCount, forgetAll, list: () => all().map(view), get, view, add, update, remove, pause, keys, hide: (t) => hide(t, keys()), host, allowed, allow, forget, draft: (cfg, look) => ({ ...read(cfg, cfg.id ? need(cfg.id) : null, look) }) };
 }
 
 // --- what a message carries ---
@@ -71,10 +73,12 @@ const words = (r) => [r?.user, ...Object.values(r?.replies || {})].filter((x) =>
 function carriesProject({ history = [], message = '', same = {}, brief = '' }) {
   return history.some((r) => r && (r.workdir || r.taskId || r.project || words(r).some((t) => CODE.test(t)))) || [message, brief, ...Object.values(same || {})].some((t) => CODE.test(String(t || '')));
 }
-// Everything said so far stayed on this computer: only local AIs have answered.
-function onlyLocalSoFar(history, isLocalId) {
-  const who = new Set((history || []).flatMap((r) => Object.entries(r?.replies || {}).filter(([, t]) => t).map(([id]) => id)));
-  return who.size > 0 && [...who].every(isLocalId);
+// The chat holds something that was said on this computer only: it began with local AIs, or a part was under 🔒.
+// It stays that way after an online AI got your OK, so the next AI asks too, and an OK you take back counts again.
+function privateSoFar(history, isLocalId) {
+  const said = (r) => Object.entries(r?.replies || {}).filter(([, t]) => t).map(([id]) => id);
+  const first = (history || []).map(said).find((ids) => ids.length);
+  return !!first && (first.every(isLocalId) || history.some((r) => r?.private && said(r).length));
 }
 
 // --- where an Ollama model really runs ---
@@ -102,4 +106,4 @@ function createLine(width = 1) {
     try { return await fn(); } finally { const next = l.waiting.shift(); if (next) { next.ok(); l.waiting.forEach((x) => x.tell()); } else if (!--l.busy) lines.delete(name); }
   };
 }
-module.exports = { createSeats, SeatError, OPENROUTER, ID, carriesProject, onlyLocalSoFar, whereRuns, createLine };
+module.exports = { createSeats, SeatError, OPENROUTER, ID, carriesProject, privateSoFar, whereRuns, createLine };

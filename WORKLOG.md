@@ -499,3 +499,12 @@ Append-only. Newest entries at the bottom. Format and rules: see `AGENTS.md`.
 - NOT verified: an answer from a real OpenRouter model (no key here), max_price 0 against a paid model, own builds on Windows and Mac, a real report on GitHub.
 - Found on the way: a local model showed as "unverified" for a moment after the start; "Running at…" vanished when the task bar was redrawn.
 - Tests: freeai (19, new), freeai-ui (5, new), ownbuild-ui (3, new).
+
+## 2027-01-02 — v0.8.46: what the outside tester found in v0.8.45, and signs of life (Claude, cloud session)
+- From the tester's report on Windows: 5 serious and about 9 smaller faults, plus the owner's wish for a progress line, so people know it has not crashed, and logs that survive a crash.
+- Causes: an OK could not be taken back, because the chat no longer counted as private once an online AI had answered. The endless queue was an answer for a page that was closed. The false "not running" came from a blocking `taskkill` on Windows plus an alarm after one missed answer. The empty game came from a lead that sat out while the build went on.
+- omniAI's own hands-off attempt on the test PC never got its reviewers' OK. Likely reason (from reading the code, not from its logs): reviewers saw a change cut off at 60,000 letters, and there were only 2 rounds of fixes.
+- Found on the way: a frozen Ollama does not react to a normal "close", so the first version of ⟳ Restart did nothing. Tried for real with Ollama 0.40.26 that was frozen on purpose: seen as frozen, restarted, answered again.
+- NOT verified: everything Windows-only (Stop with several AIs, ⟳ Restart Ollama there), ▶ Start on a Mac, and a hands-off improvement with real AI accounts from start to release.
+- Not changed: "Prompt check carried into the task view" and "lesson marker repeated" could not be reproduced from the report.
+- Tests: runlog (3, new), freeai-ui (+7), lib (+4), freeai (+2), mcp, saver and projects (+1 each).

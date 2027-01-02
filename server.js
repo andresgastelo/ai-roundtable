@@ -3,6 +3,7 @@
 const http = require('http');
 const { aiStatus, reviewSaysReady, reverseIntent } = require('./public/lib.js');
 const { readProblems } = require('./worker/selfcheck.js');
+const { createRunLog } = require('./worker/runlog.js');
 const opensource = require('./worker/opensource.js');
 const android = require('./worker/android.js');
 const { SAFE_GIT, pushBigFiles } = require('./worker/gitsafe.js');
@@ -30,7 +31,7 @@ const { createComfy } = require('./worker/comfy.js');
 const compat = require('./worker/compat.js');
 const { createCatalog } = require('./worker/pricing.js');
 const { createOwnBuild, BuildError } = require('./worker/ownbuild.js');
-const { createSeats, SeatError, carriesProject, onlyLocalSoFar, whereRuns, createLine, ID: SEAT_ID } = require('./worker/seats.js');
+const { createSeats, SeatError, carriesProject, privateSoFar, whereRuns, createLine, ID: SEAT_ID } = require('./worker/seats.js');
 
 // --- tiny .env loader (no dependency) ---
 // When packaged as a single executable (build.js), the page is built in and settings live next to the program.
@@ -63,6 +64,7 @@ const MAX_HISTORY_ROUNDS = Number(process.env.MAX_HISTORY_ROUNDS || 30);
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_REPLY_BYTES = 40 * 1024 * 1024; // /api/reply may carry attached files
 const REPO = 'andresgastelo/ai-roundtable';
+const REVIEW_MAX = 120000; // letters of a change a reviewer gets at once (about 30,000 tokens)
 const MAX_TOKENS = Number(process.env.MAX_TOKENS || 1024);
 
 const PROVIDERS = {
@@ -112,7 +114,7 @@ function systemPrompt(me, present, instructions, ctx = {}) {
     `Do not start your reply with your own name.`;
   text += `\n\n${appGuide(ctx.turn)}`;
   if (ctx.teach && ctx.turn !== 'work') text += `\n\n${ctx.teach}`;
-  if (ctx.save && ctx.turn !== 'work') text += `\n\n${saver.STYLE}`;
+  if (ctx.save && ctx.turn !== 'work') text += `\n\n${participant(me)?.base === 'ollama' ? saver.STYLE_SMALL : saver.STYLE}`; // a small model repeats long rules in its answer
   if (typeof ctx.brief === 'string' && ctx.brief.trim()) {
     text += `\n\nPINNED BRIEF for this chat (kept up to date by the user; always current even when older messages are not shown):\n${ctx.brief.trim().slice(0, 4000)}`;
   }
@@ -129,7 +131,7 @@ function appGuide(turn = 'chat') {
     chat: PLAIN_CHAT,
     files: 'In this turn you may only read the files the user attached.',
     agent: 'In this turn Agents is on: you may use your own tools in this chat\'s own folder (details below).',
-    work: 'In this turn Work mode is on: you may edit files in the user\'s project folder (details below).',
+    work: 'In this turn Work mode is on: you may edit files in the user\'s project folder only, nowhere else (details below).',
     task: 'In this turn you are working on a Projects task (details in the latest message).',
   }[turn] || '';
   return `You are running inside omniAI ${VERSION}, an app where several AIs share one chat. ${now} If the user needs more than that, name the omniAI feature: 🤖 Agents (web, files), 🛠 Work mode (edit a folder), 📁 Projects (code with tests and reviews), 🧰 Shared tools (for example a web browser).`;
@@ -551,7 +553,7 @@ function defaultBrowser() {
   if (!IS_WIN) return '';
   try { return require('child_process').execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice', '/v', 'ProgId'], { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).match(/ProgId\s+REG_SZ\s+(\S+)/)?.[1] || ''; } catch { return ''; }
 }
-const mcp = createMcp({ file: path.join(DATA_DIR(), 'shared-tools.json'), dir: DATA_DIR(), self: PACKAGED ? [process.execPath] : [process.execPath, __filename], log, refresh: true });
+const mcp = createMcp({ file: path.join(DATA_DIR(), 'shared-tools.json'), dir: DATA_DIR(), self: PACKAGED ? [process.execPath] : [process.execPath, __filename], log, refresh: true, found: (c) => { if (IS_WIN) refreshWinPath(); return onPath(c); } });
 const comfy = createComfy({ url: () => process.env.COMFYUI_URL || '', dir: path.join(DATA_DIR(), 'video-workflows') });
 // A picture with the image tool built into the Codex app (your ChatGPT plan, no API key). Codex saves it under its own
 // home folder, in a folder named after the run's thread id, which it prints first: so it can only be this run's picture.
@@ -932,8 +934,9 @@ async function ollamaStatus(force = false) {
     await Promise.all(ollamaState.models.slice(0, 40).map(ollamaSees));
   } catch (e) {
     // Busy (loading a model) is not the same as closed: keep what it said last time.
-    if (e.name === 'TimeoutError' && ollamaState.up) ollamaState.at = Date.now();
-    else ollamaState = { lastRun: ollamaState.lastRun, at: Date.now(), up: false, models: [] };
+    const slow = e.name === 'TimeoutError';
+    if (slow && ollamaState.up && (!ollamaState.slow || [...ollamaTurns.values()].some((t) => t.label === 'ollama'))) Object.assign(ollamaState, { at: Date.now(), slow: true });
+    else ollamaState = { lastRun: ollamaState.lastRun, at: Date.now(), up: false, models: [], hung: slow }; // hung: something is open there, but it does not answer
   }
   return ollamaState;
 }
@@ -960,13 +963,30 @@ const turnMore = new Map(); // turnId -> what the page shows next to a reply: { 
 async function ollamaLoaded() {
   try { const r = await fetch(`${OLLAMA_URL()}/api/ps`, { signal: AbortSignal.timeout(1500) }); return ((await r.json()).models || []); } catch { return []; }
 }
+// Starts Ollama; when it is open but does not answer, ends it first (only Ollama's own programs). Then waits until it answers.
+async function startOllama() {
+  if ((await ollamaStatus(true)).up && !ollamaState.slow) return { ok: true, say: 'Ollama is running.' };
+  if (!compat.isLoopback(OLLAMA_URL())) throw new BadRequest('Your Ollama is on another computer. Start it there.');
+  if (!onPath(CLI.ollama())) throw new BadRequest('Ollama is not installed yet.');
+  if (ollamaState.hung || ollamaState.slow) {
+    log('ollama-restart');
+    if (IS_WIN) for (const n of ['ollama app.exe', 'ollama.exe']) await runSafe('taskkill', ['/im', n, '/f', '/t'], { timeoutMs: 10000, label: 'taskkill' }).catch(() => {});
+    else for (const how of ['-TERM', '-KILL']) { await runSafe('pkill', [how, '-x', process.platform === 'darwin' ? '[Oo]llama' : 'ollama'], { timeoutMs: 10000, label: 'pkill' }).catch(() => {}); await new Promise((ok) => setTimeout(ok, 1500)); } // a frozen one does not hear the polite way
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+  const app = IS_WIN && [path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama app.exe')].find((f) => path.isAbsolute(f) && fs.existsSync(f));
+  const began = app ? launch(app, [], { windowsHide: true }) : process.platform === 'darwin' && fs.existsSync('/Applications/Ollama.app') ? launch('open', ['-a', 'Ollama']) : launch(CLI.ollama(), ['serve'], { windowsHide: true });
+  if (!began) throw new BadRequest('Ollama could not be started. Open the Ollama app yourself.');
+  for (const until = Date.now() + 20000; Date.now() < until;) { await new Promise((ok) => setTimeout(ok, 1000)); if ((await ollamaStatus(true)).up) return { ok: true, say: 'Ollama is running.' }; }
+  throw new BadRequest(`Ollama was started, but it does not answer after 20 seconds. Restart the computer, or look at its own log${IS_WIN ? ' (%LOCALAPPDATA%\\Ollama\\server.log)' : ''}.`);
+}
 // Share of the model in graphics-card memory (0..1); 0 means it runs on the processor only.
 const ollamaGpuShare = (m) => (m && m.size ? Math.min(1, (m.size_vram || 0) / m.size) : 1);
 async function callOllama(system, messages, workdir, choice, files, access = 'edit') {
   if (workdir && access !== 'read') return ollamaEdit(system, messages, workdir, choice, access);
   if (workdir) workdir = null; // a reviewer reads the change from the message
-  const s = await ollamaStatus(true);
-  if (!s.up) throw new Error('Ollama is not running. Open the Ollama app (or run "ollama serve"), then click Retry.');
+  let s = await ollamaStatus(true); if (s.slow) s = await ollamaStatus(true); // no answer once: look again before a message waits for a frozen program
+  if (!s.up) throw new Error(s.hung ? 'Ollama is open, but it does not answer. Press ⟳ Restart Ollama in 🔌 Connect AIs, then click Retry.' : 'Ollama is not running. Press ▶ Start Ollama in 🔌 Connect AIs (or open the Ollama app), then click Retry.');
   // Ollama also offers "cloud" models that run on its servers: never picked by itself, never for a 🔒 local-only task.
   const model = choice.model || ollamaDefault(s);
   if (!model) throw new Error('Ollama has no model yet. Open 🔌 Connect AIs and click "Get a free model".');
@@ -1121,7 +1141,7 @@ async function clearToSend(pid, { history, message, same, brief, project = false
   const to = `${d.host || d.service}`, ask = (kind) => { if (!seats.allowed(pid, to, kind, scope)) throw new NeedsOk({ id: pid, kind, scope, label: d.label, service: d.service, host: d.host, model: d.model, where: d.where, why: d.why }); };
   if (d.fresh && (project || carriesProject({ history, message, same, brief }))) ask('project');
   // A project has its own 🔒 Local only switch, and there you chose who builds and reviews; a chat can change who answers at any time.
-  if (!task && onlyLocalSoFar(history, isLocalSeat)) ask('local');
+  if (!task && privateSoFar(history, isLocalSeat)) ask('local');
 }
 
 // Ollama as a real implementer: it writes whole files in its reply (worker/localedit.js); omniAI saves them inside
@@ -1210,6 +1230,9 @@ const releaser = createRelease({ repo: REPO, proj, log, publisher: { ...publishe
   personal: personalWords,
   gh: (args) => runSafe('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeoutMs: 120000, label: 'gh' }),
   latest: async () => { const r = await latestRelease(process.env.OMNI_UPDATE_FEED || undefined, process.env.OMNI_RELEASE_PAGE || undefined); if (!r.release && r.status !== 404) throw new ReleaseError('GitHub did not say which version is the newest. Try again in a few minutes.'); return r.release?.tag_name || ''; } });
+// 🧾 Where long work is or stopped (worker/runlog.js).
+const runLog = createRunLog({ file: path.join(DATA_DIR(), 'runs.json'), version: VERSION, clean: (t) => hideKeys(shareable(t)), log });
+const logEnd = () => { try { const fd = fs.openSync(LOG_FILE, 'r'); try { const size = fs.fstatSync(fd).size, n = Math.min(size, 2e6), buf = Buffer.alloc(n); fs.readSync(fd, buf, 0, n, size - n); return buf.toString('utf8'); } finally { fs.closeSync(fd); } } catch { return ''; } };
 // 📦 Your own build of omniAI, and the report about it (worker/ownbuild.js).
 const ownBuild = createOwnBuild({ repo: REPO, proj, log, probe: probeVersion, scan: publisher.scanSecrets, hide: (t) => hideKeys(t), words: personalWords, version: () => VERSION, slug: (t) => slug(t), npm: () => onPath('npm'),
   tools: path.join(DATA_DIR(), 'tools'), out: () => process.env.OMNI_BUILDS_DIR || path.join(os.homedir(), 'omniAI builds'),
@@ -1499,7 +1522,12 @@ const PLAY_TYPES = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; ch
 const PLAY_ENTRIES = ['index.html', 'dist/index.html', 'build/index.html', 'public/index.html', 'web/index.html', android.WEB + '/index.html'];
 const playSites = new Map(); // token -> real path of the project folder
 let playServer = null, playPort = 0;
-function playEntry(dir) { return PLAY_ENTRIES.find((e) => fs.existsSync(path.join(dir, e))) || ''; }
+// A small app can be one page with another name (expense.html). With several and no index.html, omniAI does not guess.
+function playEntry(dir) {
+  const usual = PLAY_ENTRIES.find((e) => fs.existsSync(path.join(dir, e))); if (usual) return usual;
+  let pages = []; try { pages = fs.readdirSync(dir).filter((f) => /^[^.].*\.html?$/i.test(f)); } catch {}
+  return pages.length === 1 ? pages[0] : '';
+}
 function servePlay(req, res) {
   const deny = (code, msg) => { res.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' }); res.end(msg); };
   if (req.method !== 'GET' && req.method !== 'HEAD') return deny(405, 'read only');
@@ -1548,7 +1576,7 @@ async function playLink(workdir) {
   const dir = fs.realpathSync(checkWorkdir(workdir) || '.');
   const entry = playEntry(dir);
   if (!entry) throw new BadRequest('There is nothing to play yet: the project has no index.html. Ask the AIs to make a browser version (for example: "make it run by opening index.html"). Unreal and other engine projects open in their own editor.');
-  return { url: (await folderLink(dir)) + entry, entry, dir };
+  return { url: (await folderLink(dir)) + entry.split('/').map(encodeURIComponent).join('/'), entry, dir };
 }
 async function folderLink(workdir) {
   const dir = fs.realpathSync(workdir), port = await startPlayServer();
@@ -1802,7 +1830,7 @@ async function setupStatus() {
       canSignOut: !!SETUP[id].logout,
       signInLabel: SETUP[id].loginLabel || '',
       caps: caps(id),
-      ...(id === 'ollama' && installed && !ollamaState.up ? { notRunning: true } : {}),
+      ...(id === 'ollama' && installed && !ollamaState.up ? { notRunning: true, hung: !!ollamaState.hung } : {}),
       ...(id === 'ollama' && ollamaState.lastRun ? { lastRun: ollamaState.lastRun } : {}),
     }];
   }));
@@ -2069,6 +2097,11 @@ function newer(a, b) {
 // Retry temporary API failures (rate limits, overload, outages) with backoff.
 // Network replies (API keys, Ollama) can be stopped too: Stop Turn aborts them.
 const netTurns = new Map(); // turnId -> AbortController
+function endTurn(turnId) {
+  stoppedTurns.add(turnId); setTimeout(() => stoppedTurns.delete(turnId), 3600000).unref?.();
+  const net = netTurns.get(turnId); net?.abort();
+  return stopTurn(turnId) || !!net;
+}
 const withStop = (ms, turnId) => {
   const t = AbortSignal.timeout(ms);
   const c = turnId && netTurns.get(turnId);
@@ -2234,11 +2267,13 @@ async function taskTurn({ taskId, provider, history = [], message, sameRoundRepl
   } else if (perm === 'write') {
     extra = `\n\nYou are the IMPLEMENTER, but your app cannot edit files here, so answer with ONE unified diff (\`\`\`diff block, paths relative to the project root, like the output of git diff) that makes the change. omniAI will check it with git apply and show it to the user to apply.\n\n${await proj.fileContext(taskId, message + '\n' + history.map((h) => h.user).join('\n'))}`;
   } else if (perm === 'read') {
-    extra = `\n\nYou are a REVIEWER of candidate commit ${t.candidateSha.slice(0, 10)}. Look for bugs, missing tests, security problems and anything that does not do what the task asks. Say clearly whether it is ready to ship, and list required fixes first.`;
+    extra = `\n\nYou are a REVIEWER of candidate commit ${t.candidateSha.slice(0, 10)}. Look for bugs, missing tests, security problems and anything that does not do what the task asks. List what must be fixed first. Only real faults in this change block it: put smaller wishes and older problems under "Later". End with one line: "VERDICT: ready to ship" or "VERDICT: not ready".`;
+    const seen = await proj.reviewDiff(taskId, { max: who.base === 'ollama' || who.base === 'custom' ? 60000 : REVIEW_MAX });
+    const rest = seen.left.length ? `\n\nThis change is large. These changed files are not fully shown above: ${seen.left.join(', ')}.` : '';
     // Native reviewers also get the diff, so they never need git (git inside a task copy can fail under a read-only sandbox,
     // and some apps then stop to ask for approval, which nobody sees).
-    if (c.review === 'native') { workdir = t.worktree; access = 'read'; extra += ` You have read-only access to the project folder to read files. Do not run git or any other command: the change is below.\n\n\`\`\`diff\n${await proj.diff(taskId, { max: 40000 })}\n\`\`\``; }
-    else extra += `\n\nThe change (git diff ${t.baseSha.slice(0, 10)}..${t.candidateSha.slice(0, 10)}):\n\`\`\`diff\n${await proj.diff(taskId, { max: 60000 })}\n\`\`\`\n${await proj.fileContext(taskId, message, 20000)}`;
+    if (c.review === 'native') { workdir = t.worktree; access = 'read'; extra += ` You have read-only access to the project folder to read files. Do not run git or any other command: the change is below.\n\n\`\`\`diff\n${seen.text}\n\`\`\`${rest ? `${rest} Read them in the project folder; the attached file full-change.diff has the whole change.` : ''}`; if (rest) files = [...files, { name: 'full-change.diff', type: 'text/plain', image: false, buf: Buffer.from(seen.full) }]; }
+    else extra += `\n\nThe change (git diff ${t.baseSha.slice(0, 10)}..${t.candidateSha.slice(0, 10)}):\n\`\`\`diff\n${seen.text}\n\`\`\`${rest ? `${rest} Judge what you can see, and name a file if you need to see it.` : ''}\n${await proj.fileContext(taskId, message, 20000)}`;
   }
   const handoff = perm === 'write' ? proj.handoffNote(t, labelOf) : '';
   const msg = `${taskContext(t, st)}${handoff ? `\n\n${handoff}` : ''}\n\n${message}${extra}`;
@@ -2538,7 +2573,7 @@ const server = http
         catch (e) { if (e instanceof McpError) return send(res, 400, { error: e.message }); throw e; }
       }
       // ➕ Your own AIs: services with a key, and extra Ollama seats. Keys come in here and never go out again.
-      if (req.method === 'GET' && req.url === '/api/seats') return send(res, 200, { seats: seats.list() });
+      if (req.method === 'GET' && req.url === '/api/seats') return send(res, 200, { seats: seats.list(), okays: seats.okayCount() });
       if (req.method === 'POST' && /^\/api\/seats\/(add|update|remove|models|test|forget)$/.test(req.url)) {
         const b = await readBody(req), what = req.url.slice(11), gone = new AbortController(); res.on('close', () => gone.abort());
         try {
@@ -2554,11 +2589,19 @@ const server = http
         for (const x of [].concat(b.ids || []).slice(0, 30)) { const d = await destination(x.id, validModel(x.model || '') ? x.model : ''); if (d) seats.allow(x.id, d.host || d.service, b.kind, b.scope); }
         return send(res, 200, { ok: true });
       }
+      // Take every OK back: each AI asks again before private text goes to it.
+      if (req.method === 'POST' && req.url === '/api/ok/forget') { await readBody(req); return send(res, 200, { ok: true, count: seats.forgetAll() }); }
+      // ▶ Start or ⟳ restart Ollama, only when you click it.
+      if (req.method === 'POST' && req.url === '/api/ollama/start') { await readBody(req); return send(res, 200, await startOllama()); }
+      // 🧾 Where long work is, for the progress line and for "Last run stopped at…".
+      if (req.method === 'GET' && req.url === '/api/runs') return send(res, 200, { runs: runLog.list().slice(0, 20) });
+      if (req.method === 'POST' && req.url === '/api/run') return send(res, 200, { ok: !!runLog.report(await readBody(req)) });
+      if (req.method === 'POST' && req.url === '/api/run/seen') { runLog.seen((await readBody(req)).id); return send(res, 200, { ok: true }); }
+      if (req.method === 'GET' && req.url.startsWith('/api/run?')) return send(res, 200, { text: runLog.details(new URL(req.url, 'http://x').searchParams.get('id'), logEnd()) });
       // 🔎 Problems omniAI noticed in its own log. Only the page here reads them; they go to your AIs only when you click.
       if (req.method === 'GET' && req.url === '/api/self/problems') {
-        let text = '';
-        try { const fd = fs.openSync(LOG_FILE, 'r'), size = fs.fstatSync(fd).size, n = Math.min(size, 2e6), buf = Buffer.alloc(n); try { fs.readSync(fd, buf, 0, n, size - n); } finally { fs.closeSync(fd); } text = buf.toString('utf8'); } catch {}
-        return send(res, 200, { version: VERSION, ...readProblems(text, { version: VERSION, label: labelOf, clean: shareable }) });
+        const ol = onPath(CLI.ollama()) && !(await ollamaStatus()).up;
+        return send(res, 200, { version: VERSION, ollama: ol ? (ollamaState.hung ? 'hung' : 'off') : '', ...readProblems(logEnd(), { version: VERSION, label: labelOf, clean: shareable }) });
       }
       if (req.method === 'POST' && req.url === '/api/self/problem') { // an error on the page itself
         const b = await readBody(req);
@@ -2693,10 +2736,7 @@ const server = http
       // Stop Turn: ends the AI app and everything it started, right away.
       if (req.method === 'POST' && req.url === '/api/turn/stop') {
         const { turnId } = await readBody(req);
-        if (typeof turnId === 'string' && turnId) { stoppedTurns.add(turnId); setTimeout(() => stoppedTurns.delete(turnId), 3600000).unref?.(); }
-        const net = typeof turnId === 'string' && netTurns.get(turnId);
-        if (net) net.abort();
-        return send(res, 200, { stopped: (typeof turnId === 'string' && stopTurn(turnId)) || !!net });
+        return send(res, 200, { stopped: typeof turnId === 'string' && !!turnId && endTurn(turnId) });
       }
       // ----- Projects mode -----
       if (req.method === 'GET' && req.url === '/api/github') { if (IS_WIN) refreshWinPath(); return send(res, 200, await proj.githubStatus()); }
@@ -2869,6 +2909,9 @@ const server = http
         const messages = buildMessages(provider, history, message, sameRoundReplies, userName, save === true);
         const turn = work ? 'work' : agent ? 'agent' : files.length ? 'files' : 'chat';
         if (turnId) netTurns.set(turnId, new AbortController());
+        // The page went away (closed, reloaded) before the answer: nobody will read it. End it, so it costs nothing and the next one does not wait for it.
+        // Work in a folder goes on: half-written files help nobody.
+        if (turnId && !work) res.on('close', () => { if (!res.writableFinished && netTurns.has(turnId)) { log('reply-left', provider); endTurn(turnId); } });
         const lesson = operate !== true && !work && teach.course(history, message) ? teach.guide(labelOf(provider), labelOf(answering[0] || provider), answering.length > 1)
           : operate !== true && !work && (answering[0] || provider) === provider && teach.offer(history, message) ? teach.OFFER : ''; // one AI offers it, not all of them
         const system = systemPrompt(provider, present, instructions, { brief, turn, save: save === true, teach: lesson }) + (operate === true ? `\n\n${OPERATE}` : '');

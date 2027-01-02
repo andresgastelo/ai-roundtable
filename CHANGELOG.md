@@ -2,6 +2,22 @@
 
 All notable changes to omniAI. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.8.46 — 2027-01-02
+**See that your AIs are still working, and fixes for what our outside tester found.**
+- **● Signs of life.** Long work (🚀 team builds, 🔁 Keep going, 🤖 hands-off improvements) shows where it is, which AI is working, how many files changed, whether the tests passed and how long ago anything was heard. It turns yellow after a minute of silence and red after five.
+- **🧾 "It stopped in the middle".** After a crash, a restart or a closed page, omniAI says what stopped and where. You can look at the details, copy them, continue, or let your AIs find the cause. This is written down on your computer only, without messages, keys or names.
+- **"Take back my OKs" really takes them back:** a chat that began on this computer stays private, so every online AI asks again. There is also one button for all AIs. After a "No", ↻ Retry or @name asks you again.
+- **🚀 Build a game or app:** if the lead can't make the plan, the next AI leads. If nobody can, it stops and says why, instead of building nothing. If an AI can't do its step, a teammate does it.
+- **Local AI no longer stuck in "Waiting for its turn":** closing or reloading the page in the middle of an answer ends that answer.
+- **▶ Start and ⟳ Restart Ollama** in 🔌 Connect AIs. omniAI now sees the difference between "closed" and "open, but not answering".
+- **■ Stop** no longer shows "omniAI is not running" or "Error". It says you stopped it, and marks a half answer as incomplete.
+- **@names with a space** work ("@Free AI", "@freeai"), and typing @ shows your AIs to pick from.
+- **Code boxes** are no longer empty when an AI writes the code on the same line as the ```. Raw file blocks from local AIs show as file names.
+- **🧰 Shared tools:** a broken paste is refused, and a new tool that doesn't work is off until it does.
+- **▶ Play** also opens a project whose only page has another name, such as expense.html.
+- **⚡ Save tokens** adds far fewer words of its own, so it also helps in shorter chats.
+- **🧬 Improve omniAI, hands-off:** reviewers get the whole change, also a big one (code first; anything left out is named), end with a clear verdict, and the builder gets up to 4 rounds of fixes while it makes progress.
+
 ## 0.8.45 — 2027-01-01
 **Free AI models, several local AIs, chats that stay on your computer, and your own build of omniAI.**
 - **🆓 Free online models.** 🔌 Connect AIs › ＋ Free online model: with a free OpenRouter account and its key you can add models from many companies, as many as you like, each with its own name, model and part in the team. The list and the prices are live. "Free models only" is on: before its messages omniAI checks that the model is listed at $0. If that changes, or can't be checked, this AI pauses, sends nothing, and the others go on. It never switches to another model.

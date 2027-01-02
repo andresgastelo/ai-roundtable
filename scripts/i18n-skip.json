@@ -86,5 +86,10 @@
  "this is an Android app. omniAI already put a working Android project here and builds the APK itself after your work: follow the notes THIS IS AN ANDROID APP in your instructions. Include a task for the app name and icon, and one for trying it at 360 x 740 pixels",
  "omniAI built the APK ({0}) and shows buttons to put it on a phone.",
  "The APK could NOT be built yet: say that first.",
- "Please review the work so far. First say what must be fixed, most important first, or \"ready to ship\". Then name the one next step that would help the user most."
+ "Please review the work so far. First say what must be fixed, most important first, or \"ready to ship\". Then name the one next step that would help the user most.",
+ "old",
+ "slow",
+ "step {0} (nobody could do it: {1})",
+ "(%LOCALAPPDATA%\\Ollama\\server.log)",
+ "… (the rest of {1} is not shown)"
 ]

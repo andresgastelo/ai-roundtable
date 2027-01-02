@@ -95,9 +95,10 @@ function explain(status, j, headers, { host, model, key }) {
   if (status === 402) return new CompatError('credits', `${host} wants credit on your account for this request. omniAI never buys any; choose a free model, or see your account there.${said}`);
   if (status === 429) { const retryAt = resetTime(headers, j); return new CompatError('limit', `${host} says you reached a limit for now${retryAt ? ` (it resets about ${clock(retryAt)})` : ''}. Free models allow only so many messages per minute and per day.${said}`, { retryAt }); }
   if (status === 403 || /data policy|privacy|guardrail|moderation|flagged|not available in your (country|region)/i.test(raw)) return new CompatError('policy', `${host} refused this because of its rules or your settings there.${said}`);
+  if (!model && status === 404) return new CompatError('model', `${host} has no list of models at this address. Check the address, or type the model’s name yourself.${said}`);
   if (status === 404 || (status === 400 && /model/i.test(raw))) return new CompatError('model', `${host} does not offer the model “${model}” to you right now.${said}`);
   if (status === 408 || status === 504) return new CompatError('timeout', `${host} took too long to answer.${said}`);
-  if (status === 503) return new CompatError('server', `${host} has nobody free to run “${model}” with your settings right now.${said}`);
+  if (status === 503) return new CompatError('server', model ? `${host} has nobody free to run “${model}” with your settings right now.${said}` : `${host} is busy right now. Try again in a minute.${said}`);
   return new CompatError('server', `${host} answered with an error (${status}).${said}`);
 }
 function netError(e, host, signal) {
@@ -115,7 +116,7 @@ async function listModels({ url, key }, { signal, ms = 20000 } = {}) {
   try {
     for (let page = 0; next && page < 20; page++) {
       const r = await send(next, { key, signal: AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]) }), j = await readJson(r);
-      if (!r.ok) throw explain(r.status, j, r.headers, { host, model: 'the list', key });
+      if (!r.ok) throw explain(r.status, j, r.headers, { host, model: '', key });
       const rows = Array.isArray(j) ? j : Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : null;
       if (!rows) throw new CompatError('stream', `${host} did not send a list of models. You can still type the model's name yourself.`);
       all.push(...rows.filter((m) => m && typeof (m.id || m.name) === 'string'));
